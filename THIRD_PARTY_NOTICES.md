@@ -1,0 +1,77 @@
+# Third-Party Methods And Software
+
+scAtelier is an analysis workspace and integration layer. It does not claim that
+the scientific algorithms below are its original inventions. Refer to the actual
+method/version recorded by each completed run and cite the original authors.
+An unavailable method is not replaced by another algorithm under the same name.
+
+## Installed Backends
+
+| Component | Actual use | Official source |
+| --- | --- | --- |
+| Scanpy / AnnData | Preprocessing, graphs, embeddings, marker tests and data model | [Scanpy](https://github.com/scverse/scanpy), [AnnData](https://github.com/scverse/anndata) |
+| Scrublet | Capture-level doublet detection | [Scrublet](https://github.com/swolock/scrublet) |
+| Harmony / BBKNN | Batch correction or balanced neighborhood graph | [Harmony](https://github.com/slowkow/harmonypy), [BBKNN](https://github.com/Teichlab/bbknn) |
+| CellTypist | Trained cell-type classifier | [CellTypist](https://github.com/Teichlab/celltypist) |
+| PyDESeq2 / GSEApy | Replicate-aware DEG and gene-set enrichment | [PyDESeq2](https://github.com/owkin/PyDESeq2), [GSEApy](https://github.com/zqfang/GSEApy) |
+| decoupler / scIB | Optional AUCell and selected integration diagnostics | [decoupler](https://github.com/scverse/decoupler), [scIB](https://github.com/theislab/scib) |
+| LIANA / CellChat | Distinct communication backends | [LIANA](https://github.com/saezlab/liana-py), [CellChat](https://github.com/jinworks/CellChat) |
+| scTenifoldpy | Actual network construction and virtual-knockout workflow | [scTenifoldpy](https://github.com/qwerty239qwe/scTenifoldpy) |
+| SoupX | Optional capture-specific ambient correction through R | [SoupX](https://github.com/constantAmateur/SoupX) |
+| PySide6 / Qt | Desktop widgets and local WebEngine | [Qt for Python](https://doc.qt.io/qtforpython-6/) |
+| Matplotlib / Plotly | Figure rendering and interactive scatter plots | [Matplotlib](https://github.com/matplotlib/matplotlib), [Plotly](https://github.com/plotly/plotly.py) |
+| NumPy / SciPy / pandas / scikit-learn | Numerical arrays, statistics and tabular/model operations | [NumPy](https://github.com/numpy/numpy), [SciPy](https://github.com/scipy/scipy), [pandas](https://github.com/pandas-dev/pandas), [scikit-learn](https://github.com/scikit-learn/scikit-learn) |
+
+The illustrative LR resource and curated marker dictionaries are not comprehensive
+reference databases. Their scope and coverage are described in the corresponding
+analysis reports. A public repository, an API wrapper, or a citation is not by
+itself permission to redistribute another project's code, data or model weights.
+
+## Design References
+
+The control-layer hierarchy is informed by Apple's published
+[materials guidance](https://developer.apple.com/design/human-interface-guidelines/materials).
+The Qt implementation is glass-inspired, not Apple's native Liquid Glass renderer.
+No Apple artwork, logos, SF Symbols font, shader or proprietary UI asset is bundled.
+Navigation, the project toolbar, the inspector, the assistant and the action bar
+use the translucent material. Scientific content stays opaque. System contrast
+and transparency preferences are respected.
+
+Control icons use a subset of [Lucide](https://github.com/lucide-icons/lucide)
+1.8.0, stored as SVG shape data in `src/scatelier/resources/lucide.json` and
+rendered locally with Qt. See the included
+[Lucide/Feather notices](src/scatelier/resources/lucide-LICENSE.txt).
+
+CELLxGENE and ShinyCell2 informed coordinate/expression separation and on-demand
+browsing concepts; they are not claimed as scAtelier algorithms. Their public
+references remain in `docs/OPEN_SOURCE_BENCHMARK.md`.
+
+## License Boundary
+
+The repository's LICENSE does not relicense installed dependencies. Preserve
+their original notices and comply with their individual licenses when packaging
+or redistributing them, including Qt/WebEngine/Plotly and downloaded models.
+No signed app or public release is produced in this pass.
+
+`docs/THIRD_PARTY_INVENTORY.json` records the installed runtime dependency closure,
+including optional `full` dependencies and a separate inventory of external R
+packages. Development-only packages are not treated as redistributed runtime code.
+It records original license-file hashes, version-pinned supplementary license
+texts, dependency edges and evidence gaps. The original supplementary texts are
+in `packaging/license_supplements/`; their URLs and hashes are in `sources.json`.
+Installed license metadata gaps are resolved only against exact-version evidence,
+not by assuming MIT. Collection can preserve the available texts in a separate
+license bundle; this is not a legal clearance or the SBOM of a built application.
+
+The project owner confirmed on 2026-11-05 that the local analysis/integration code
+and curated presets may be used in scAtelier, apart from the independently licensed
+open-source dependencies. This owner statement is recorded in
+`docs/SOURCE_PROVENANCE.json`; it is not a claim that every algorithm is new or that
+every line was independently compared against all external software.
+
+Before distributing a compiled application, review the actual bundled Qt,
+Chromium, native libraries and scientific backends, preserve their notices, and
+fulfil any applicable source/relinking and other obligations. R packages, paper
+PDFs/figures, data, GMT files and model weights are not bundled by default or
+relicensed by scAtelier. A literature citation is not a redistribution license.
+`scripts/provenance_check.py --release` refuses an incomplete release review.

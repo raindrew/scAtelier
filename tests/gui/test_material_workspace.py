@@ -1,0 +1,409 @@
+"""Dense, readable navigation and a single understandable action layer."""
+
+import numpy as np
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLabel, QDialog, QFileDialog, QMessageBox
+from PySide6.QtGui import QPalette
+import pytest
+
+from scatelier.engine.context import AnalysisContext
+from scatelier.engine.base import StepResult
+from scatelier.gui.appearance import DisplayPreferences, GlassSurface, apply_appearance
+from scatelier.gui.main_window import MainWindow
+from scatelier.engine.shared import i18n
+
+
+@pytest.fixture
+def material_window(mini_adata, tmp_path):
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    context = AnalysisContext(adata=mini_adata, project_dir=str(tmp_path), output_dir=str(tmp_path / "outputs"))
+    window._set_context(context, "Test")
+    window.resize(1200, 820)
+    window.show()
+    app.processEvents()
+    yield window
+    window.close()
+    window.deleteLater()
+    app.processEvents()
+
+
+def test_live_view_keeps_search_table_and_current_data_in_sync(material_window):
+    window = material_window
+    data = window.context.adata
+    data.X[:40, 6] = 0
+    data.obs["leiden"] = np.arange(data.n_obs) % 2
+    data.obsm["X_umap"] = data.X[:, :2].copy()
+    before = data.X.copy()
+    window._update_workflow_tip()
+    field = window._gene_search
+    assert field.isVisible()
+    field.setText("cd3d")
+    QTest.keyClick(field, Qt.Key_Return)
+    page = window._pages["s08_clustering"]
+    view = page.map_view
+    assert page.isVisible() and view.gene == "CD3D"
+    np.testing.assert_array_equal(view.positive, before[:, 6] > 0)
+    page._mode.setCurrentIndex(1)
+    assert view.table.isVisible() and view.controls.isHidden()
+    assert [int(view.table.item(i, 3).text()) for i in range(2)] == [
+        int((before[i::2, 6] > 0).sum()) for i in range(2)]
+    serial = view._serial
+    view.search("CD79A")
+    view._received(data, "CD3D", np.zeros(data.n_obs), serial)
+    np.testing.assert_array_equal(view.positive, before[:, 7] > 0)
+    view.search("missing-gene")
+    assert view.positive is None and view.table.columnCount() == 3
+    assert "missing-gene" in view.status.text()
+    page._mode.setCurrentIndex(0)
+    field.clear()
+    view.buttons[1].click()
+    assert view.selected == 1
+    view.opacity.setValue(25)
+    view.reset_display()
+    assert view.opacity.value() == 84 and view.selected is None
+    rows = page._param_editor._layout.rowCount()
+    field.setText("CD3D")
+    QTest.keyClick(field, Qt.Key_Return)
+    data.obs["leiden"] = "0"
+    page.set_results(StepResult(success=True))
+    assert field.text() == "" and page.map_view.names == ["0"]
+    assert page._param_editor._layout.rowCount() == rows
+    np.testing.assert_array_equal(data.X, before)
+    window._set_context(AnalysisContext(project_dir=window.context.project_dir), "Test")
+    assert page.map_view is None and not field.isVisible()
+
+
+def test_close_waits_for_map_read_and_drops_queued_search(material_window):
+    window = material_window
+    window.context.adata.obsm["X_tsne"] = window.context.adata.X[:, :2].copy()
+    window._navigate_to_page("s08_clustering")
+    page = window._pages["s08_clustering"]
+    assert page._mode.tabText(0) == "tSNE"
+    view = page.map_view
+    view._gene_job = object()
+    view._pending = ("CD3D", 12)
+    try:
+        assert not window.close()
+        assert window._close_timer.isActive() and view._pending is None
+    finally:
+        view._gene_job = None
+        window._close_timer.stop()
+
+
+def test_navigation_and_inspector_retain_values_when_toggled(material_window):
+    window = material_window
+    window.resize(1000, 700)
+    window._navigate_to_page("s09_markers")
+    editor = window._pages["s09_markers"]._param_editor
+    editor.set_values({"padj_threshold": 0.0001})
+    for button, panel in ((window._nav_btn, window._sidebar), (window._inspector_btn, window._inspector)):
+        button.click()
+        assert panel.isHidden()
+        button.click()
+        assert panel.isVisible()
+    window._assistant_btn.click()
+    assert window._inspector.isHidden()
+    window._inspector_btn.click()
+    assert window._llm_panel.isHidden() and window._forms.currentWidget() is editor
+    assert editor.get_values()["padj_threshold"] == 0.0001
+
+
+def test_qc_translates_both_fresh_and_reopened_headlines(material_window, monkeypatch):
+    monkeypatch.setattr(i18n, "_current_language", "zh")
+    ws = material_window._pages["s02_qc"]._workspace
+    messages = ["QC preview: 1,222 cells retained; 140 flagged. Apply recommendations in Filter Cells."]
+    counts = {"n_cells_before": 1222, "n_flagged": 140}
+    ws.set_results(StepResult.ok(messages=messages, artifacts=counts))
+    fresh = ws.result_summary.toPlainText()
+    assert "质控预览" in fresh and "1,222" in fresh and "140" in fresh
+    ws.set_results(StepResult.ok(messages=messages, metrics=counts))
+    assert ws.result_summary.toPlainText() == fresh
+    assert messages[0].startswith("QC preview:")
+
+
+def test_figure_picker_and_ambient_correction_share_space(material_window, tmp_path):
+    from PySide6.QtGui import QImage
+    material_window._navigate_to_page("s02_qc")
+    page = material_window._pages["s02_qc"]
+    ws = page._workspace
+    files = [tmp_path / "a.png", tmp_path / "b.png"]
+    for path in files:
+        image = QImage(100, 100, QImage.Format_RGB32)
+        image.fill(Qt.white)
+        assert image.save(str(path))
+    page.set_results(StepResult(success=True, artifacts={"figures": files}))
+    assert ws.figure_choice.isVisible() and ws.figure_choice.count() == 2
+    ws.figure_choice.activated.emit(1)
+    assert ws.figure_viewer._source_path == files[1]
+    page._ambient_toggle.click()
+    assert not ws.figure_viewer.isVisible()
+    ws.help_toggle.click()
+    assert not page._ambient_toggle.isChecked() and ws.figure_viewer.isHidden()
+    ws.help_toggle.click()
+    assert ws.figure_viewer.isVisible()
+    page.set_results(StepResult(success=True, artifacts={"figures": files[:1]}))
+    assert not ws.figure_choice.isVisible()
+    ws.clear_results()
+    assert ws.figure_choice.count() == 0
+
+
+def test_marker_cutoff_preserves_small_values(material_window):
+    material_window._navigate_to_page("s09_markers")
+    editor = material_window._pages["s09_markers"]._param_editor
+    for cutoff in (0.000001, 0.0001, 0.05):
+        editor.set_values({"padj_threshold": cutoff})
+        assert editor.get_values()["padj_threshold"] == cutoff
+        spin = editor._widgets["padj_threshold"]
+        assert spin.locale().toDouble(spin.text()) == (cutoff, True)
+
+
+def test_open_reports_missing_checkpoint_separately_from_absent_project(material_window, monkeypatch, tmp_path):
+    folder = tmp_path / "missing"
+    folder.mkdir()
+    messages = []
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *args: str(folder))
+    monkeypatch.setattr(QMessageBox, "warning", lambda parent, title, message: messages.append(message))
+    material_window._on_open_project()
+    assert i18n.t("No project file found in") in messages[-1]
+    ctx = AnalysisContext(project_dir=str(folder))
+    ctx.checkpoint_paths["s10_annotation"] = "checkpoints/missing.h5ad"
+    ctx.save_project_file()
+    material_window._on_open_project()
+    assert len(messages) == 2 and "s10_annotation" in messages[-1]
+    assert i18n.t("No project file found in") not in messages[-1]
+
+
+def test_all_navigation_fits_without_unnecessary_scroll(material_window):
+    nav = material_window._nav_tree
+    assert nav.verticalScrollBar().maximum() == 0
+    assert nav.horizontalScrollBar().maximum() == 0
+    for index in range(nav.topLevelItemCount()):
+        item = nav.topLevelItem(index)
+        assert nav.fontMetrics().horizontalAdvance(item.text(0)) < nav.viewport().width() - 18
+
+
+def test_glass_is_reserved_for_controls_not_plot_content(material_window):
+    surfaces = material_window.findChildren(GlassSurface)
+    assert set(surfaces) == {material_window._sidebar, material_window._toolbar, material_window._inspector,
+                             material_window._progress_panel, material_window._llm_panel}
+    assert not any(surface.isAncestorOf(material_window._stack) for surface in surfaces)
+    assert not material_window._stack.findChildren(GlassSurface)
+    apply_appearance(material_window, DisplayPreferences(reduce_transparency=True))
+    assert all(surface._solid for surface in surfaces)
+    apply_appearance(material_window, DisplayPreferences(increase_contrast=True))
+    assert all(surface._solid for surface in surfaces)
+
+
+def test_home_starts_with_project_actions_not_provider_settings(material_window):
+    home = material_window._pages["home"]
+    assert not home._settings_toggle.isChecked()
+    assert home._settings_box.isHidden()
+    assert home._new_project_btn.isVisible() and home._open_project_btn.isVisible()
+    home._settings_toggle.click()
+    QApplication.processEvents()
+    assert not home._settings_box.isHidden()
+    assert home._ui_lang.isVisible() and home._llm_provider.isVisible()
+
+
+def test_assistant_can_close_and_reopen_without_losing_messages(material_window):
+    window = material_window
+    window._assistant_btn.click()
+    QApplication.processEvents()
+    before = window._llm_panel._chat_display.toPlainText()
+    assert window._llm_panel.isVisible() and window._assistant_btn.isChecked()
+    window._llm_panel._close_btn.click()
+    QApplication.processEvents()
+    assert window._llm_panel.isHidden() and not window._assistant_btn.isChecked()
+    window._assistant_btn.click()
+    QApplication.processEvents()
+    assert window._llm_panel._chat_display.toPlainText() == before
+
+
+def test_parameter_explanations_are_available_without_repeating_under_every_field(material_window):
+    workspace = material_window._pages["s18_knk"]._workspace
+    editor = workspace.param_editor
+    assert not workspace.help_toggle.isChecked()
+    assert editor._widgets["max_cells"].toolTip()
+    assert editor._widgets["max_cells"].accessibleDescription()
+    explanation = editor._widgets["max_cells"].toolTip()
+    assert not any(label.text() == explanation for label in editor.findChildren(QLabel))
+    assert "Maximum Cells for GRN" in workspace.help_label.text() or "GRN 最大细胞数" in workspace.help_label.text()
+    workspace.help_toggle.click()
+    assert not workspace.help_box.isHidden()
+    assert workspace.help_scroll.horizontalScrollBarPolicy() == Qt.ScrollBarAlwaysOff
+
+
+def test_annotation_only_shows_settings_for_the_selected_method(material_window):
+    window = material_window
+    window._navigate_to_page("s10_annotation")
+    page = window._pages["s10_annotation"]
+    editor = page._param_editor
+    assert editor._widgets["celltypist_model"].parentWidget().isHidden()
+    method = editor._widgets["method"]
+    method.setCurrentIndex(method.findData("celltypist"))
+    assert not editor._widgets["celltypist_model"].parentWidget().isHidden()
+    assert editor._widgets["marker_set"].parentWidget().isHidden()
+
+
+def test_short_navigation_is_bilingual(monkeypatch):
+    from scatelier.gui.main_window import _build_pages_from_modules
+    monkeypatch.setattr(i18n, "_current_language", "zh")
+    labels = {key: text for key, text, _ in _build_pages_from_modules()}
+    assert labels["s18_knk"] == "虚拟敲除" and labels["s10_annotation"] == "细胞注释"
+    assert labels["s11_modules"] == "基因集评分"
+
+
+def test_core_text_colors_meet_normal_text_contrast():
+    def luminance(value):
+        channels = [int(value[index:index + 2], 16) / 255 for index in (1, 3, 5)]
+        linear = [part / 12.92 if part <= .04045 else ((part + .055) / 1.055)**2.4 for part in channels]
+        return sum(weight * part for weight, part in zip((.2126, .7152, .0722), linear))
+    for color in ("#20242b", "#555b65", "#0b57b5"):
+        assert 1.05 / (luminance(color) + .05) >= 4.5
+
+
+def test_progress_belongs_to_the_selected_step_not_the_previous_page(material_window):
+    window = material_window
+    window.context.step_results["s02_qc"] = {"status": "success", "success": True}
+    window.context.step_results["s03_doublets"] = {"status": "failed", "success": False}
+    for key, label, percent in (("s02_qc", "Complete", 100), ("s03_doublets", "Failed", 100), ("s18_knk", "Ready", 0)):
+        window._navigate_to_page(key)
+        assert window._progress_panel._status_label.text() == i18n.t(label)
+        assert window._status_label.text() == i18n.t(label)
+        assert window._progress_panel._progress_bar.value() == percent
+    window.context.step_results["s02_qc"] = {"status": "skipped"}
+    window._navigate_to_page("s02_qc")
+    assert window._status_label.text() == i18n.t("Skipped")
+    window._navigate_to_page("home")
+    assert window._status_label.text() == i18n.t("Ready")
+    window._navigate_to_page("s18_knk")
+    assert window._status_label.text() == i18n.t("Ready")
+
+
+@pytest.mark.parametrize("language", ["zh", "en"])
+def test_home_lists_every_completed_step(material_window, monkeypatch, language):
+    monkeypatch.setattr(i18n, "_current_language", language)
+    context = material_window.context
+    context.completed_steps = {f"custom_{index}" for index in range(9)}
+    summary = material_window._pages["home"]._project_summary(context)
+    assert i18n.t("Completed: {count} step(s)").format(count=9) in summary
+    assert all(name in summary for name in context.completed_steps)
+
+
+def test_soupx_setup_requires_consent_and_does_not_start_analysis(material_window, monkeypatch):
+    from scatelier.engine.rbridge import environment
+    from scatelier.engine.rbridge.manager import RManager
+    from PySide6.QtTest import QTest
+
+    window = material_window
+    window.context.completed_steps.add("s02_qc")
+    window._navigate_to_page("s02_qc")
+    monkeypatch.setattr(RManager, "available", property(lambda self: True))
+    monkeypatch.setattr(environment, "check_r_environment", lambda *args, **kwargs: {"Matrix": True, "jsonlite": True})
+    installed, notices = [], []
+    monkeypatch.setattr(environment, "prepare_soupx", lambda path: installed.append(path))
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: notices.append(args[2]))
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.No)
+    window.run_module("s02_ambient", {})
+    assert not installed and window._soupx_setup is None
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.Yes)
+    window.run_module("s02_ambient", {})
+    assert window._soupx_setup.wait(3000)
+    QTest.qWait(10)
+    assert len(installed) == 1 and len(notices) == 1
+    assert window._worker is None and window._soupx_setup is None
+
+
+def test_restored_annotation_method_updates_relevant_fields(material_window):
+    window = material_window
+    window.context.params["s10_annotation"] = {"method": "celltypist"}
+    window._set_context(window.context, "Restore")
+    page = window._pages["s10_annotation"]
+    assert not page._param_editor._widgets["celltypist_model"].parentWidget().isHidden()
+    assert page._param_editor._widgets["marker_set"].parentWidget().isHidden()
+
+
+def test_detached_dialogs_use_the_same_readable_white_palette(material_window):
+    dialog = QDialog(material_window)
+    assert dialog.palette().color(QPalette.Window).name() == "#ffffff"
+    assert dialog.palette().color(QPalette.Base).name() == "#ffffff"
+    dialog.deleteLater()
+
+
+def test_decimal_display_is_compact_without_losing_cutoff_precision(material_window):
+    field = material_window._pages["s18_knk"]._param_editor._widgets["volcano_padj_thr"]
+    assert field.text() == "0.05"
+    field.setValue(.000125)
+    assert field.text() == "0.000125" and field.value() == .000125
+
+
+def test_reference_fields_and_download_consent(material_window, monkeypatch, tmp_path):
+    window = material_window
+    window._navigate_to_page("s10_annotation")
+    page = window._pages["s10_annotation"]
+    editor = page._param_editor
+    params = {"method": "pbmc_reference"}
+    editor.set_values(params)
+    assert page._reference_note.isVisible()
+    assert set(page.get_params()) == {"method", "cluster_key", "min_confidence"}
+    assert editor._widgets["celltypist_model"].parentWidget().isHidden()
+    assert editor._widgets["marker_set"].parentWidget().isHidden()
+    monkeypatch.setenv("CELLTYPIST_FOLDER", str(tmp_path))
+    dialogs = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a: dialogs.append(a[2]) or QMessageBox.No)
+    assert not window._confirm_reference_models([params])
+    assert "Immune_All_High.pkl" in dialogs[0] and "Immune_All_Low.pkl" in dialogs[0]
+    assert window._confirm_reference_models([{"method": "score_cluster"}])
+    assert len(dialogs) == 1
+
+
+def test_gene_table_reflects_labels_added_to_open_dataset(material_window):
+    window = material_window
+    data = window.context.adata
+    data.obs["leiden"] = "5"
+    data.obsm["X_umap"] = data.X[:, :2].copy()
+    window._navigate_to_page("s08_clustering")
+    page = window._pages["s08_clustering"]
+    page.refresh_embedding()
+    assert page.map_view.by.count() == 1
+    data.obs["cell_type"] = ["B"] * 70 + ["Plasma"] * 30
+    data.obs["celltypist_subtype"] = "Subtype"
+    window._update_workflow_tip()
+    page.search_gene("CD3D")
+    view = page.map_view
+    assert view.by.count() == 3
+    page._mode.setCurrentIndex(1)
+    view.by.setCurrentIndex(1)
+    QApplication.processEvents()
+    for i, name in enumerate(("B", "Plasma")):
+        assert view.table.item(i, 0).text() == name
+        expected = int(view.positive[data.obs.cell_type.eq(name)].sum())
+        assert int(view.table.item(i, 3).text()) == expected
+    del data.obs["celltypist_subtype"]
+    window._update_workflow_tip()
+    assert page.map_view.by.count() == 2
+
+
+def test_glass_backdrop_changes_but_solid_mode_stays_flat(material_window):
+    from scatelier.gui.appearance import WorkspaceBackground
+    base = WorkspaceBackground()
+    base.resize(500, 330)
+    panel = GlassSurface(base)
+    panel.setGeometry(10, 10, 480, 310)
+    panel.set_solid(False)
+    base.show()
+    QApplication.processEvents()
+
+    def colors():
+        image = panel.grab().toImage()
+        return {image.pixelColor(x, y).name() for x in range(30, 440, 40) for y in range(30, 280, 40)}
+
+    try:
+        assert len(colors()) >= 6
+        panel.set_solid(True)
+        assert len(colors()) == 1
+    finally:
+        base.close()
+        base.deleteLater()

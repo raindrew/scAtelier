@@ -1,0 +1,43 @@
+{
+  "format_version": 1,
+  "review_date": "2026-11-05",
+  "scope": "Source traceability record, not a clean-room or legal clearance claim. Historical statements are evidence to investigate, not proof they were accurate.",
+  "records": [
+    {
+      "id": "historical_analysis_helpers",
+      "status": "owner_confirmed",
+      "paths": ["src/scatelier/engine/modules/s02_qc.py", "src/scatelier/engine/modules/s07_batch.py", "src/scatelier/engine/modules/s13_deg.py", "src/scatelier/engine/modules/s15_gene_panel.py", "src/scatelier/engine/shared/annotation.py"],
+      "origin": "Project-owned analysis/integration code. The project owner confirmed on 2026-11-05 that the earlier local scripts were their own project material, were supplied as references, and have no third-party rights restriction apart from open-source dependencies.",
+      "verification_basis": "Explicit project-owner statement in the development conversation, not an independent legal determination or a clean-room claim.",
+      "action": "Do not expose previous project script names in the application. Preserve attribution and licenses of actual open-source dependencies separately.",
+      "public_api_references": ["https://scanpy.readthedocs.io/", "https://github.com/slowkow/harmonypy", "https://github.com/Teichlab/bbknn", "https://github.com/owkin/PyDESeq2"]
+    },
+    {
+      "id": "historical_marker_presets",
+      "status": "owner_confirmed",
+      "paths": ["src/scatelier/engine/shared/markers.py", "src/scatelier/engine/shared/lr_resources.py"],
+      "origin": "Project-curated exploratory marker, module and illustrative gene-pair presets. The project owner confirmed compilation rights on 2026-11-05. Exact per-list literature derivation has not been verified.",
+      "verification_basis": "Owner confirmation resolves the local-code permission question, not scientific validity or the rights of any separately downloaded resource.",
+      "action": "Remove unsupported consensus/atlas-table claims; export actual contents, hashes and limitations.",
+      "background_references": ["https://doi.org/10.1038/s41467-023-42762-w", "https://doi.org/10.1126/science.aad0501"]
+    },
+    {
+      "id": "control_layer_material",
+      "status": "documented_reference",
+      "paths": ["src/scatelier/gui/appearance.py", "src/scatelier/gui/widgets/chrome.py", "src/scatelier/resources/lucide.json", "src/scatelier/resources/lucide-LICENSE.txt"],
+      "origin": "Project Qt/QPainter implementation of translucent controls. Published materials guidance is a design reference. The bundled icon shapes are from Lucide 1.8.0 with upstream notices included.",
+      "references": ["https://developer.apple.com/design/human-interface-guidelines/materials", "https://github.com/lucide-icons/lucide"]
+    },
+    {
+      "id": "dependency_calls",
+      "status": "documented_reference",
+      "paths": ["THIRD_PARTY_NOTICES.md", "r_scripts/soupx.R", "r_scripts/cellchat_v2.R"],
+      "origin": "Adapters call independently installed scientific libraries. Their original algorithms and licenses remain attributed to upstream authors.",
+      "references": ["https://github.com/constantAmateur/SoupX", "https://github.com/jinworks/CellChat", "https://github.com/qwerty239qwe/scTenifoldpy"]
+    }
+  ],
+  "excluded_resources": {
+    "validation_runs": "Local validation evidence, not public software assets. Old binaries are quarantined, not repaired by changing their embedded notices.",
+    "papers_data_models": "Paper PDFs, figures, datasets, GMT resources and downloaded model weights are not covered by the project MIT license. They require resource-specific review before redistribution."
+  }
+}

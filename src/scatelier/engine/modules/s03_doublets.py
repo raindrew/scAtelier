@@ -1,0 +1,193 @@
+"""S03: Per-library Scrublet detection with explicit untested cells."""
+
+from typing import Any
+
+import anndata
+import numpy as np
+import pandas as pd
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
+
+from scatelier.engine.base import BaseModule, StepResult
+from scatelier.engine.params import ParamDefinition
+from scatelier.engine.progress import ProgressTracker
+from scatelier.engine.registry import register
+from scatelier.engine.shared.qc import count_source
+from scatelier.engine.shared.utils import ensure_dir
+
+
+@register
+class S03DoubletDetection(BaseModule):
+    module_id = "s03_doublets"
+    name = "Doublet Detection"
+    description = "Scrublet doublet detection per sample with detection coverage"
+    category = "preprocessing"
+    dependencies = ["s02_qc"]
+    optional_dependencies = ["s02_ambient"]
+
+    def parameters(self) -> dict[str, ParamDefinition]:
+        return {
+            "batch_key": ParamDefinition("batch_key", "Batch Key", "str", "sample", help="Library column for independent doublet detection."),
+            "expected_doublet_rate": ParamDefinition("expected_doublet_rate", "Expected Doublet Rate", "float", 0.05, 0.01, 0.3),
+            "min_cells": ParamDefinition("min_cells", "Min Cells for Detection", "int", 50, 10, 500, advanced=True),
+            "n_prin_comps": ParamDefinition("n_prin_comps", "N Principal Components", "int", 30, 10, 100, advanced=True),
+            "score_threshold": ParamDefinition("score_threshold", "Doublet Score Threshold", "float", 0.0, 0.0, 1.0, advanced=True),
+        }
+
+    def run(self, adata: anndata.AnnData, params: dict[str, Any] = None,
+            output_dir: str = "", progress: ProgressTracker = None) -> StepResult:
+        params = params or {}
+        try:
+            import scrublet as scr
+        except ImportError:
+            return StepResult.fail(["Scrublet is not installed. Install scrublet to detect doublets; no singlet labels were assigned."])
+        if adata is None or adata.n_obs == 0:
+            return StepResult.fail(["Load cells before doublet detection."])
+        try:
+            counts, _ = count_source(adata)
+        except ValueError as exc:
+            return StepResult.fail([str(exc)])
+        batch_key = params.get("batch_key", "sample")
+        if batch_key not in adata.obs:
+            return StepResult.fail([f"Library column '{batch_key}' was not found. Select the column identifying capture libraries."])
+        if adata.obs[batch_key].isna().any():
+            return StepResult.fail([f"Library column '{batch_key}' contains missing values. Assign every cell to a library first."])
+        expected_rate = float(params.get("expected_doublet_rate", 0.05))
+        min_cells = int(params.get("min_cells", 50))
+        n_pcs = int(params.get("n_prin_comps", 30))
+        manual_threshold = float(params.get("score_threshold", 0))
+        if not 0 < expected_rate < 1:
+            return StepResult.fail(["Expected Doublet Rate must be between 0 and 1."])
+        batches = adata.obs[batch_key].astype(str).to_numpy()
+        samples = pd.unique(batches)
+        scores = np.full(adata.n_obs, np.nan)
+        predictions = np.zeros(adata.n_obs, dtype=bool)
+        statuses = np.full(adata.n_obs, "not_tested", dtype=object)
+        qc_candidates = adata.obs["qc_pass"].fillna(False).to_numpy(dtype=bool) if "qc_pass" in adata.obs else np.ones(adata.n_obs, dtype=bool)
+        statuses[~qc_candidates] = "qc_excluded"
+        warnings, rows = [], []
+        distributions = []
+        eligible, successful = 0, 0
+        if progress:
+            progress.step_start(len(samples), "Detecting doublets per capture library...")
+        for i, sample in enumerate(samples):
+            indices = np.flatnonzero((batches == sample) & qc_candidates)
+            n_cells = len(indices)
+            row = {"sample": str(sample), "n_input_cells": int((batches == sample).sum()), "n_cells": n_cells, "n_doublets": 0, "status": "not_tested", "threshold": np.nan, "neighbor_search": "sklearn_exact", "error": ""}
+            if n_cells < min_cells:
+                row["status"] = "too_small"
+                statuses[indices] = "too_small"
+                warnings.append(f"{sample}: {n_cells} cells; below the minimum of {min_cells}. No model was run.")
+            else:
+                eligible += 1
+                try:
+                    scrub = scr.Scrublet(counts[indices, :], expected_doublet_rate=expected_rate)
+                    effective_pcs = min(n_pcs, max(2, n_cells - 2), max(2, adata.n_vars - 2))
+                    dscores, dpred = scrub.scrub_doublets(
+                        min_counts=2, min_cells=3,
+                        min_gene_variability_pctl=85, n_prin_comps=effective_pcs,
+                        use_approx_neighbors=False,
+                    )
+                    dscores = np.asarray(dscores)
+                    if dscores.shape != (n_cells,) or not np.isfinite(dscores).all():
+                        raise ValueError("Scrublet returned incomplete or invalid scores.")
+                    scores[indices] = dscores
+                    simulated = np.asarray(getattr(scrub, "doublet_scores_sim_", []))
+                    distributions.append((str(sample), dscores, simulated))
+                    if simulated.size and (not np.isfinite(simulated).all() or
+                                           (np.ptp(dscores) == 0 and np.ptp(simulated) == 0)):
+                        raise ValueError("Observed and simulated scores are invalid or both constant. No reliable doublet classification can be made; inspect the input counts and model diagnostics.")
+                    if manual_threshold > 0:
+                        dpred = scrub.call_doublets(threshold=manual_threshold)
+                    threshold = getattr(scrub, "threshold_", None)
+                    if dpred is None or threshold is None or not np.isfinite(threshold):
+                        statuses[indices] = "needs_threshold"
+                        raise ValueError("Automatic doublet threshold unavailable. Review the score distributions and set Doublet Score Threshold in Advanced Options, or explicitly disable doublet filtering.")
+                    dscores, dpred = np.asarray(dscores), np.asarray(dpred)
+                    if dscores.shape != (n_cells,) or dpred.shape != (n_cells,) or not np.isfinite(dscores).all():
+                        raise ValueError("Scrublet returned incomplete or invalid predictions.")
+                    scores[indices], predictions[indices] = dscores, dpred.astype(bool)
+                    statuses[indices] = "tested"
+                    row.update(status="tested", n_doublets=int(predictions[indices].sum()), threshold=float(threshold))
+                    successful += 1
+                except Exception as exc:
+                    row.update(status="failed", error=str(exc)[:200])
+                    if not np.any(statuses[indices] == "needs_threshold"):
+                        statuses[indices] = "failed"
+                    else:
+                        row["status"] = "needs_threshold"
+                    warnings.append(f"Doublet detection failed for {sample}: {exc}")
+            rows.append(row)
+            if progress:
+                progress.step_progress(int((i + 1) / len(samples) * 100), f"{sample}: {row['status']}")
+
+        table = pd.DataFrame(rows)
+        directory = ensure_dir(f"{output_dir}/03-doublets")
+        table.to_csv(f"{directory}/doublet_sample_summary.csv", index=False)
+        figures = []
+        if distributions:
+            fig = Figure(figsize=(9, max(3, 2.5 * min(8, len(distributions)))))
+            FigureCanvasAgg(fig)
+            axes = np.atleast_1d(fig.subplots(min(8, len(distributions)), 1)).ravel()
+            for axis, (sample, observed, simulated) in zip(axes, distributions):
+                axis.hist(observed, bins=40, alpha=0.65, density=True, label="Observed", color="#007aff")
+                if simulated.size:
+                    axis.hist(simulated[np.isfinite(simulated)], bins=40, alpha=0.4, density=True, label="Simulated doublets", color="#d63b30")
+                threshold = table.loc[table["sample"] == sample, "threshold"].iloc[0]
+                if np.isfinite(threshold):
+                    axis.axvline(threshold, color="#1d1d1f", linestyle="--", label=f"Threshold: {threshold:.3g}")
+                axis.set_title(sample)
+                axis.set_xlabel("Doublet score")
+                axis.set_ylabel("Density")
+                axis.legend()
+            fig.tight_layout()
+            fig.savefig(f"{directory}/doublet_score_distributions.png", dpi=130)
+            fig.clear()
+            figures.append("doublet_score_distributions.png")
+        # A false prediction is interpretable only where doublet_status is tested.
+        adata.obs["doublet_score"] = scores
+        adata.obs["predicted_doublet"] = predictions
+        adata.obs["doublet_status"] = statuses
+        pd.DataFrame({"cell_id": adata.obs_names, "sample": batches, "doublet_score": scores,
+                      "predicted_doublet": pd.array(np.where(statuses == "tested", predictions, None), dtype="boolean"),
+                      "doublet_status": statuses}).to_csv(f"{directory}/doublet_cell_scores.csv", index=False)
+        if distributions:
+            pd.concat([pd.DataFrame({"sample": sample, "doublet_score": simulated})
+                       for sample, _, simulated in distributions], ignore_index=True).to_csv(
+                           f"{directory}/doublet_simulated_scores.csv", index=False)
+        tested = int((statuses == "tested").sum())
+        total_doublets = int(predictions.sum())
+        pct = total_doublets / tested * 100 if tested else 0.0
+        adata.uns["scatelier_doublets"] = {
+            "batch_key": batch_key, "tested_cells": tested,
+            "untested_cells": int(adata.n_obs - tested),
+            "sample_summary": table,
+            "neighbor_search": "sklearn_exact",
+        }
+        artifacts = {
+            "total_doublets": total_doublets, "tested_cells": tested,
+            "untested_cells": int(adata.n_obs - tested),
+            "pct_doublets": pct, "sample_stats": table.set_index("sample").to_dict("index"),
+            "neighbor_search": "sklearn_exact",
+            "tables": ["doublet_sample_summary.csv", "doublet_cell_scores.csv"]
+                      + (["doublet_simulated_scores.csv"] if distributions else []),
+            "figures": figures, "output_dir": directory,
+        }
+        if eligible and not successful:
+            result = StepResult.fail(["No eligible library completed Scrublet. Review the per-library errors.", *warnings])
+            result.adata, result.artifacts = adata, artifacts
+            return result
+        if not tested:
+            return StepResult(
+                status="skipped", adata=adata, artifacts=artifacts,
+                messages=["Doublet detection was not run: all libraries are below the minimum cell count."],
+                warnings=warnings,
+            )
+        if progress:
+            progress.step_complete(f"Doublets: {total_doublets}/{tested} tested cells; {adata.n_obs - tested} untested")
+        return StepResult.ok(
+            adata=adata, artifacts=artifacts,
+            metrics={"total_doublets": total_doublets, "pct_doublets": pct, "tested_cells": tested},
+            messages=[f"Detected {total_doublets} doublets among {tested} tested cells ({pct:.1f}%); {adata.n_obs - tested} cells remain untested."],
+            warnings=warnings,
+        )

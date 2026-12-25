@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
+*.icns binary
+# Preserve the exact upstream license texts, including their final blank lines.
+packaging/license_supplements/** -text whitespace=-blank-at-eof

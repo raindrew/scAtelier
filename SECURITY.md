@@ -1,0 +1,50 @@
+# Security and research privacy
+
+scAtelier is a research beta. There is no supported stable release or
+guaranteed patch schedule. Fixes are developed on `main`.
+
+Do not post vulnerabilities, exploit details, tokens, patient information,
+project archives, or unredacted logs in public issues or pull requests.
+When the GitHub repository offers **Security > Report a vulnerability**,
+use that private form. If the form is unavailable, request a private contact
+without revealing any details. No public reporting inbox is configured yet.
+
+In a private report, include the affected version or commit, platform,
+expected and observed behavior, impact, and a minimal synthetic example.
+Remove API keys, local paths, sample identifiers and sensitive metadata.
+If a credential has been disclosed, revoke or rotate it at the provider.
+
+## Research data
+
+Only open projects, plugins, reference models and datasets from trusted sources.
+Model deserialization may execute code. Project folders, backups and exported
+results can contain cell identifiers, sample labels, local paths and free text.
+Keep them outside source control. Use synthetic or public data in CI and issues.
+
+The demo and offline guidance do not require a provider account. When using an
+external AI provider, the request may contain your question, recent conversation
+history, project name, cell type labels, metadata column names, step summaries,
+quality flags and recent results. These can reveal study details even without a
+count matrix. Check the provider, endpoint, retention policy and your study's
+data-use rules first. Do not send identifiable or restricted data.
+
+Changing the provider clears the manually entered key. Plans cannot configure
+external AI destinations. Switching projects or branches clears the assistant
+transcript. Project summaries filter obvious local paths, not all identifiers.
+The PubMed search is a separate network action: the desktop asks before sending
+the displayed query to NCBI, even when using the offline helper. Optional model
+downloads and R package installation also need network access.
+
+The assistant analysis step can save prompts and replies inside a local project.
+The standard result snapshot retains only its status. Never assume that copied
+files, metadata, optional scripts, logs or prior exports are anonymous.
+
+## Known dependency advisory (2026-12-25)
+
+The Apple Silicon constraints include Pillow 13.0.0. GitHub lists
+[GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
+for ImageMath integer operations, with no patched release at this review.
+The application source has no direct use of ImageMath. This does not rule out
+indirect exposure, including through extensions. Avoid untrusted images and
+plugins. Recheck the upstream advisory before release and retest a fixed build
+when available. This finding has not been suppressed in the audit.

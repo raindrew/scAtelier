@@ -1,0 +1,20 @@
+{
+  "reviews": [
+    {
+      "name": "celltypist",
+      "version": "1.7.1",
+      "license": "MIT",
+      "path": "celltypist-1.7.1.dist-info/LICENSE",
+      "sha256": "2703ac51a54fb519e99476f0b17d52b48522d54bb2186f3c1e66c3527a2ad4fc",
+      "basis": "Reviewed installed original license text; inference is bound to this exact version and file hash, not a distribution clearance."
+    },
+    {
+      "name": "google-crc32c",
+      "version": "1.8.0",
+      "license": "Apache-2.0",
+      "path": "google_crc32c-1.8.0.dist-info/licenses/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "basis": "Reviewed installed original license text; inference is bound to this exact version and file hash, not a distribution clearance."
+    }
+  ]
+}

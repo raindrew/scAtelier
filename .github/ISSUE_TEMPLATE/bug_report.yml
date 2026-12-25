@@ -1,0 +1,39 @@
+name: Bug Report
+description: Report an analysis or interface problem without sharing private data.
+body:
+  - type: markdown
+    attributes:
+      value: "For vulnerabilities, follow SECURITY.md instead. Do not include credentials, patient data or private paths. Prefer a small public or synthetic example."
+  - type: input
+    id: environment
+    attributes:
+      label: Version and Platform
+      placeholder: "scAtelier version, Python version, operating system"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installation
+      options:
+        - macOS source with the Python 3.13 constraints
+        - Source with other versions
+        - Local developer build
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: "Operation, input format, parameter values, expected behavior and actual behavior."
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Error and Diagnostics
+      description: "Paste the relevant message after removing credentials and private paths/metadata."
+  - type: input
+    id: public_data
+    attributes:
+      label: Public Dataset or Minimal Fixture

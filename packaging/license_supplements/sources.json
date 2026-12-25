@@ -1,0 +1,83 @@
+{
+  "scope": "Version-pinned upstream license texts; not an audit of bundled native components or distribution obligations.",
+  "supplements": [
+    {
+      "version": "3.2.8",
+      "license": "Apache-2.0",
+      "name": "cython",
+      "files": [
+        {
+          "path": "cython/3.2.8/LICENSE.txt",
+          "url": "https://raw.githubusercontent.com/cython/cython/3.2.8/LICENSE.txt",
+          "sha256": "9568a2b155e66ac3e0ba1fd80b52b827b9460e6cf6f233125e7cbca8e206ddc3",
+          "bytes": 10174
+        },
+        {
+          "path": "cython/3.2.8/COPYING.txt",
+          "url": "https://raw.githubusercontent.com/cython/cython/3.2.8/COPYING.txt",
+          "sha256": "e1eb1c49a8508e8173dac30157e4a6439a44ad8846194746c424fbc3fc2b95d7",
+          "bytes": 756
+        }
+      ]
+    },
+    {
+      "version": "1.15.0",
+      "license": "MIT",
+      "pypi_sdist": true,
+      "name": "array-api-compat",
+      "files": [
+        {
+          "path": "array-api-compat/1.15.0/LICENSE",
+          "url": "https://files.pythonhosted.org/packages/86/12/65d297d3e425cb7fe5247b7ec14b4ed83539e9b5e89b65c15ea7ee274182/array_api_compat-1.15.0.tar.gz",
+          "metadata_url": "https://pypi.org/pypi/array-api-compat/1.15.0/json",
+          "source_archive_sha256": "53c5f922491bf15f62847afafc4e39eedfae57d218988fefb8cce39c2a9b3dea",
+          "sha256": "4ffd978e3fa18d058d98c66771cfea7ed634aaf7023cf9612b8b55eee9a8f0fe",
+          "bytes": 1097
+        }
+      ]
+    },
+    {
+      "version": "6.11.1",
+      "license": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+      "packages": [
+        "pyside6",
+        "pyside6-addons",
+        "pyside6-essentials",
+        "shiboken6"
+      ],
+      "name": "qt-for-python",
+      "files": [
+        {
+          "path": "qt-for-python/6.11.1/LGPL-3.0-only.txt",
+          "url": "https://code.qt.io/cgit/pyside/pyside-setup.git/plain/LICENSES/LGPL-3.0-only.txt?h=v6.11.1",
+          "sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768",
+          "bytes": 7651
+        },
+        {
+          "path": "qt-for-python/6.11.1/GPL-3.0-only.txt",
+          "url": "https://code.qt.io/cgit/pyside/pyside-setup.git/plain/LICENSES/GPL-3.0-only.txt?h=v6.11.1",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "bytes": 35147
+        },
+        {
+          "path": "qt-for-python/6.11.1/GPL-2.0-only.txt",
+          "url": "https://code.qt.io/cgit/pyside/pyside-setup.git/plain/LICENSES/GPL-2.0-only.txt?h=v6.11.1",
+          "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+          "bytes": 18092
+        },
+        {
+          "path": "qt-for-python/6.11.1/Qt-GPL-exception-1.0.txt",
+          "url": "https://code.qt.io/cgit/pyside/pyside-setup.git/plain/LICENSES/Qt-GPL-exception-1.0.txt?h=v6.11.1",
+          "sha256": "40678d338ce53cd93f8b22b281a2ecbcaa3ee65ce60b25ffb0c462b0530846b2",
+          "bytes": 965
+        },
+        {
+          "path": "qt-for-python/6.11.1/BSD-3-Clause.txt",
+          "url": "https://code.qt.io/cgit/pyside/pyside-setup.git/plain/LICENSES/BSD-3-Clause.txt?h=v6.11.1",
+          "sha256": "62803a6fcceef9091a129d7293d2469ea332b35d30f5e1bc4c628a9f35f3d29c",
+          "bytes": 1478
+        }
+      ]
+    }
+  ]
+}

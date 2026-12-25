@@ -1,0 +1,331 @@
+"""A results bundle is branch-specific, complete about omissions and matrix-free."""
+
+import copy
+import json
+from pathlib import Path
+import shutil
+from types import SimpleNamespace
+import zipfile
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from scatelier.engine.base import StepResult
+from scatelier.engine.context import AnalysisContext
+from scatelier.engine.export_archive import export_state, sha256
+from scatelier.engine.modules.s19_export import S19Export
+import scatelier.engine.modules.s19_export as export_module
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    monkeypatch.setattr(export_module, "_detect_installed_packages", lambda: {"scanpy": "test", "anndata": "test"})
+    folder = tmp_path / "project"
+    output = folder / "outputs"
+    (output / "09-markers").mkdir(parents=True)
+    marker = output / "09-markers" / "markers.csv"
+    marker.write_text("gene,score\nCOL1A1,2\n", encoding="utf-8")
+    context = AnalysisContext(project_dir=str(folder), output_dir=str(output), project_name="Results")
+    context.record_step_result("s09_markers", StepResult.ok(artifacts={"marker_csv": str(marker)}),
+                               params={"method": "wilcoxon", "nested": {"api_key": "do-not-export"}})
+    context.plugin_data = {"interactive_annotations": {"leiden": {"0": "Reviewed"}}, "auth": {"access_token": "hidden"}}
+    context.save_project_file()
+    return context
+
+
+def run(context, data=None, **params):
+    return S19Export().run(data, params, output_dir=context.output_dir)
+
+
+def bundle(result):
+    return Path(result.artifacts["output_dir"])
+
+
+def test_export_retains_assistant_status_without_conversation(project):
+    from scatelier.engine.runs import ATTEMPTS
+
+    project.record_step_result("s20_llm", StepResult.ok(artifacts={"response": "private-answer"}),
+                               params={"custom_prompt": "private-question"})
+    project.plugin_data[ATTEMPTS] = {"s20_llm": {"status": "success", "parameters": {"custom_prompt": "private-question"}}}
+    project.save_project_file()
+    manifest = Path(project.project_dir, "project.scatelier").read_text()
+    assert "private-question" in manifest and "do-not-export" not in manifest
+    with zipfile.ZipFile(run(project).artifacts["archive"]) as archive:
+        for name in archive.namelist():
+            assert b"private-question" not in archive.read(name)
+            assert b"private-answer" not in archive.read(name)
+        snapshot = json.loads(archive.read("project_snapshot.json"))
+        assert snapshot["step_results"]["s20_llm"] == {"success": True, "status": "success"}
+    assert Path(project.project_dir, "project.scatelier").read_text() == manifest
+
+
+def test_archive_copies_registered_results_records_checksums_and_never_changes_source(project):
+    original = (Path(project.project_dir) / "project.scatelier").read_bytes()
+    result = run(project)
+    folder = bundle(result)
+    assert result.success and not result.warnings and not result.data_changed
+    manifest = json.loads((folder / "result_manifest.json").read_text())
+    assert manifest["branch_id"] == "main"
+    assert not manifest["expression_matrices_included"]
+    with zipfile.ZipFile(result.artifacts["archive"]) as archive:
+        assert archive.testzip() is None
+        assert "results/09-markers/markers.csv" in archive.namelist()
+        assert "project.scatelier" not in archive.namelist()
+        for item in manifest["files"]:
+            assert sha256(folder / item["path"]) == item["sha256"]
+            assert (folder / item["path"]).stat().st_size == item["bytes"]
+            assert archive.read(item["path"]) == (folder / item["path"]).read_bytes()
+    assert (Path(project.project_dir) / "project.scatelier").read_bytes() == original
+    snapshot = json.loads((folder / "project_snapshot.json").read_text())
+    assert snapshot["plugin_data"]["interactive_annotations"]["leiden"]["0"] == "Reviewed"
+    for filename in ("project_snapshot.json", "parameters.json"):
+        content = (folder / filename).read_text()
+        assert "do-not-export" not in content and "hidden" not in content
+    assert "not a reopenable project" in (folder / "analysis_summary.md").read_text()
+
+
+def test_paths_are_removed_from_shareable_files_but_preserved_in_project(project, tmp_path, mini_adata):
+    external = str(tmp_path / "private donor" / "raw.h5")
+    project.plugin_data["paths"] = {external: 1, external + ".bak": 2}
+    project.plugin_data["note"] = f"Missing: {external}"
+    project.plugin_data["values"] = ["https://example.org/example", "T/NK", "relative/file.csv", 0.25]
+    project.step_results["s09_markers"]["artifacts"]["missing_csv"] = external
+    project.save_project_file()
+    mini_adata.obs["ambient_raw_path"] = external
+    result = run(project, mini_adata, nested=[external, Path(external).as_uri(), r"C:\private donor\raw.h5",
+                                              r"\\host\private donor\raw.h5", "~/private donor/raw.h5"])
+    with zipfile.ZipFile(result.artifacts["archive"]) as archive:
+        for filename in archive.namelist():
+            content = archive.read(filename)
+            assert str(tmp_path).encode() not in content and b"private donor" not in content
+        snapshot = json.loads(archive.read("project_snapshot.json"))
+        assert sorted(snapshot["plugin_data"]["paths"].values()) == [1, 2]
+        assert snapshot["plugin_data"]["values"] == project.plugin_data["values"]
+        assert snapshot["project_dir"] == "."
+        assert b"ambient_raw_path" not in archive.read("metadata/cells.csv")
+    assert external in (Path(project.project_dir) / "project.scatelier").read_text()
+    assert (mini_adata.obs["ambient_raw_path"] == external).all()
+
+
+def test_old_qc_and_registered_json_are_sanitized_with_separate_checksums(project, tmp_path):
+    folder = Path(project.output_dir) / "09-markers"
+    data = str(tmp_path / "donor, private.h5")
+    qc, provenance = folder / "qc_cell_metrics.csv", folder / "metrics.json"
+    qc.write_text(f'cell,ambient_raw_path,score\ncellA,"{data}",0.100\n')
+    provenance.write_text(json.dumps({"file": data, "score": 0.1}))
+    project.step_results["s09_markers"]["artifacts"]["tables"] = [qc.name, provenance.name]
+    project.save_project_file()
+    dest = bundle(run(project))
+    manifest = json.loads((dest / "result_manifest.json").read_text())
+    changed = [item for item in manifest["files"] if "source_transform" in item]
+    assert len(changed) == 2
+    for record in changed:
+        original = Path(project.output_dir) / record["source"]
+        exported = dest / record["path"]
+        assert data in original.read_text() and data not in exported.read_text()
+        assert sha256(original) == record["source_sha256"]
+        assert sha256(exported) == record["sha256"] != record["source_sha256"]
+    assert (dest / "results/09-markers/qc_cell_metrics.csv").read_text() == "cell,score\ncellA,0.100\n"
+
+
+def test_reference_export_includes_tables_and_identifies_excluded_model(project):
+    files = {"summary": "scalable_analysis.json", "cell_analysis": "cell_analysis.csv.gz",
+             "gene_counts": "gene_counts.csv", "reference_model": "reference_model.npz"}
+    for filename in files.values():
+        (Path(project.output_dir) / filename).write_bytes(b"reference")
+    project.record_step_result("s08_clustering", StepResult.ok(artifacts=files))
+    project.save_project_file()
+    result = run(project)
+    assert result.success and result.warnings
+    with zipfile.ZipFile(result.artifacts["archive"]) as archive:
+        manifest = json.loads(archive.read("result_manifest.json"))
+        for key in ("summary", "cell_analysis", "gene_counts"):
+            assert archive.read("results/" + files[key]) == b"reference"
+        assert not any(name.endswith(".npz") for name in archive.namelist())
+        assert manifest["issues"] == [{"module_id": "s08_clustering", "reference": "reference_model.npz",
+                                       "reason": "matrix_or_unsupported_type"}]
+
+
+def test_missing_invalidated_failed_and_unregistered_outputs_are_not_silently_packaged(project):
+    output = Path(project.output_dir)
+    (output / "09-markers" / "orphan.csv").write_text("old results")
+    (output / "13-deg").mkdir()
+    (output / "13-deg" / "stale.csv").write_text("old DEG")
+    project.record_step_result("s13_deg", StepResult.ok(artifacts={"tables": ["stale.csv"]}))
+    project.completed_steps.discard("s13_deg")
+    project.record_step_failure("s14_gsea", "Failed enrichment")
+    project.step_results["s09_markers"]["artifacts"]["top_markers_csv"] = "missing.csv"
+    project.save_project_file()
+    result = run(project)
+    assert result.warnings and result.success
+    manifest = json.loads((bundle(result) / "result_manifest.json").read_text())
+    assert len(manifest["issues"]) == 1
+    assert manifest["issues"][0]["reference"] == "missing.csv"
+    with zipfile.ZipFile(result.artifacts["archive"]) as archive:
+        assert not any("orphan" in name or "stale" in name for name in archive.namelist())
+        assert "s14_gsea: failed" in archive.read("analysis_summary.md").decode()
+
+
+def test_relative_figures_use_module_folder_not_arbitrary_same_name_search(project):
+    output = Path(project.output_dir)
+    (output / "02-integration").mkdir()
+    (output / "02-integration" / "same.png").write_bytes(b"correct")
+    (output / "09-markers" / "same.png").write_bytes(b"wrong")
+    project.record_step_result("s08_clustering", StepResult.ok(artifacts={"figures": ["same.png"]}))
+    project.save_project_file()
+    result = run(project)
+    assert (bundle(result) / "results/02-integration/same.png").read_bytes() == b"correct"
+
+
+def test_each_branch_uses_its_saved_results_even_if_another_branch_is_active(project):
+    main_output = project.output_dir
+    child = project.create_branch("Alternative")
+    marker = Path(project.output_dir) / "09-markers/markers.csv"
+    marker.write_text("gene,score\nCHILD,8\n")
+    project.params["s09_markers"]["method"] = "t-test"
+    project.save_project_file()
+    child_result = run(project)
+    parent_result = S19Export().run(output_dir=main_output)
+    child_manifest = json.loads((bundle(child_result) / "result_manifest.json").read_text())
+    parent_manifest = json.loads((bundle(parent_result) / "result_manifest.json").read_text())
+    assert child_manifest["branch_id"] == child
+    assert parent_manifest["branch_id"] == "main"
+    assert "CHILD" in (bundle(child_result) / "results/09-markers/markers.csv").read_text()
+    assert "COL1A1" in (bundle(parent_result) / "results/09-markers/markers.csv").read_text()
+    assert json.loads((bundle(parent_result) / "parameters.json").read_text())["analysis_parameters"]["s09_markers"]["method"] == "wilcoxon"
+
+
+def test_moved_project_and_branch_paths_are_rebased_without_loading_a_checkpoint(project, tmp_path):
+    branch = project.create_branch("Moved")
+    moved = tmp_path / "moved"
+    shutil.copytree(project.project_dir, moved)
+    output = moved / "branches" / branch / "outputs"
+    result = S19Export().run(output_dir=str(output))
+    assert result.success and not result.warnings
+    assert (bundle(result) / "results/09-markers/markers.csv").exists()
+    marker = json.loads((bundle(result) / "parameters.json").read_text())["step_results"]["s09_markers"]["artifacts"]["marker_csv"]
+    assert marker == (output / "09-markers/markers.csv").relative_to(moved).as_posix()
+
+
+def test_metadata_and_embeddings_do_not_read_expression(project):
+    class MatrixGuard:
+        obs = pd.DataFrame({"leiden": ["0", "1"], "interactive_cell_type": ["Reviewed", "Unknown"]}, index=["a", "b"])
+        var = pd.DataFrame({"gene_symbol": ["COL1A1"]}, index=["id1"])
+        obsm = {"X_umap": np.array([[1, 2], [3, 4]]), "X_pca": np.ones((2, 50))}
+        obs_names = obs.index
+        n_obs, n_vars = 2, 1
+
+        @property
+        def X(self):
+            raise AssertionError("Export must never load expression")
+
+        layers = X
+        raw = X
+
+    result = run(project, MatrixGuard())
+    folder = bundle(result)
+    cells = pd.read_csv(folder / "metadata/cells.csv", index_col=0)
+    assert cells.index.tolist() == ["a", "b"]
+    assert cells["interactive_cell_type"].tolist() == ["Reviewed", "Unknown"]
+    assert (folder / "metadata/X_umap.csv").exists()
+    assert not (folder / "metadata/X_pca.csv").exists()
+
+
+def test_no_data_export_does_not_crash_on_na_numeric_formatting(project):
+    result = run(project)
+    assert result.success
+    assert "Cells: N/A" in (bundle(result) / "analysis_summary.md").read_text()
+
+
+def test_repeated_export_preserves_prior_archive_and_disabled_options_leave_no_remnants(project):
+    first = run(project)
+    original_hash = sha256(first.artifacts["archive"])
+    second = run(project, include_source=False, include_citations=False, include_params=False)
+    assert bundle(first) != bundle(second)
+    assert sha256(first.artifacts["archive"]) == original_hash
+    with zipfile.ZipFile(second.artifacts["archive"]) as archive:
+        assert not {"parameters.json", "citations.bib", "project_scripts.zip"} & set(archive.namelist())
+        snapshot = json.loads(archive.read("project_snapshot.json"))
+        assert "params" not in snapshot
+        assert "params" not in snapshot["step_results"]["s09_markers"]
+
+
+def test_scripts_exclude_configuration_caches_other_branches_and_symlinks(project, tmp_path):
+    root = Path(project.project_dir)
+    (root / "analysis.py").write_text("print('example')")
+    (root / "credentials.json").write_text('{"api_key":"do-not-collect"}')
+    (root / ".venv").mkdir()
+    (root / ".venv" / "package.py").write_text("ignore")
+    (root / "branches").mkdir()
+    (root / "branches" / "other.py").write_text("ignore")
+    external = tmp_path / "external.py"
+    external.write_text("ignore")
+    (root / "external.py").symlink_to(external)
+    (Path(project.output_dir) / "generated.py").write_text("ignore")
+    assert not (bundle(run(project)) / "project_scripts.zip").exists()
+    result = run(project, include_source=True)
+    with zipfile.ZipFile(bundle(result) / "project_scripts.zip") as archive:
+        assert archive.namelist() == ["analysis.py"]
+
+
+def test_external_or_symlink_results_and_matrices_are_excluded_with_warning(project, tmp_path):
+    output = Path(project.output_dir)
+    external = tmp_path / "secret.csv"
+    external.write_text("not a project result")
+    (output / "09-markers" / "linked.csv").symlink_to(external)
+    (output / "09-markers" / "matrix.h5ad").write_text("not metadata")
+    project.step_results["s09_markers"]["artifacts"].update(tables=[str(external), "linked.csv", "matrix.h5ad"])
+    project.save_project_file()
+    result = run(project)
+    assert result.metrics["missing_or_excluded_files"] == 3
+    with zipfile.ZipFile(result.artifacts["archive"]) as archive:
+        assert not any(name.endswith(("secret.csv", "linked.csv", "matrix.h5ad")) for name in archive.namelist())
+
+
+def test_incomplete_build_is_removed_and_old_archive_survives(project, monkeypatch):
+    first = run(project)
+    original = sha256(first.artifacts["archive"])
+    def fail(*args):
+        raise OSError("No disk space")
+    monkeypatch.setattr(export_module, "write_metadata", fail)
+    with pytest.raises(OSError, match="disk space"):
+        run(project)
+    assert sha256(first.artifacts["archive"]) == original
+    assert list((Path(project.output_dir) / "19-export").iterdir()) == [bundle(first)]
+
+
+def test_manifest_change_during_export_prevents_false_success(project, monkeypatch):
+    def changed(*args):
+        project.project_name = "Changed elsewhere"
+        project.save_project_file()
+    monkeypatch.setattr(export_module, "write_metadata", changed)
+    with pytest.raises(RuntimeError, match="changed while exporting"):
+        run(project)
+    assert not list((Path(project.output_dir) / "19-export").iterdir())
+
+
+def test_wrong_project_and_corrupt_manifest_fail_instead_of_empty_success(project, tmp_path):
+    with pytest.raises(ValueError, match="does not belong"):
+        S19Export().run(params={"project_dir": project.project_dir}, output_dir=str(tmp_path / "elsewhere"))
+    with pytest.raises(ValueError, match="No saved project"):
+        S19Export().run(output_dir=str(tmp_path / "elsewhere"))
+    (Path(project.project_dir) / "project.scatelier").write_text("broken")
+    with pytest.raises(json.JSONDecodeError):
+        run(project)
+
+
+def test_explicit_project_folder_cannot_silently_export_another_branch(project, tmp_path):
+    other = tmp_path / "other"
+    other.mkdir()
+    state = copy.deepcopy(project.to_dict())
+    state.update(project_dir=str(other), output_dir=str(other / "outputs"))
+    (other / "project.scatelier").write_text(json.dumps(state))
+    with pytest.raises(ValueError, match="does not belong"):
+        export_state(project.output_dir, str(other))
+
+
+def test_versions_use_distribution_metadata_not_a_subprocess(monkeypatch):
+    dist = SimpleNamespace(metadata={"Name": "Some-Package"}, version="1.2.3")
+    monkeypatch.setattr(export_module, "distributions", lambda: [dist])
+    assert export_module._detect_installed_packages() == {"some-package": "1.2.3"}

@@ -1,0 +1,354 @@
+"""Scientific regressions for non-destructive QC and honest detection states."""
+
+import sys
+from types import SimpleNamespace
+
+import anndata
+import numpy as np
+import pandas as pd
+import pytest
+from scipy import sparse
+
+from scatelier.engine.base import StepResult
+from scatelier.engine.context import AnalysisContext
+from scatelier.engine.modules.s02_qc import S02QC
+from scatelier.engine.modules.s03_doublets import S03DoubletDetection
+from scatelier.engine.modules.s04_filter import S04FilterCells
+from scatelier.engine.shared.qc import count_source, recommend_qc
+
+
+def counts_data(n=30):
+    matrix = np.tile([20, 30, 50, 100], (n, 1))
+    matrix[-1] = [300, 1, 1, 1]
+    return anndata.AnnData(
+        sparse.csr_matrix(matrix),
+        obs=pd.DataFrame({"sample": ["library1"] * n}, index=[f"c{i}" for i in range(n)]),
+        var=pd.DataFrame(index=["MT-CO1", "RPL3", "HBB", "CD3D"]),
+    )
+
+
+def preview(adata, tmp_path):
+    return S02QC().run(adata, {
+        "qc_method": "manual", "min_ncount": 0, "min_nfeature": 0,
+        "max_mt_percent": 25, "min_gene_umi": 0,
+    }, str(tmp_path))
+
+
+def test_qc_preserves_every_cell_and_gene_and_exports_reasons(tmp_path):
+    data = counts_data()
+    data.obs["sample"] = pd.Categorical(data.obs["sample"])
+    result = preview(data, tmp_path)
+    assert result.success, result.errors
+    assert result.adata.shape == data.shape
+    assert "qc_pass" not in data.obs
+    assert result.adata.obs["qc_pass"].sum() == len(data) - 1
+    assert result.adata.obs["qc_reason"].iloc[-1] == "pct_counts_mt"
+    assert {"pct_counts_ribo", "pct_counts_hb"}.issubset(result.adata.obs)
+    exported = pd.read_csv(tmp_path / "01-qc" / "qc_cell_metrics.csv")
+    assert len(exported) == data.n_obs
+    path = tmp_path / "with_qc.h5ad"
+    result.adata.write_h5ad(path)
+    restored = anndata.read_h5ad(path)
+    pd.testing.assert_frame_equal(restored.uns["scatelier_qc"]["thresholds"], result.adata.uns["scatelier_qc"]["thresholds"])
+    assert preview(restored, tmp_path).success
+
+
+def test_filter_applies_saved_qc_only_once_and_records_removed_cells(tmp_path):
+    qc = preview(counts_data(), tmp_path).adata
+    result = S04FilterCells().run(qc, {"filter_doublets": False}, str(tmp_path))
+    assert result.success, result.errors
+    assert result.adata.n_obs == 29
+    assert qc.n_obs == 30
+    audit = pd.read_csv(tmp_path / "01-qc" / "cell_filter_decisions.csv", index_col=0)
+    assert audit["retained"].sum() == 29
+    assert audit.loc["c29", "reason"] == "pct_counts_mt"
+
+
+def test_sample_specific_mad_does_not_confuse_different_sequencing_depths():
+    data = counts_data(60)
+    data.obs["sample"] = ["low"] * 30 + ["high"] * 30
+    base = np.arange(100, 130)
+    data.obs["total_counts"] = np.r_[base, base * 20]
+    data.obs["n_genes_by_counts"] = 4
+    data.obs["pct_counts_mt"] = 5.0
+    recommend_qc(data, {"min_ncount": 0, "min_nfeature": 0, "max_ncount": 100000})
+    assert data.obs["qc_pass"].all()
+    table = data.uns["scatelier_qc"]["thresholds"]
+    bounds = table[table.metric == "total_counts"].set_index("sample")
+    assert bounds.loc["high", "lower"] > bounds.loc["low", "upper"]
+
+
+def test_zero_mad_uses_hard_limits_without_flagging_constant_population():
+    data = counts_data()
+    data.obs["total_counts"] = 1000
+    data.obs["n_genes_by_counts"] = 400
+    data.obs["pct_counts_mt"] = 2.0
+    recommend_qc(data, {})
+    assert data.obs["qc_pass"].all()
+
+
+def test_qc_uses_count_layer_with_ensembl_gene_names(tmp_path):
+    data = counts_data()
+    data.var["gene_symbols"] = data.var_names
+    data.var_names = [f"ENSG{i}" for i in range(data.n_vars)]
+    data.layers["counts"] = data.X.copy()
+    data.X = data.X.astype(float)
+    data.X.data = np.log1p(data.X.data)
+    result = preview(data, tmp_path)
+    assert result.success, result.errors
+    assert result.adata.obs["total_counts"].iloc[0] == 200
+    assert result.adata.var["mt"].sum() == 1
+    assert result.adata.uns["scatelier_qc"]["count_source"] == "counts"
+
+
+def test_normalized_data_without_raw_counts_cannot_masquerade_as_qc(tmp_path):
+    data = counts_data()
+    data.X = data.X.astype(float)
+    data.X.data = np.log1p(data.X.data)
+    assert not preview(data, tmp_path).success
+    with pytest.raises(ValueError, match="raw integer"):
+        count_source(data)
+
+
+def test_multi_sample_qc_returns_combined_data_and_preserves_sample_overrides(tmp_path):
+    samples = []
+    for i, threshold in enumerate([5, 25]):
+        data = counts_data()
+        path = tmp_path / f"library{i}.h5ad"
+        data.write_h5ad(path)
+        samples.append({"name": f"library{i}", "path": str(path), "qc_params": {"max_mt_percent": threshold}})
+    result = S02QC().run(params={
+        "samples": samples, "qc_method": "manual", "min_ncount": 0, "min_nfeature": 0,
+    }, output_dir=str(tmp_path))
+    assert result.success, result.errors
+    assert result.adata.n_obs == 60
+    assert result.adata.obs_names.is_unique
+    assert result.adata.obs.loc[result.adata.obs["sample"] == "library0", "qc_pass"].sum() == 0
+    assert result.adata.obs.loc[result.adata.obs["sample"] == "library1", "qc_pass"].sum() == 29
+
+
+def test_missing_scrublet_does_not_assign_singlets(monkeypatch, tmp_path):
+    monkeypatch.setitem(sys.modules, "scrublet", None)
+    data = counts_data()
+    result = S03DoubletDetection().run(data, output_dir=str(tmp_path))
+    assert not result.success
+    assert "predicted_doublet" not in data.obs
+
+
+def test_skipped_detection_is_not_a_singlet_result(tmp_path):
+    data = preview(counts_data(), tmp_path).adata
+    result = S03DoubletDetection().run(data, {"min_cells": 100}, str(tmp_path))
+    assert result.status == "skipped"
+    assert result.adata.obs["doublet_score"].isna().all()
+    assert result.artifacts["tested_cells"] == 0
+    filtered = S04FilterCells().run(result.adata, {}, str(tmp_path))
+    assert not filtered.success
+    assert "turn off Remove Doublets" in filtered.errors[0]
+
+
+def test_all_scrublet_models_failing_is_a_failed_step(monkeypatch, tmp_path):
+    class BrokenScrublet:
+        def __init__(self, *args, **kwargs):
+            raise ValueError("simulation failed")
+
+    monkeypatch.setitem(sys.modules, "scrublet", SimpleNamespace(Scrublet=BrokenScrublet))
+    result = S03DoubletDetection().run(counts_data(), {"min_cells": 10}, str(tmp_path))
+    assert not result.success
+    assert result.adata.obs["doublet_status"].eq("failed").all()
+    assert result.adata.obs["doublet_score"].isna().all()
+
+
+def test_unresolved_threshold_preserves_scores_and_diagnostics(monkeypatch, tmp_path):
+    class NoThreshold:
+        threshold_ = None
+        doublet_scores_sim_ = np.array([0.1, 0.2, 0.3])
+
+        def __init__(self, matrix, **kwargs):
+            self.n = matrix.shape[0]
+
+        def scrub_doublets(self, **kwargs):
+            return np.linspace(0.01, 0.2, self.n), None
+
+    monkeypatch.setitem(sys.modules, "scrublet", SimpleNamespace(Scrublet=NoThreshold))
+    result = S03DoubletDetection().run(counts_data(), {"min_cells": 10}, str(tmp_path))
+    assert not result.success
+    assert result.adata.obs["doublet_score"].notna().all()
+    assert result.adata.obs["doublet_status"].eq("needs_threshold").all()
+    assert (tmp_path / "03-doublets" / "doublet_score_distributions.png").exists()
+    saved = pd.read_csv(tmp_path / "03-doublets" / "doublet_cell_scores.csv")
+    assert saved.predicted_doublet.isna().all()
+
+
+def test_explicit_threshold_uses_scrublet_call_doublets(monkeypatch, tmp_path):
+    class ManualThreshold:
+        threshold_ = None
+
+        def __init__(self, matrix, **kwargs):
+            self.n = matrix.shape[0]
+
+        def scrub_doublets(self, **kwargs):
+            self.scores = np.linspace(0.01, 0.2, self.n)
+            return self.scores, None
+
+        def call_doublets(self, threshold):
+            self.threshold_ = threshold
+            return self.scores > threshold
+
+    monkeypatch.setitem(sys.modules, "scrublet", SimpleNamespace(Scrublet=ManualThreshold))
+    result = S03DoubletDetection().run(counts_data(), {"min_cells": 10, "score_threshold": 0.1}, str(tmp_path))
+    assert result.success
+    assert result.adata.obs["doublet_status"].eq("tested").all()
+    assert result.adata.obs["predicted_doublet"].sum() > 0
+
+
+def test_partial_detection_reports_coverage_and_uses_raw_count_layer(monkeypatch, tmp_path):
+    class SuccessfulScrublet:
+        threshold_ = 0.2
+
+        def __init__(self, matrix, **kwargs):
+            assert sparse.issparse(matrix)
+            assert np.allclose(matrix.data, np.rint(matrix.data))
+            self.n = matrix.shape[0]
+
+        def scrub_doublets(self, **kwargs):
+            return np.repeat(0.1, self.n), np.arange(self.n) == 0
+
+    monkeypatch.setitem(sys.modules, "scrublet", SimpleNamespace(Scrublet=SuccessfulScrublet))
+    data = counts_data(35)
+    data.obs["sample"] = ["large"] * 30 + ["small"] * 5
+    data.layers["counts"] = data.X.copy()
+    data.X = data.X.astype(float) * 0.123
+    result = S03DoubletDetection().run(data, {"min_cells": 10}, str(tmp_path))
+    assert result.success and result.status == "warning"
+    assert result.artifacts["tested_cells"] == 30
+    assert result.artifacts["untested_cells"] == 5
+    assert result.artifacts["pct_doublets"] == pytest.approx(100 / 30)
+    assert data.obs["doublet_score"].iloc[-5:].isna().all()
+    data.write_h5ad(tmp_path / "doublets.h5ad")
+
+
+def test_scrublet_uses_exact_neighbors_and_records_per_cell_evidence(monkeypatch, tmp_path):
+    class ExactModel:
+        threshold_ = 0.15
+        doublet_scores_sim_ = np.linspace(0.01, 0.3, 60)
+
+        def __init__(self, counts, **kwargs):
+            self.n = counts.shape[0]
+
+        def scrub_doublets(self, **kwargs):
+            assert kwargs["use_approx_neighbors"] is False
+            values = np.linspace(0.01, 0.2, self.n)
+            return values, values > self.threshold_
+
+    monkeypatch.setitem(sys.modules, "scrublet", SimpleNamespace(Scrublet=ExactModel))
+    result = S03DoubletDetection().run(counts_data(), {"min_cells": 10}, str(tmp_path))
+    assert result.success, result.errors
+    assert result.artifacts["neighbor_search"] == "sklearn_exact"
+    saved = pd.read_csv(tmp_path / "03-doublets" / "doublet_cell_scores.csv")
+    np.testing.assert_allclose(saved.doublet_score, result.adata.obs.doublet_score)
+    assert saved.predicted_doublet.sum() == result.artifacts["total_doublets"]
+    simulated = pd.read_csv(tmp_path / "03-doublets" / "doublet_simulated_scores.csv")
+    np.testing.assert_allclose(simulated.doublet_score, ExactModel.doublet_scores_sim_)
+
+
+def test_constant_observed_and_simulated_scores_cannot_be_forced_into_success(monkeypatch, tmp_path):
+    class ConstantModel:
+        threshold_ = .1
+        doublet_scores_sim_ = np.repeat(.001, 60)
+
+        def __init__(self, counts, **kwargs):
+            self.n = counts.shape[0]
+
+        def scrub_doublets(self, **kwargs):
+            return np.repeat(.001, self.n), np.zeros(self.n, dtype=bool)
+
+        def call_doublets(self, threshold):
+            pytest.fail("A manual threshold must not conceal a degenerate model")
+
+    monkeypatch.setitem(sys.modules, "scrublet", SimpleNamespace(Scrublet=ConstantModel))
+    result = S03DoubletDetection().run(counts_data(), {"min_cells": 10, "score_threshold": .1}, str(tmp_path))
+    assert not result.success
+    assert result.artifacts["tested_cells"] == 0
+    assert "both constant" in str(result.errors)
+
+
+def test_rerun_skipped_step_clears_previous_completed_status():
+    context = AnalysisContext()
+    context.mark_complete("s03_doublets", {})
+    context.record_step_result("s03_doublets", StepResult.skipped("No eligible libraries"))
+    assert not context.is_complete("s03_doublets")
+
+
+def test_rerun_doublets_invalidates_filters_and_all_their_downstream_results():
+    context = AnalysisContext()
+    context.completed_steps.update({"s02_qc", "s03_doublets", "s04_filter", "s05_normalize", "s08_clustering"})
+    invalidated = context.invalidate_downstream("s03_doublets")
+    assert {"s04_filter", "s05_normalize", "s08_clustering"}.issubset(invalidated)
+    assert not context.is_complete("s04_filter")
+
+
+def test_doublet_filtering_requires_a_completed_detection_step():
+    from scatelier.engine.preflight import check_module_ready
+
+    context = AnalysisContext(adata=counts_data())
+    context.mark_complete("s02_qc", {})
+    checked = check_module_ready(S04FilterCells(), context)
+    assert not checked.ready
+    assert checked.missing_dependencies == ["s03_doublets"]
+    assert check_module_ready(S04FilterCells(), context, {"filter_doublets": False}).ready
+
+
+def test_celltypist_preserves_evidence_and_rejects_low_confidence(monkeypatch, tmp_path):
+    from celltypist import models
+    import celltypist
+    from scatelier.engine.modules.s10_annotation import run_celltypist_annotation
+
+    data = counts_data(4)
+    data.obs["leiden"] = ["0", "0", "1", "1"]
+    labels = pd.DataFrame({"predicted_labels": ["T"] * 4, "majority_voting": ["T"] * 4}, index=data.obs_names)
+    probability = pd.DataFrame({"T": [0.9, 0.9, 0.3, 0.3], "B": [0.1, 0.1, 0.2, 0.2]}, index=data.obs_names)
+    monkeypatch.setattr(models, "download_models", lambda **kwargs: None)
+    monkeypatch.setattr(celltypist, "annotate", lambda *args, **kwargs: SimpleNamespace(predicted_labels=labels, probability_matrix=probability))
+    result = run_celltypist_annotation(data)
+    assert result == {"0": "T", "1": "Unknown"}
+    assert data.obs["celltypist_label"].iloc[-2:].eq("Unknown").all()
+    assert data.obs["celltypist_prediction"].eq("T").all()
+    assert data.obs["celltypist_confidence"].iloc[0] == 0.9
+    from scatelier.engine.modules.s10_annotation import S10Annotation
+
+    data.obsm["X_umap"] = np.arange(8).reshape(4, 2).astype(float)
+    result = S10Annotation().run(data, {"method": "celltypist"}, str(tmp_path))
+    assert result.success, result.errors
+    assert result.adata.obs["cell_type"].iloc[-2:].eq("Unknown").all()
+    assert (tmp_path / "10-annotation" / "celltypist_evidence.csv").exists()
+
+
+def test_assistant_quality_context_resets_when_opening_empty_project():
+    from scatelier.engine.llm_bridge import LLMBridge
+
+    data = counts_data()
+    data.obs["doublet_status"] = "too_small"
+    bridge = LLMBridge()
+    bridge.load_context(AnalysisContext(adata=data))
+    assert "30 cells have no doublet prediction" in bridge.ctx.to_summary()
+    bridge.load_context(AnalysisContext())
+    assert bridge.ctx.n_cells == 0
+    assert not bridge.ctx.quality_notes
+
+
+def test_clustering_does_not_reuse_harmony_after_correction_is_disabled(monkeypatch, tmp_path):
+    import scanpy as sc
+    from scatelier.engine.modules.s08_clustering import S08ClusteringUMAP
+
+    data = counts_data()
+    data.obsm["X_pca"] = np.random.default_rng(3).normal(size=(data.n_obs, 3))
+    data.obsm["X_harmony"] = np.zeros((data.n_obs, 3))
+    data.uns["scatelier_batch"] = {"batch_method": "Harmony", "correction_performed": False}
+    selected = []
+    monkeypatch.setattr(sc.pp, "neighbors", lambda *args, **kwargs: selected.append(kwargs["use_rep"]))
+    monkeypatch.setattr(sc.tl, "leiden", lambda adata, **kwargs: adata.obs.__setitem__("leiden", pd.Categorical(["0"] * adata.n_obs)))
+    monkeypatch.setattr(sc.tl, "umap", lambda adata, **kwargs: adata.obsm.__setitem__("X_umap", adata.obsm["X_pca"][:, :2]))
+    result = S08ClusteringUMAP().run(data, output_dir=str(tmp_path))
+    assert result.success
+    assert selected == ["X_pca"]
+    assert result.artifacts["neighbor_graph"] == "X_pca"

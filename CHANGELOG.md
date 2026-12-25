@@ -1,0 +1,48 @@
+# Changelog
+
+## Unreleased
+
+The package currently identifies itself as 0.1.0. This is a development
+baseline, not a published release or a reconstructed release history.
+
+### Included
+
+- A bilingual macOS desktop interface, single-cell RNA analysis, interactive
+  expression browsing, project branches and per-run output directories.
+- Local regression tests, packaging checks and third-party attribution records.
+- A synthetic practice project, bilingual quick start, macOS runtime constraints
+  and source archive checks. See [beta notes](docs/RELEASE_NOTES.md).
+
+### Fixed in source
+
+- Keep provider credentials separate, confirm desktop searches before sending
+  queries to PubMed, and omit assistant analysis text from export snapshots.
+- Reserve new branch folders before copying. A failed branch creation cannot
+  delete a pre-existing folder with the same identifier.
+
+- Constrain the virtual knockout backend to the tested scTenifoldpy 0.2.0 API;
+  later releases changed the fitted network in a regression fixture.
+
+- Replacing an on-demand matrix clears previous computed metadata and reviewed
+  names. Reference overlays are bound to the matrix file, not just its cell IDs.
+- Saved projects retain a pre-filter checkpoint. Repeated QC and filtering start
+  from that input; stale downstream fields are excluded from QC tables.
+- QC refuses missing explicit grouping columns. Marker analysis respects the
+  automatic gene cap even without HVG ranks. Small adjusted P values round-trip.
+- Renaming a group invalidates dependent gene panels. Reference exports include
+  sample annotations, both result tables and the summary; excluded model files
+  are reported. The first export after recovery records the recovered attempt.
+- Malformed run records are skipped with a diagnostic. Opening a project now
+  distinguishes a missing manifest from a missing data file.
+
+### Known limitations
+
+The macOS constraints have an outstanding upstream Pillow advisory; see
+[security notes](SECURITY.md). No fixed version was available at review.
+
+Older projects cannot recover already discarded cells without a saved
+pre-filter branch or original input. Unverified legacy reference overlays must
+be recomputed. These changes do not repair previously generated exports.
+
+Local ad hoc app builds have not passed the default Gatekeeper assessment.
+No binary release is approved. See [release readiness](docs/RELEASE_READINESS.md).

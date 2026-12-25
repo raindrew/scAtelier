@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest a small improvement or a supported analysis workflow.
+body:
+  - type: markdown
+    attributes:
+      value: "Do not include sensitive data, private paths or unpublished project files."
+  - type: textarea
+    id: problem
+    attributes:
+      label: What were you trying to do?
+      description: Describe the analysis question and the step where the current workflow falls short.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a useful result look like?
+      description: Suggest the smallest change that would help and how you would check its result.
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: Public example or method reference
+      description: Link to a paper, a documented API, or a reproducible public example if available.

@@ -1,0 +1,143 @@
+"""Protocol tests using synthetic classifier outputs, without downloads or model files."""
+from hashlib import sha256
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import anndata
+import numpy as np
+import pandas as pd
+import pytest
+from scipy.sparse import csr_matrix
+
+from scatelier.engine.modules.s10_annotation import S10Annotation
+from scatelier.engine.shared.annotation import score_cell_level, score_cluster_level
+from scatelier.engine.shared.reference_labels import (
+    EVIDENCE_COLUMNS, IMMUNE_MODELS, cluster_summary, predict,
+)
+
+
+@pytest.fixture
+def sample(monkeypatch, tmp_path):
+    import celltypist
+    from celltypist import models
+
+    data = anndata.AnnData(
+        csr_matrix(np.full((10, 3), -2.0)),
+        obs=pd.DataFrame({"leiden": ["5"] * 10}, index=[f"cell{i}" for i in range(10)]),
+        var=pd.DataFrame({"gene_symbol": ["A", "B", "B"]}, index=["ENSG1", "ENSG2", "ENSG3"]),
+    )
+    data.layers["counts"] = csr_matrix([[1, 2, 3]] * 10)
+    for name in IMMUNE_MODELS:
+        (tmp_path / name).write_bytes(b"stub")
+    monkeypatch.setattr(models, "get_model_path", lambda name: str(tmp_path / name))
+    monkeypatch.setattr(models.Model, "load", lambda name: name)
+
+    def classify(work, model, majority_voting):
+        assert not majority_voting
+        assert work.var_names.tolist() == ["A", "ENSG2", "ENSG3"]
+        np.testing.assert_allclose(np.expm1(work.X).toarray().sum(axis=1), 1e4, rtol=1e-5)
+        ids = work.obs_names[::-1]
+        scores = pd.DataFrame(
+            [[.32, .2] if key == "cell0" else [.91, .07] if int(key[-1]) < 7 else [.1, .8]
+             for key in ids], index=ids,
+            columns=["B", "Plasma"] if Path(model).name == IMMUNE_MODELS[0] else ["Memory", "IgG"],
+        )
+        return SimpleNamespace(predicted_labels=scores.idxmax(axis=1).to_frame("predicted_labels"),
+                               probability_matrix=scores.iloc[::-1])
+
+    monkeypatch.setattr(celltypist, "annotate", classify)
+    return data
+
+
+def test_blocks_match_whole_and_leave_source_unchanged(sample):
+    before = sample.layers["counts"].copy()
+    calls, meta = predict(sample, IMMUNE_MODELS[0], .5, block_size=3)
+    pd.testing.assert_frame_equal(calls, predict(sample, IMMUNE_MODELS[0], .5)[0])
+    assert meta["model_sha256"] == sha256(b"stub").hexdigest()
+    assert calls.index.equals(sample.obs_names)
+    assert calls.label.tolist() == ["Unknown"] + ["B"] * 6 + ["Plasma"] * 3
+    assert calls.runner_up.iloc[0] == "Plasma"
+    assert calls.score_gap.iloc[0] == pytest.approx(.12)
+    assert (sample.layers["counts"] != before).nnz == 0
+    assert np.all(sample.X.data == -2)
+
+
+def test_mixed_clusters_keep_minorities_and_remove_obsolete_evidence(sample, tmp_path):
+    sample.obsm["X_tsne"] = np.arange(20).reshape(10, 2).astype(float)
+    step = S10Annotation().run(sample, {"method": "pbmc_reference"}, str(tmp_path))
+    assert step.success, step.errors
+    assert step.artifacts["mixed_clusters"] == ["5"]
+    assert step.artifacts["mapping"] == {"5": "B"}
+    assert step.artifacts["n_cell_types"] == 2
+    assert step.artifacts["unassigned_subtypes"] == 1
+    assert sample.obs.cell_type.tolist() == ["Unknown"] + ["B"] * 6 + ["Plasma"] * 3
+    assert sample.obs.celltypist_subtype.tolist() == ["Unknown"] + ["Memory"] * 6 + ["IgG"] * 3
+    out = tmp_path / "10-annotation"
+    assert (out / "TSNE_CellTypes.pdf").is_file()
+    assert json.loads((out / "reference_model.json").read_text())["subtype_model"]["model"] == IMMUNE_MODELS[1]
+    evidence = pd.read_csv(out / "celltypist_evidence.csv", index_col="cell_id")
+    assert evidence.index.equals(sample.obs_names)
+    assert evidence.celltypist_prediction.iloc[0] == "B"
+    assert pd.read_csv(out / "cluster_composition.csv").cells.sum() == sample.n_obs
+    step = S10Annotation().run(sample, {"method": "apply", "cluster_mapping_json": '{"5": "Reviewed"}'},
+                               str(tmp_path / "review"))
+    assert step.success and not set(EVIDENCE_COLUMNS).intersection(sample.obs.columns)
+
+
+@pytest.mark.parametrize("bad", ["missing", "duplicate", "no_scores"])
+def test_bad_second_model_leaves_no_partial_results(sample, monkeypatch, tmp_path, bad):
+    import celltypist
+    classify = celltypist.annotate
+
+    def invalid(work, model, majority_voting):
+        result = classify(work, model, majority_voting)
+        if Path(model).name == IMMUNE_MODELS[1]:
+            if bad == "duplicate":
+                result.predicted_labels.index = ["same"] * len(work)
+            elif bad == "missing":
+                result.probability_matrix = result.probability_matrix.iloc[:-1]
+            else:
+                result.probability_matrix = None
+        return result
+
+    monkeypatch.setattr(celltypist, "annotate", invalid)
+    step = S10Annotation().run(sample, {"method": "pbmc_reference"}, str(tmp_path))
+    assert not step.success
+    assert sample.obs.columns.tolist() == ["leiden"]
+    assert "scatelier_annotation" not in sample.uns
+
+
+def test_model_and_scale_guardrails(sample):
+    with pytest.raises(ValueError):
+        predict(sample, "../custom.pkl", .5)
+    with pytest.raises(ValueError):
+        predict(sample, IMMUNE_MODELS[0], 1.1)
+    del sample.layers["counts"]
+    with pytest.raises(ValueError):
+        predict(sample, IMMUNE_MODELS[0], .5)
+    sample.X = csr_matrix(np.full(sample.shape, .7))
+    with pytest.raises(ValueError):
+        predict(sample, IMMUNE_MODELS[0], .5)
+
+
+def test_unknown_counts_in_denominator_and_ties_have_no_winner():
+    labels = pd.Series(["B", "B", "Unknown", "T", "Unknown"])
+    mapping, agreement, table = cluster_summary(pd.Series(["a"] * 4 + ["b"]), labels)
+    assert mapping == {"a": "Unknown", "b": "Unknown"}
+    assert agreement.tolist() == [.5] * 4 + [0.]
+    assert not table.mixed.any()
+
+
+def test_tied_marker_panels_and_invalid_custom_input_abstain(sample, tmp_path):
+    sample.obs["leiden"] = ["0"] * 5 + ["1"] * 5
+    sample.X = csr_matrix([[10, 1, 0]] * 5 + [[0, 1, 0]] * 5)
+    panels = {"first": ["ENSG1", "ENSG2"], "second": ["ENSG1", "ENSG2"]}
+    mapping = score_cluster_level(sample, panels)
+    assert set(mapping.values()) == {"Unknown"}
+    mapping, _ = score_cell_level(sample, panels, auto_threshold=False)
+    assert set(mapping.values()) == {"Unknown"}
+    for panel in ("{}", "[]", '{"T": "ABC"}'):
+        result = S10Annotation().run(sample, {"marker_set": "custom", "custom_markers_json": panel},
+                                     str(tmp_path))
+        assert not result.success

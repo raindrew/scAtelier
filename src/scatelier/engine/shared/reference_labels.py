@@ -1,0 +1,162 @@
+"""Read-only CellTypist inference and diagnostics; never broadcast a vote to every cell."""
+
+from hashlib import sha256
+from importlib.metadata import version
+import os
+from pathlib import Path
+
+import anndata
+import numpy as np
+import pandas as pd
+from scipy.sparse import issparse
+
+from scatelier.engine.shared.i18n import t
+
+IMMUNE_MODELS = ("Immune_All_High.pkl", "Immune_All_Low.pkl")
+MODEL_NAMES = (*IMMUNE_MODELS, "Developing_Human_Thymus.pkl", "Human_Colon_Atlas.pkl",
+               "Human_Lung_Atlas.pkl", "Human_Fetal_Lung.pkl")
+EVIDENCE_COLUMNS = ("celltypist_prediction", "celltypist_max_score", "celltypist_confidence",
+                    "celltypist_label", "celltypist_cluster_agreement", "celltypist_subtype",
+                    "celltypist_subtype_score", "celltypist_subtype_prediction",
+                    "celltypist_runner_up", "celltypist_score_gap")
+
+
+def missing_models(params):
+    if params.get("method") not in {"pbmc_reference", "celltypist"}:
+        return []
+    folder = Path(os.environ.get("CELLTYPIST_FOLDER", Path.home() / ".celltypist")) / "data" / "models"
+    names = IMMUNE_MODELS if params["method"] == "pbmc_reference" else [params.get("celltypist_model", IMMUNE_MODELS[1])]
+    return [name for name in names if name in MODEL_NAMES and not (folder / name).is_file()]
+
+
+def _symbols(var):
+    ids = var.index.astype(str)
+    if not ids.is_unique:
+        raise ValueError(t("Reference annotation requires unique feature IDs."))
+    if not ids.str.match(r"^ENS[A-Z]*G\d+").any():
+        return ids
+    for key in ("gene_symbols", "gene_symbol", "gene_names", "feature_name", "symbol"):
+        if key in var:
+            sym = var[key].astype("string").str.strip()
+            use = sym.notna() & sym.ne("") & ~sym.duplicated(keep=False) & ~sym.isin(ids)
+            return pd.Index(np.where(use, sym, ids))
+    return ids
+
+
+def _input_block(data, start, stop, symbols, counts):
+    matrix = data.layers.get("counts", data.layers.get("lognorm", data.X))
+    x = matrix[start:stop].astype(np.float32, copy=True)
+    values = x.data if issparse(x) else x
+    if not np.isfinite(values).all() or (values < 0).any():
+        raise ValueError(t("CellTypist requires non-negative finite counts or log1p CP10K."))
+    work = anndata.AnnData(x, obs=pd.DataFrame(index=data.obs_names[start:stop]),
+                          var=pd.DataFrame(index=symbols))
+    if counts:
+        import scanpy as sc
+        sc.pp.normalize_total(work, target_sum=1e4)
+        sc.pp.log1p(work)
+    elif (values.size and values.max() > 9.211) or not np.allclose(
+        np.asarray(np.expm1(x).sum(axis=1)).ravel(), 1e4, rtol=0.01
+    ):
+        raise ValueError(t("CellTypist requires non-negative finite counts or log1p CP10K."))
+    return work
+
+
+def _aligned(frame, ids):
+    frame = frame.copy(deep=False)
+    frame.index = frame.index.astype(str)
+    if not frame.index.is_unique or not frame.columns.is_unique or len(frame) != len(ids) or not ids.isin(frame.index).all():
+        raise ValueError(t("Model output does not match the cell IDs. No labels applied."))
+    return frame.reindex(ids)
+
+
+def predict(data, model, threshold, majority_voting=False, block_size=2048):
+    import celltypist
+    from celltypist import models
+
+    if block_size <= 0:
+        raise ValueError("Invalid inference block size.")
+    if model not in MODEL_NAMES:
+        raise ValueError(t("Choose a supported CellTypist model."))
+    if not 0 <= threshold <= 1 or not data.n_obs or not data.obs_names.is_unique:
+        raise ValueError(t("Use unique cell IDs and a model threshold between 0 and 1."))
+    path = Path(models.get_model_path(model))
+    if not path.is_file():
+        models.download_models(force_update=False, model=model)
+    symbols = _symbols(data.var)
+    counts = "counts" in data.layers
+    if not counts and "lognorm" not in data.layers:
+        # Determine the input scale once, not independently for each chunk.
+        x = data.X.data if issparse(data.X) else data.X
+        counts = True
+        if not np.issubdtype(x.dtype, np.integer):
+            for start in range(0, len(x), block_size):
+                block = x[start:start + block_size]
+                if not np.equal(block, np.floor(block)).all():
+                    counts = False
+                    break
+    info = {"model": model, "celltypist_version": version("celltypist"),
+            "input": "counts_to_log1p_cp10k" if counts else "lognorm" if "lognorm" in data.layers else "X",
+            "min_confidence": threshold, "majority_voting": majority_voting}
+    if path.is_file():
+        info["model_sha256"] = sha256(path.read_bytes()).hexdigest()
+    # Keep the legacy explicit majority-vote helper whole. Voting on arbitrary
+    # chunks would change the neighborhood graph and the predicted labels.
+    if majority_voting:
+        block_size = data.n_obs
+    # Reuse one local model across batches; do not reload the weights per block.
+    classifier = models.Model.load(str(path)) if data.n_obs > block_size else str(path)
+    blocks = []
+    for start in range(0, data.n_obs, block_size):
+        stop = min(data.n_obs, start + block_size)
+        work = _input_block(data, start, stop, symbols, counts)
+        ids = work.obs_names.copy()
+        empty = np.asarray(work.X.sum(axis=1)).ravel() == 0
+        prediction = celltypist.annotate(work, model=classifier, majority_voting=majority_voting)
+        labels = _aligned(prediction.predicted_labels, ids)
+        raw = labels["predicted_labels"].astype("string").fillna("Unknown").astype(object)
+        voted = labels["majority_voting"] if majority_voting and "majority_voting" in labels else raw
+        assigned = voted.astype("string").fillna("Unknown").astype(object)
+        probability = getattr(prediction, "probability_matrix", None)
+        info["probability_available"] = probability is not None
+        scores = np.full(len(ids), np.nan)
+        maxima = scores.copy()
+        diagnostics = {}
+        if probability is not None:
+            prob = _aligned(probability, ids)
+            col = prob.columns.get_indexer(assigned)
+            matched = col >= 0
+            scores[matched] = prob.to_numpy()[np.flatnonzero(matched), col[matched]]
+            maxima = prob.max(axis=1).to_numpy(dtype=float)
+            if prob.shape[1] > 1:
+                matrix = prob.to_numpy(dtype=float, copy=True)
+                best = prob.columns.get_indexer(raw)
+                rows = np.flatnonzero(best >= 0)
+                matrix[rows, best[rows]] = -np.inf
+                order = matrix.argmax(axis=1)
+                diagnostics["runner_up"] = prob.columns.to_numpy()[order]
+                diagnostics["score_gap"] = maxima - matrix[np.arange(len(ids)), order]
+            assigned.loc[~np.isfinite(scores) | (scores < threshold) | (scores > 1)] = "Unknown"
+        elif not majority_voting:
+            raise ValueError(t("CellTypist returned no model scores. No labels applied."))
+        assigned.loc[empty] = "Unknown"
+        blocks.append(pd.DataFrame({"prediction": raw, "label": assigned, "confidence": scores,
+                                    "max_score": maxima, **diagnostics}, index=ids))
+    return pd.concat(blocks), info
+
+
+def cluster_summary(clusters, labels):
+    """Strict majority including abstentions. Minority labels remain in per-cell output."""
+    counts = (pd.DataFrame({"cluster": clusters.astype(str), "label": labels.astype(str)})
+              .value_counts(sort=False).rename("cells").reset_index())
+    counts["total"] = counts.groupby("cluster")["cells"].transform("sum")
+    counts["fraction"] = counts.cells / counts.total
+    known = counts[counts.label != "Unknown"].sort_values("cells", ascending=False)
+    best = known.drop_duplicates("cluster").set_index("cluster")
+    mapping = {key: "Unknown" for key in counts.cluster.unique()}
+    mapping.update(best.loc[best.fraction > .5, "label"].to_dict())
+    counts["mixed"] = counts.cluster.isin(known.loc[
+        (known.cells >= 3) & (known.fraction >= .05), "cluster"
+    ].value_counts().loc[lambda values: values >= 2].index)
+    agreement = clusters.astype(str).map(best.fraction.to_dict()).fillna(0.0)
+    return mapping, agreement, counts

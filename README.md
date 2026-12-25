@@ -1,0 +1,69 @@
+# scAtelier
+
+[简体中文](docs/README.zh-CN.md) · [Feature guide](docs/FEATURES.md) · [Limitations](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+
+Explore single-cell RNA-seq data on your Mac. Open a 10x matrix or AnnData
+file, inspect quality, cluster cells and review candidate labels against marker
+expression. scAtelier uses PySide6 and Scanpy/AnnData. Its interface and
+in-app guides are available in English and Simplified Chinese.
+
+**Research beta · macOS on Apple Silicon · source only.** No signed application,
+bundled models or patient data. Not for clinical use.
+
+![The scAtelier desktop showing MS4A1 expression in a synthetic UMAP](docs/workspace-demo.png)
+
+*The demo uses simulated counts with planted marker patterns. It illustrates
+the interface, not biological accuracy.*
+
+## Try it on your Mac
+
+Use a native Apple Silicon Python **3.13**. Download and extract the source or
+clone this repository. In Terminal, change into the folder containing
+`pyproject.toml`, then run:
+
+```bash
+python3.13 -m venv .venv
+source .venv/bin/activate
+python -m pip install -c packaging/macos/constraints-py313.txt ".[full]"
+python -m pip check
+scatelier demo "$HOME/scatelier-demo"
+scatelier studio
+```
+
+Installation needs internet access and may compile dependencies. If a compiler
+is missing, install Apple's Command Line Tools with `xcode-select --install`,
+then repeat the install step. The constraints are for the tested Mac and Python
+combination. Intel Macs and other macOS versions are not certified.
+
+1. Choose **Home → Open Project** and select the new `scatelier-demo` folder in your home directory.
+2. Open **Cluster & Embed**. Search for `MS4A1`, then `CD3D` or `LYZ`. The highlighted group should change.
+3. Compare **Find Markers** and **Cell Types**. Labels are suggestions to review, not ground truth.
+
+The demo runs locally without an API key, R, model download or external dataset.
+It starts with 720 simulated cells and skips doublet removal and batch correction.
+The first analysis can take longer while libraries initialize. Use a new
+destination each time; existing folders are never replaced. To launch again
+from the source folder, run `.venv/bin/scatelier studio`.
+
+## Work with your own data
+
+Create a separate project on **Home**, then select **Project Setup** to load
+10x folders, 10x HDF5 or H5AD. Keep raw counts and donor identities for
+comparisons. Review QC before filtering. Branch a project to compare settings
+and reopen the whole folder to resume. A results ZIP is not a project backup.
+
+- **Upgrading:** back up the full project and original inputs. Keep on-demand files available. For older projects without a pre-filter checkpoint, return to a pre-filter branch or reimport raw counts. Recompute unverified reference overlays.
+- **Scale:** a sampled reference and projection are not all-cell clustering. See [large-data checks](docs/MILLION_CELL_VALIDATION.md).
+- **Optional methods:** [PBMC reference labels](docs/PBMC_REFERENCE.md) need separate weights. R tools such as SoupX and CellChat are installed separately. See [methods and validation](docs/FEATURES.md).
+- **Privacy:** offline guidance needs no account. PubMed lookup requires a separate network confirmation. External AI providers may receive questions and project context. See [data handling and private reporting](SECURITY.md) before enabling one.
+
+## Cite and contribute
+
+Please report the version or commit, parameters and reference resources. Cite
+[scAtelier](CITATION.cff) and the methods you actually used. Bug reports should
+use synthetic or shareable public data. See [contributing](CONTRIBUTING.md)
+and [release notes](docs/RELEASE_NOTES.md).
+
+Project code: [MIT](LICENSE). Dependencies, methods, datasets and weights
+retain their own terms. See [acknowledgements](THIRD_PARTY_NOTICES.md) and
+[distribution review](docs/PROVENANCE_AND_DISTRIBUTION.md).

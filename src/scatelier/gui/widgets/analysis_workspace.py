@@ -1,0 +1,367 @@
+"""Minimal shared workspace for analysis pages."""
+
+from __future__ import annotations
+
+import os
+from html import escape
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from matplotlib.figure import Figure
+from matplotlib.image import imread
+from PySide6.QtCore import Qt, QSize, QUrl
+from PySide6.QtGui import QImage, QDesktopServices
+from PySide6.QtWidgets import QLabel, QTextBrowser, QVBoxLayout, QWidget, QGroupBox, QToolButton, QScrollArea, QFrame, QHBoxLayout, QSizePolicy
+
+from scatelier.engine.shared.i18n import t
+from scatelier.engine.shared.output_files import MODULE_OUTPUT_DIRS
+from scatelier.gui.help_text import module_help, render_help_html
+from scatelier.gui.widgets.figure_viewer import FigureViewer
+from scatelier.gui.widgets.chrome import icon
+from scatelier.gui.widgets.controls import NoWheelComboBox
+from scatelier.gui.widgets.param_editor import ParamEditor
+
+
+def _figure_label(path):
+    stem = Path(path).stem
+    key = stem.lower()
+    for suffix, label in (("qc_violin", "QC distributions"), ("qc_scatter", "QC scatter"),
+                          ("umap_clusters", "UMAP by cluster"), ("umap_sample", "UMAP by sample")):
+        if key.endswith(suffix):
+            return t(label)
+    return stem.replace("_", " ")
+
+
+def _summary_message(module, message, metrics):
+    # Only replace recognized headlines; preserve custom output and diagnostics.
+    templates = {
+        "s02_qc": ("QC preview:", "QC preview: {n_flagged:,} flagged out of {n_cells_before:,}. Apply in Filter Cells."),
+        "s03_doublets": ("Detected ", "{total_doublets:,} doublets among {tested_cells:,} tested cells. Untested: {untested_cells:,}."),
+        "s04_filter": ("Filtered ", "Retained {n_after:,} of {n_before:,} cells ({pct_retained}%). Exclusions recorded."),
+        "s05_normalize": ("Normalized to CP", "Target count: {target_sum:,}. Highly variable genes: {n_hvg:,} ({hvg_flavor})."),
+        "s07_batch": ("batch_enabled=false", "Batch correction disabled. Step skipped."),
+        "s08_clustering": ("Leiden (r=", "Leiden: {n_clusters} clusters at resolution {resolution}."),
+        "s09_markers": ("Marker detection:", "Significant markers: {n_markers:,}."),
+        "s10_annotation": ("Annotated ", "{n_cell_types} cell types annotated using {method}."),
+    }
+    if module not in templates or not message.startswith(templates[module][0]):
+        return t(message)
+    values = dict(metrics)
+    if "method" in values:
+        values["method"] = t(str(values["method"]))
+    try:
+        return t(templates[module][1]).format(**values)
+    except (KeyError, ValueError, TypeError):
+        return message
+
+
+class AnalysisWorkspace(QWidget):
+    """Shared, low-noise UI for module parameters and results."""
+
+    def __init__(self, module_id: str, parent=None):
+        super().__init__(parent)
+        self.module_id = module_id
+        self._has_figure = False
+        self._summary_height = 140
+        self.param_editor = ParamEditor(module_id=module_id)
+        self.figure_viewer = FigureViewer()
+        self.figure_choice = NoWheelComboBox()
+        self.figure_choice.setSizeAdjustPolicy(NoWheelComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.figure_choice.setMinimumWidth(155)
+        self.figure_choice.setMaximumWidth(210)
+        self.figure_choice.setAccessibleName(t("Result figure"))
+        self.figure_choice.activated.connect(self._choose_figure)
+        self.figure_choice.hide()
+        self.figure_viewer._toolbar.addWidget(self.figure_choice)
+        self.status_label = QLabel(t("Ready"))
+        self.status_label.setStyleSheet("color: #6e6e73; font-size: 12px;")
+        self.status_label.hide()
+
+        self.result_summary = QTextBrowser()
+        self.result_summary.setReadOnly(True)
+        self.result_summary.setOpenLinks(False)
+        self.result_summary.setOpenExternalLinks(False)
+        self.result_summary.anchorClicked.connect(self._open_export_folder)
+        self._export_folder = None
+        self.result_summary.setMaximumHeight(140)
+        self.result_summary.setStyleSheet(
+            "background: #ffffff; color: #20242b; border: none; border-top: 1px solid #e2e6ec; "
+            "padding: 6px 0; font-size: 12px;"
+        )
+        self.result_summary.hide()
+        self.figure_viewer.hide()
+
+        self.help_box = QGroupBox()
+        help_layout = QVBoxLayout(self.help_box)
+        self.help_label = QLabel(render_help_html(module_id, module_help(module_id)))
+        self.help_label.setTextFormat(Qt.RichText)
+        self.help_label.setWordWrap(True)
+        self.help_label.setStyleSheet("color: #1d1d1f; font-size: 12px;")
+        self.help_label.setAlignment(Qt.AlignTop)
+        self.help_scroll = QScrollArea()
+        self.help_scroll.setWidgetResizable(True)
+        self.help_scroll.setFrameShape(QFrame.NoFrame)
+        self.help_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.help_scroll.setWidget(self.help_label)
+        help_layout.addWidget(self.help_scroll)
+        self.help_box.setMaximumHeight(300)
+        self.help_box.setMinimumHeight(180)
+        self.help_box.hide()
+        self.help_toggle = QToolButton()
+        self.help_toggle.setObjectName("disclosure")
+        self.help_toggle.setIcon(icon("CircleHelp"))
+        self.help_toggle.setToolTip(t("Guide"))
+        self.help_toggle.setAutoRaise(True)
+        self.help_toggle.setText(t("Guide"))
+        self.help_toggle.setCheckable(True)
+        self.help_toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.help_toggle.toggled.connect(self.help_box.setVisible)
+        self.help_toggle.toggled.connect(self._toggle_help)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(7)
+        self.actions = QHBoxLayout()
+        self.actions.addWidget(self.help_toggle)
+        self.actions.addStretch()
+        if self.module_id not in {"s08_clustering", "s02_qc"}:
+            self.actions.addWidget(self.figure_viewer.tools)
+            self.figure_viewer.tools.hide()
+        layout.addLayout(self.actions)
+        self.intro = QLabel()
+        self.intro.setTextFormat(Qt.RichText)
+        self.intro.setAlignment(Qt.AlignTop)
+        self.intro.setWordWrap(True)
+        self.intro.setStyleSheet("color: #40576c; padding: 6px 0;")
+        self.intro.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        layout.addWidget(self.intro)
+        layout.addWidget(self.help_box)
+        # The main window docks the editor in the shared inspector. Standalone
+        # workspaces keep it inline (e.g. an embedded export view).
+        layout.addWidget(self.param_editor)
+        layout.addWidget(self.status_label)
+        layout.addWidget(self.result_summary)
+        layout.addWidget(self.figure_viewer, stretch=1)
+        layout.setAlignment(Qt.AlignTop)
+
+    def _toggle_help(self, expanded):
+        self.intro.setVisible(not expanded and self.result_summary.isHidden())
+        self.figure_viewer.setVisible(not expanded and self._has_figure)
+        self.figure_viewer.tools.setVisible(not expanded and self._has_figure)
+        if not self.result_summary.isHidden():
+            self.result_summary.setMaximumHeight(120 if expanded else self._summary_height)
+
+    def set_parameter_definitions(self, definitions):
+        self.param_editor.set_definitions(definitions)
+        content = module_help(self.module_id)
+        self.intro.setText(f"<p>{escape(content.overview)}</p><p><b>{escape(t('Outputs'))}</b></p>"
+                           f"<p>{escape(content.outputs)}</p>")
+        parts = [render_help_html(self.module_id, content)]
+        for label, explanation in self.param_editor.help_entries():
+            if explanation:
+                parts.append(f"<p><b>{escape(label)}</b><br>{escape(explanation)}</p>")
+        self.help_label.setText("".join(parts))
+        if self.module_id == "s19_export":
+            # The active project already determines the destination.
+            self.param_editor.set_field_visible("project_dir", False)
+
+    def get_params(self) -> dict[str, Any]:
+        values = self.param_editor.get_values()
+        if self.module_id == "s19_export":
+            values.pop("project_dir", None)
+        return values
+
+    def insert_before_figure(self, widget: QWidget) -> None:
+        layout = self.layout()
+        idx = layout.indexOf(self.figure_viewer)
+        layout.insertWidget(max(idx, 0), widget)
+
+    def set_results(self, result) -> None:
+        self.figure_choice.clear()
+        self.figure_choice.hide()
+        self._export_folder = None
+        self._has_figure = False
+        self.help_toggle.setChecked(False)
+        self.intro.hide()
+        self.status_label.hide()
+        self.figure_viewer.clear(redraw=False)
+        self.figure_viewer.hide()
+        self.figure_viewer.tools.hide()
+        self.result_summary.setMaximumHeight(220 if self.module_id == "s19_export" else 140)
+        messages = list(getattr(result, "messages", []) or [])
+        warnings = list(getattr(result, "warnings", []) or [])
+        errors = list(getattr(result, "errors", []) or [])
+        artifacts = dict(getattr(result, "artifacts", {}) or {})
+        metrics = dict(getattr(result, "metrics", {}) or {})
+        status = getattr(result, "status", "") or ("failed" if errors else "warning" if warnings else "success")
+
+        title = {
+            "success": t("Complete"),
+            "warning": t("Completed with warnings"),
+            "failed": t("Failed"),
+            "skipped": t("Skipped"),
+        }.get(status, t("Complete"))
+        self.status_label.setText(title)
+
+        if self.module_id == "s19_export":
+            if artifacts.get("archive") and not errors:
+                messages = [t("Results archive created."), t("Expression matrices are not included; keep the original project and source files.")]
+            archive_bytes = metrics.get("archive_bytes")
+            metrics = {t("Result Files"): metrics["result_files"]} if "result_files" in metrics else {}
+            if archive_bytes is not None:
+                metrics[t("Archive Size (MiB)")] = round(archive_bytes / 1024**2, 2)
+
+        lines: list[str] = []
+        if messages:
+            messages[0] = _summary_message(self.module_id, messages[0], {**artifacts, **metrics})
+        lines.extend(messages)
+        lines.extend([f"{t('Warning')}: {t(w)}" for w in warnings])
+        lines.extend([f"{t('Error')}: {t(e)}" for e in errors])
+
+        for key, value in artifacts.items():
+            if self.module_id == "s19_export":
+                break
+            if key in metrics:
+                continue
+            if isinstance(value, (str, int, float, bool)):
+                metrics[key] = value
+
+        figure_paths = self._figure_paths(artifacts)
+        if figure_paths:
+            if self._preview_first_figure(figure_paths):
+                self._has_figure = True
+                self.result_summary.setMaximumHeight(72)
+                self.figure_viewer.setMinimumHeight(220)
+                self.figure_viewer.tools.show()
+                self.figure_viewer.show()
+                if self.module_id not in {"s17_cellchat", "s18_knk"}:
+                    for path in dict.fromkeys(figure_paths):
+                        if Path(path).is_file() and path.lower().endswith((".pdf", ".png", ".jpg", ".jpeg")):
+                            label = _figure_label(path)
+                            if self.module_id == "s02_qc":
+                                label += f" ({Path(path).suffix[1:].upper()})"
+                            self.figure_choice.addItem(label, path)
+                    self._sync_choice()
+                    self.figure_choice.setVisible(self.figure_choice.count() > 1)
+
+        metrics = {key: value for key, value in metrics.items()
+                   if key not in {"analysis_run_id", "run_output_dir", "execution_seconds", "data_save_seconds"}}
+        metrics = {key: value for key, value in metrics.items()
+                   if isinstance(value, (int, float, bool)) or (isinstance(value, str) and len(value) < 96 and "/" not in value)}
+        if metrics and not (self.module_id == "s10_annotation" and artifacts.get("mapping_scope") == "summary_only"):
+            lines.append(f"{t('Metrics')}:")
+            lines.extend([f"- {key}: {value}" for key, value in metrics.items()])
+
+        self.result_summary.setPlainText("\n".join(lines) if lines else t("Step completed."))
+        self.result_summary.verticalScrollBar().setValue(0)
+        archive = artifacts.get("archive")
+        if self.module_id == "s19_export" and archive and Path(str(archive)).is_file():
+            self._export_folder = Path(archive).resolve().parent
+            url = QUrl.fromLocalFile(str(self._export_folder)).toString()
+            self.result_summary.append(f'<p><a href="{escape(url, quote=True)}">{escape(t("Open Export Folder"))}</a></p>')
+            self.result_summary.verticalScrollBar().setValue(0)
+        self._summary_height = self.result_summary.maximumHeight()
+        self.result_summary.show()
+
+    def clear_results(self):
+        self.figure_choice.clear()
+        self.figure_choice.hide()
+        self._has_figure = False
+        self.intro.setVisible(not self.help_toggle.isChecked())
+        self._export_folder = None
+        self.figure_viewer.clear(redraw=False)
+        self.figure_viewer.hide()
+        self.figure_viewer.tools.hide()
+        self.result_summary.setMaximumHeight(140)
+        self.result_summary.clear()
+        self.result_summary.hide()
+        self.status_label.hide()
+
+    def _open_export_folder(self, url):
+        if (self._export_folder is not None and url.isLocalFile()
+                and Path(url.toLocalFile()).resolve() == self._export_folder and self._export_folder.is_dir()):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._export_folder)))
+
+    def _figure_paths(self, artifacts: dict[str, Any]) -> list[str]:
+        figures = artifacts.get("figures", []) or []
+        if isinstance(figures, (str, os.PathLike)):
+            figures = [figures]
+        out_dir = artifacts.get("qc_dir") or artifacts.get("batch_dir") or artifacts.get("output_dir") or ""
+        project_output = self._project_output_dir()
+        paths = []
+        for fig_name in figures:
+            fig_str = str(fig_name)
+            if os.path.isabs(fig_str):
+                paths.append(fig_str)
+                continue
+            candidates = []
+            if out_dir:
+                candidates.append(Path(str(out_dir)) / fig_str)
+            if project_output:
+                candidates.append(project_output / fig_str)
+                module_dir = self._module_output_dir(project_output)
+                if module_dir:
+                    candidates.append(module_dir / fig_str)
+            resolved = next((candidate for candidate in candidates if candidate.exists()), None)
+            paths.append(str(resolved or (candidates[0] if candidates else Path(fig_str))))
+        return paths
+
+    def _project_output_dir(self) -> Path | None:
+        context = getattr(self.window(), "context", None)
+        output_dir = getattr(context, "output_dir", "") if context is not None else ""
+        return Path(output_dir) if output_dir else None
+
+    def _module_output_dir(self, output_dir: Path) -> Path | None:
+        folder = MODULE_OUTPUT_DIRS.get(self.module_id)
+        return output_dir / folder if folder else None
+
+    def _sync_choice(self):
+        path = self.figure_viewer._source_path
+        self.figure_choice.setCurrentIndex(self.figure_choice.findData(str(path)))
+        self.figure_choice.setToolTip(path.name if path else t("Result figure"))
+
+    def _choose_figure(self, index):
+        if self._preview_first_figure([self.figure_choice.itemData(index)]):
+            self.status_label.hide()
+        else:
+            self.status_label.setText(t("Selected figure is unavailable."))
+            self.status_label.show()
+        self._sync_choice()
+
+    def _preview_first_figure(self, paths: list[str]) -> bool:
+        for path in paths:
+            if not os.path.exists(path):
+                continue
+            try:
+                if path.lower().endswith((".png", ".jpg", ".jpeg")):
+                    image = imread(path)
+                elif path.lower().endswith(".pdf"):
+                    image = self._render_pdf_first_page(path)
+                else:
+                    continue
+                fig = Figure(figsize=(8, 6))
+                ax = fig.add_axes((0, 0, 1, 1))
+                ax.imshow(image)
+                ax.axis("off")
+                self.figure_viewer.set_figure(fig)
+                self.figure_viewer.set_source_path(path)
+                return True
+            except Exception:
+                continue
+        return False
+
+    def _render_pdf_first_page(self, path: str) -> np.ndarray:
+        from PySide6.QtPdf import QPdfDocument
+
+        document = QPdfDocument()
+        document.load(path)
+        if document.pageCount() < 1:
+            raise ValueError(f"PDF has no pages: {path}")
+        points = document.pagePointSize(0)
+        width = 1200
+        height = max(1, int(width * points.height() / max(points.width(), 1)))
+        rendered = document.render(0, QSize(width, height)).convertToFormat(QImage.Format_RGBA8888)
+        rows = np.frombuffer(rendered.bits(), dtype=np.uint8, count=rendered.sizeInBytes())
+        rows = rows.reshape(rendered.height(), rendered.bytesPerLine() // 4, 4)
+        return rows[:, :rendered.width(), :].copy()

@@ -1,0 +1,27 @@
+# scAtelier 0.1.0 · macOS research beta
+
+[Install from source](../README.md) · [中文安装说明](README.zh-CN.md) · [Known limitations](../CHANGELOG.md)
+
+This is a **source-only** preview for Apple Silicon Macs. Use Python 3.13
+with the included macOS constraints. There is no signed application, installer,
+bundled reference model or requirement to use an online AI service.
+
+- Explore 10x or AnnData in English or Simplified Chinese. Save a project,
+  compare analysis branches and recover prior results after a failed rerun.
+- Check QC, inspect a UMAP, search for genes and review candidate cell types
+  against markers. Try `scatelier demo "$HOME/scatelier-demo"` after installation.
+- Review the [methods, optional dependencies and validation scope](FEATURES.md).
+  Synthetic examples demonstrate the workflow. Agreement with an annotation
+  backend is not independent biological validation. Sampled reference mapping
+  is not full-dataset clustering.
+
+Before trying an existing project, back up the **entire** project and its
+original data. A results ZIP alone cannot restore an analysis. Use only trusted
+inputs. Please report bugs with a synthetic example and remove sensitive details.
+See [security and privacy](../SECURITY.md). For research only.
+
+## 中文摘要
+
+本版为 Apple Silicon Mac 的科研测试版，仅提供源码，不含签名安装包、模型或研究数据。推荐使用 Python 3.13。
+新增本地模拟项目，便于试用质控、聚类、基因高亮、标记基因与候选注释复核。项目支持保存、分支对照和失败恢复。
+升级前请备份整个项目及原始输入。模拟数据与参考模型一致性检查均不能替代独立的生物学验证，不用于临床决策。

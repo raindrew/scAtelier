@@ -1,0 +1,285 @@
+"""Exercise a fresh real-data project through Qt widget events, not desktop control."""
+
+import argparse
+import hashlib
+import json
+import time
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+from PySide6.QtCore import QEventLoop, QTimer, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QFileDialog, QMessageBox
+
+from scatelier.engine.context import AnalysisContext
+from scatelier.engine.shared import i18n
+from scatelier.gui.app import MainWindow, create_app
+
+
+def sha256(path):
+    with Path(path).open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def check_reference(data, positive, gene):
+    """Independent whole-matrix API run for small test inputs. Hold out the query gene."""
+    import anndata
+    import celltypist
+    import pandas as pd
+    import scanpy as sc
+
+    work = anndata.AnnData(data.layers["counts"].astype(np.float32),
+                           obs=pd.DataFrame(index=data.obs_names), var=pd.DataFrame(index=data.var_names))
+    sc.pp.normalize_total(work, target_sum=1e4)
+    sc.pp.log1p(work)
+    info = data.uns["scatelier_annotation"]
+    for model, field, score in (
+        (info["model"], "celltypist_prediction", "celltypist_confidence"),
+        (info["subtype_model"]["model"], "celltypist_subtype_prediction", "celltypist_subtype_score"),
+    ):
+        prediction = celltypist.annotate(work.copy(), model=model, majority_voting=False)
+        raw = prediction.predicted_labels.predicted_labels.astype(str)
+        assert raw.equals(data.obs[field].astype(str))
+        np.testing.assert_allclose(data.obs[score], prediction.probability_matrix.max(axis=1), atol=1e-6)
+    # Hold all other normalized gene values fixed. This is sensitivity, not ground truth.
+    held_out = celltypist.annotate(work[:, work.var_names != gene].copy(),
+                                   model=info["model"], majority_voting=False)
+    labels = held_out.predicted_labels.predicted_labels.astype(str).where(
+        held_out.probability_matrix.max(axis=1) >= info["min_confidence"], "Unknown")
+    return {"direct_predictions_match": True, "held_out_gene": gene,
+            "stable_broad_labels": int(labels.eq(data.obs.cell_type.astype(str)).sum()),
+            "held_out_positive_cell_labels": labels[positive].value_counts().to_dict()}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", required=True, help="A small filtered 10x H5 or count H5AD")
+    parser.add_argument("--output", required=True, help="A new, nonexisting validation directory")
+    parser.add_argument("--language", default="zh", choices=["zh", "en"])
+    parser.add_argument("--pbmc-reference", action="store_true", help="Validate the human PBMC two-model workflow.")
+    args = parser.parse_args()
+    if args.pbmc_reference:
+        from scatelier.engine.shared.reference_labels import missing_models
+        if missing_models({"method": "pbmc_reference"}):
+            parser.error("Install both CellTypist immune models before offline validation.")
+    source = Path(args.input).resolve(strict=True)
+    output = Path(args.output).resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    project = output / "project"
+    project.mkdir()
+    app = create_app()
+    i18n._current_language = args.language
+    window = MainWindow()
+    window.resize(1200, 820)
+    window.show()
+    dialogs = []
+    evidence = {"complete": False, "driver": "Qt widget events, not physical mouse control",
+                "platform": app.platformName(), "language": args.language,
+                "input": str(source), "input_sha256_before": sha256(source), "steps": []}
+
+    def report():
+        (output / "validation.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+
+    def wait_finished(worker, predicate, timeout=180):
+        # A Qt loop releases the GIL while the worker renders fonts. Frequent
+        # Python polling can otherwise starve FreeType's file callbacks.
+        loop = QEventLoop()
+        timer = QTimer()
+        timer.setSingleShot(True)
+        timer.timeout.connect(loop.quit)
+        worker.finished.connect(loop.quit)
+        if worker.isRunning():
+            timer.start(timeout * 1000)
+            loop.exec()
+        timer.stop()
+        app.processEvents()
+        assert not predicate(), "Background operation timed out"
+        assert not dialogs, str(dialogs)
+
+    def dialog(_parent, title, text, *args, **kwargs):
+        dialogs.append({"title": title, "text": text})
+
+    report()
+    try:
+        with patch.object(QFileDialog, "getExistingDirectory", lambda *args: str(project)), \
+                patch.object(QMessageBox, "warning", dialog), patch.object(QMessageBox, "critical", dialog):
+            QTest.mouseClick(window._pages["home"]._new_project_btn, Qt.LeftButton)
+            app.processEvents()
+            assert window._context is not None and (project / "project.scatelier").is_file()
+            window._navigate_to_page("setup")
+            setup = window._pages["setup"]
+            setup._data_path.setText(str(source))
+            setup._sample_name.setText("public_pbmc")
+            setup._sample_group.setText("PBMC")
+            setup._load_mode.setCurrentIndex(setup._load_mode.findData("memory"))
+            QTest.mouseClick(setup._load_btn, Qt.LeftButton)
+            wait_finished(setup._load_worker, lambda: setup._load_worker is not None)
+            context = window._context
+            assert context.is_complete("s01_load")
+            assert context.samples[0]["name"] == "public_pbmc"
+            evidence["loaded_shape"] = list(context.adata.shape)
+            window.grab().save(str(output / "loaded.png"))
+
+            for module_id, overrides in (
+                ("s02_qc", {}), ("s03_doublets", {}), ("s04_filter", {}),
+                ("s05_normalize", {}), ("s07_batch", {"batch_enabled": False}),
+                ("s08_clustering", {}), ("s09_markers", {}),
+                ("s10_annotation", {"method": "pbmc_reference" if args.pbmc_reference else "score_cluster"}),
+                ("s19_export", {}),
+            ):
+                window._navigate_to_page(module_id)
+                page = window._pages[module_id]
+                page._param_editor.set_values(overrides)
+                app.processEvents()
+                if module_id == "s08_clustering":
+                    assert window._status_label.text() == window._progress_panel._status_label.text() == i18n.t("Ready")
+                    evidence["ready_after_skipped_batch"] = True
+                started = time.perf_counter()
+                QTest.mouseClick(window._progress_panel._run_btn, Qt.LeftButton)
+                assert window._worker is not None, f"Run did not start: {module_id}: {dialogs}"
+                wait_finished(window._worker, lambda: window._worker is not None)
+                result = context.step_results[module_id]
+                assert result["success"], result
+                assert result["status"] in {"success", "warning", "skipped"}
+                if module_id != "s07_batch":
+                    assert context.is_complete(module_id), result
+                assert window._progress_panel._run_btn.isEnabled()
+                evidence["steps"].append({"module": module_id, "status": result["status"],
+                                          "seconds": round(time.perf_counter() - started, 3),
+                                          "cells": context.adata.n_obs, "warnings": result["warnings"]})
+                if module_id == "s02_qc":
+                    qc_summary = window._pages[module_id]._workspace.result_summary.toPlainText().splitlines()[0]
+                    assert qc_summary.startswith("质控预览" if args.language == "zh" else "QC preview:")
+                window.grab().save(str(output / f"{module_id}.png"))
+                report()
+
+            assert np.isfinite(context.adata.obsm["X_umap"]).all()
+            evidence["cluster_count"] = context.adata.obs["leiden"].nunique()
+            checkpoint = context.checkpoint_path(context.latest_checkpoint_label())
+            checkpoint_hash = sha256(checkpoint)
+            unfiltered = context.checkpoint_path(context.FILTER_INPUT)
+            assert unfiltered.is_file() and unfiltered != checkpoint
+            assert set((project / "checkpoints").glob("*.h5ad")) == {unfiltered, checkpoint}
+            unfiltered_hash = sha256(unfiltered)
+            archive = Path(context.step_results["s19_export"]["artifacts"]["archive"])
+            with zipfile.ZipFile(archive) as bundle:
+                assert bundle.testzip() is None
+                assert not any(name.endswith((".h5ad", ".h5")) for name in bundle.namelist())
+                assert "project_scripts.zip" not in bundle.namelist()
+                for name in ("project_snapshot.json", "parameters.json", "result_manifest.json", "analysis_summary.md"):
+                    content = bundle.read(name)
+                    assert str(project).encode() not in content and str(source).encode() not in content
+                evidence["portable_export"] = True
+                evidence["export_member_count"] = len(bundle.namelist())
+            expected_umap = context.adata.obsm["X_umap"].copy()
+            expected_statuses = {key: context.step_status(key) for key in context.step_results}
+            window._on_save_project()
+            window.close()
+            window.deleteLater()
+            app.processEvents()
+
+            window = MainWindow()
+            window.show()
+            QTest.mouseClick(window._pages["home"]._open_project_btn, Qt.LeftButton)
+            app.processEvents()
+            restored = window._context
+            assert restored is not None
+            summary = window._pages["home"]._project_summary(restored)
+            completed = len(restored.completed_steps)
+            assert i18n.t("Completed: {count} step(s)").format(count=completed) in summary
+            from scatelier.engine.registry import get_module
+            assert all(i18n.t(get_module(key).name) in summary for key in restored.completed_steps)
+            evidence["home_steps_listed"] = completed
+            window.grab().save(str(output / "home_reopened.png"))
+            np.testing.assert_array_equal(restored.adata.obsm["X_umap"], expected_umap)
+            assert restored.samples == context.samples
+            assert window._pages["setup"]._data_path.text() == str(source)
+            assert window._pages["setup"]._sample_name.text() == "public_pbmc"
+            for module_id, expected in expected_statuses.items():
+                assert restored.step_status(module_id) == expected
+                if module_id != "s01_load":
+                    window._navigate_to_page(module_id)
+                    app.processEvents()
+                    summary_text = window._pages[module_id]._workspace.result_summary.toPlainText()
+                    assert summary_text
+                    if module_id == "s02_qc":
+                        assert summary_text.splitlines()[0] == qc_summary
+            data = restored.adata
+            gene = "MS4A1" if "MS4A1" in data.var_names else str(data.var_names[0])
+            window._navigate_to_page("home")
+            window._gene_search.setText(gene.lower())
+            QTest.keyClick(window._gene_search, Qt.Key_Return)
+            app.processEvents()
+            page = window._pages["s08_clustering"]
+            view = page.map_view
+            assert page.isVisible() and view is not None and view.gene == gene
+            matrix = data.layers.get("lognorm", data.X)
+            values = matrix[:, data.var_names.get_loc(gene)]
+            values = np.asarray(values.toarray() if hasattr(values, "toarray") else values).ravel()
+            expected = np.isfinite(values) & (values > 0)
+            np.testing.assert_array_equal(view.positive, expected)
+            window.grab().save(str(output / "gene.png"))
+            QTest.mouseClick(page._mode, Qt.LeftButton, pos=page._mode.tabRect(1).center())
+            app.processEvents()
+            assert view.table.isVisible()
+            groups = [int(view.table.item(i, 3).text().replace(",", "")) for i in range(view.table.rowCount())]
+            assert sum(groups) == int(expected.sum())
+            if view.group:
+                labels = data.obs[view.group].astype(str).to_numpy()
+                assert groups == [int(expected[labels == name].sum()) for name in view.names]
+            evidence.update(gene=gene, expressing_cells=sum(groups), expressing_by_group=groups)
+            window.grab().save(str(output / "groups.png"))
+            if args.pbmc_reference:
+                assert restored.params["s10_annotation"]["method"] == "pbmc_reference"
+                assert data.obs["cell_type"].astype(str).equals(data.obs["celltypist_label"].astype(str))
+                evidence["reference_check"] = check_reference(data, expected, gene)
+                assert view.by.isVisible()
+                for column in ("cell_type", "celltypist_subtype"):
+                    view.by.setCurrentIndex(view.by.findData(column))
+                    app.processEvents()
+                    counts = {view.table.item(i, 0).text(): int(view.table.item(i, 3).text().replace(",", ""))
+                              for i in range(view.table.rowCount())}
+                    assert counts == data.obs.loc[expected, column].astype(str).value_counts().reindex(
+                        data.obs[column].astype(str).unique(), fill_value=0).to_dict()
+                    evidence[column] = counts
+                    window.grab().save(str(output / f"{column}.png"))
+                evidence["mixed_clusters"] = restored.step_results["s10_annotation"]["artifacts"]["mixed_clusters"]
+                assert all(page._mode.tabRect(i).right() < page._mode.width() for i in range(3))
+            window._gene_search.clear()
+            QTest.mouseClick(page._mode, Qt.LeftButton, pos=page._mode.tabRect(0).center())
+            app.processEvents()
+            assert view.positive is None and view.isVisible()
+            np.testing.assert_array_equal(data.obsm["X_umap"], expected_umap)
+            window.grab().save(str(output / "embedding.png"))
+            window._navigate_to_page("s19_export")
+            app.processEvents()
+            assert sha256(checkpoint) == checkpoint_hash
+            assert set((project / "checkpoints").glob("*.h5ad")) == {unfiltered, checkpoint}
+            assert sha256(unfiltered) == unfiltered_hash
+            disk = AnalysisContext.load_project_file(str(project))
+            assert disk.samples == context.samples
+            window.grab().save(str(output / "reopened.png"))
+            evidence.update(project_reopened=True, step_statuses_restored=True,
+                            import_form_restored=True, checkpoint_unchanged_on_reopen=True,
+                            input_sha256_after=sha256(source))
+            assert evidence["input_sha256_after"] == evidence["input_sha256_before"]
+            evidence["complete"] = True
+    except Exception as exc:
+        evidence["error"] = f"{type(exc).__name__}: {exc}"
+        raise
+    finally:
+        for worker in window._active_workers():
+            if hasattr(worker, "request_stop"):
+                worker.request_stop()
+            worker.wait()
+        window.close()
+        window.deleteLater()
+        app.processEvents()
+        report()
+    print(json.dumps(evidence), flush=True)
+
+
+if __name__ == "__main__":
+    main()
