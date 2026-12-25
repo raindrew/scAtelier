@@ -253,7 +253,7 @@ def test_sctenifold_runtime_and_current_result_columns(tmp_path):
     assert (tmp_path / "scTenifoldKnk_KO_g0.csv").exists()
 
 
-def test_celltypist_labels_are_voted_by_cluster(monkeypatch):
+def test_celltypist_labels_are_voted_by_cluster(monkeypatch, tmp_path):
     from types import SimpleNamespace
     import celltypist
     from celltypist import models
@@ -275,7 +275,9 @@ def test_celltypist_labels_are_voted_by_cluster(monkeypatch):
         },
         index=adata.obs_names,
     )
+    monkeypatch.setattr(models, "get_model_path", lambda name: str(tmp_path / name))
     monkeypatch.setattr(models, "download_models", lambda **kwargs: None)
+    monkeypatch.setattr(models.Model, "load", lambda path: path)
     monkeypatch.setattr(
         celltypist,
         "annotate",

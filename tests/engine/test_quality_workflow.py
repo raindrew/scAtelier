@@ -336,6 +336,7 @@ def test_celltypist_preserves_evidence_and_rejects_low_confidence(monkeypatch, t
     data.obs["leiden"] = ["0", "0", "1", "1"]
     labels = pd.DataFrame({"predicted_labels": ["T"] * 4, "majority_voting": ["T"] * 4}, index=data.obs_names)
     probability = pd.DataFrame({"T": [0.9, 0.9, 0.3, 0.3], "B": [0.1, 0.1, 0.2, 0.2]}, index=data.obs_names)
+    monkeypatch.setattr(models, "get_model_path", lambda name: str(tmp_path / name))
     monkeypatch.setattr(models, "download_models", lambda **kwargs: None)
     monkeypatch.setattr(models.Model, "load", lambda name: name)
     monkeypatch.setattr(celltypist, "annotate", lambda *args, **kwargs: SimpleNamespace(predicted_labels=labels, probability_matrix=probability))
