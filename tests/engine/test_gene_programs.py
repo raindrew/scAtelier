@@ -48,15 +48,19 @@ def test_mapping_keeps_exact_ids_and_excludes_ambiguous_aliases():
     assert coverage[0]["missing_symbols"] == ["absent"]
 
 
+@pytest.mark.filterwarnings("error:The argument (score_name|use_raw) is deprecated:FutureWarning")
 def test_scanpy_scores_match_direct_backend_and_h5ad_roundtrip(tmp_path):
     original = data()
+    original.obs["score"] = -100
     path = gene_file(tmp_path)
     reference = anndata.AnnData(original.layers["lognorm"].copy(), obs=original.obs.copy(), var=original.var.copy())
-    sc.tl.score_genes(reference, ["ENS0", "ENS1", "ENS2"], ctrl_size=3, n_bins=5, random_state=0, use_raw=False)
+    sc.tl.score_genes(reference, ["ENS0", "ENS1", "ENS2"], ctrl_size=3, n_bins=5, random_state=0)
     result = S11ModuleScores().run(original, {"gene_sets_gmt": str(path), "n_bins": 5}, str(tmp_path / "outputs"))
     assert result.success, result.errors
     column = original.uns["scatelier_module_scoring"]["score_columns"][0]
     np.testing.assert_allclose(original.obs[column], reference.obs.score)
+    assert (original.obs["score"] == -100).all()
+    assert "_temporary_score" not in original.obs
     assert "/" not in column
     np.testing.assert_array_equal(original.X.toarray(), original.layers["lognorm"].toarray())
     original.write_h5ad(tmp_path / "scored.h5ad")

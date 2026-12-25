@@ -169,9 +169,11 @@ class S11ModuleScores(BaseModule):
         if method == "scanpy":
             scores = pd.DataFrame(index=work.obs_names)
             for i, (name, genes) in enumerate(selected.items()):
-                sc.tl.score_genes(work, genes, score_name="_temporary_score", ctrl_size=min(len(genes), 50),
-                    n_bins=int(params.get("n_bins", 25)), use_raw=False, random_state=int(params.get("random_seed", 0)))
-                scores[name] = work.obs["_temporary_score"].to_numpy()
+                # This scratch AnnData contains only the chosen X and no raw matrix.
+                # Both Scanpy APIs write to obs["score"] by default.
+                sc.tl.score_genes(work, genes, ctrl_size=min(len(genes), 50),
+                    n_bins=int(params.get("n_bins", 25)), random_state=int(params.get("random_seed", 0)))
+                scores[name] = work.obs.pop("score").to_numpy()
                 if progress:
                     progress.step_progress(int(80 * (i + 1) / len(selected)), f"Scored {name}")
             return scores
