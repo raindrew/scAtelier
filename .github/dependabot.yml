@@ -9,7 +9,6 @@ updates:
     directory: "/"
     schedule:
       interval: monthly
-    open-pull-requests-limit: 3
-    groups:
-      tooling:
-        patterns: ["ruff", "pytest*", "build", "hatchling", "pre-commit", "black"]
+    # Runtime pins, backend behavior and license evidence must be reviewed
+    # together. Keep alerts/security updates, not isolated version bumps.
+    open-pull-requests-limit: 0

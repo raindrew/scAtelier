@@ -42,7 +42,7 @@ jobs:
           cache: pip
           cache-dependency-path: |
             pyproject.toml
-            packaging/macos/constraints-py313.txt
+            packaging/macos/requirements.txt
       - name: Install desktop runtime libraries
         if: runner.os == 'Linux'
         run: |
@@ -51,7 +51,7 @@ jobs:
       - name: Install analysis and development dependencies
         run: |
           if [ "$RUNNER_OS" = macOS ]; then
-            python -m pip install -c packaging/macos/constraints-py313.txt ".[full,dev]"
+            python -m pip install -c packaging/macos/requirements.txt ".[full,dev]"
           else
             python -m pip install ".[full,dev]"
           fi

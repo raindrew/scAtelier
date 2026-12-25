@@ -11,7 +11,7 @@ Use native Python 3.13 on Apple Silicon. Linux CI also exercises Python
 ```bash
 python3.13 -m venv .venv
 source .venv/bin/activate
-python -m pip install -c packaging/macos/constraints-py313.txt -e ".[full,dev]"
+python -m pip install -c packaging/macos/requirements.txt -e ".[full,dev]"
 python -m pip check
 python -m ruff check src tests scripts
 QT_QPA_PLATFORM=offscreen python -m pytest -q -p no:cacheprovider
@@ -57,6 +57,10 @@ entire reachable history of the initial branch for sensitive data and non-privat
 author addresses. It is not a blanket identity rule for future contributors.
 
 Dependency updates, including automated pull requests, require human review.
+The macOS `requirements.txt` is a CPython 3.13 constraints file used with
+`-c`; its conventional name enables the GitHub dependency graph to read the
+runtime pins. Review routine Python upgrades as a set. Standalone automated
+version bumps are disabled for pip; review security alerts separately.
 Check changes in resolved versions and licenses against the
 [dependency inventory](docs/PROVENANCE_AND_DISTRIBUTION.md), update the macOS
 constraints and inventory together if affected, then refresh the source hashes.
@@ -67,7 +71,7 @@ advisories using [pip-audit](https://github.com/pypa/pip-audit) in a separate
 tool environment. This queries public package names and versions, not projects:
 
 ```bash
-pip-audit --no-deps --disable-pip -r packaging/macos/constraints-py313.txt
+pip-audit --no-deps --disable-pip -r packaging/macos/requirements.txt
 ```
 
 Investigate every finding and any skipped packages. The current open advisory

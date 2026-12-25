@@ -42,7 +42,7 @@ def test_release_versions_and_constraints_match_inventory():
     citation = yaml.safe_load((ROOT / "CITATION.cff").read_text())
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     assert project["version"] == __version__ == citation["version"]
-    constraints = (ROOT / "packaging/macos/constraints-py313.txt").read_text().splitlines()
+    constraints = (ROOT / "packaging/macos/requirements.txt").read_text().splitlines()
     expected = json.loads((ROOT / "docs/THIRD_PARTY_INVENTORY.json").read_text())
     assert sorted(line for line in constraints if line and not line.startswith("#")) == sorted(
         item["name"] + "==" + item["version"] for item in expected["dependencies"]
