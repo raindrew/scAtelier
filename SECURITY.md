@@ -14,6 +14,11 @@ expected and observed behavior, impact, and a minimal synthetic example.
 Remove API keys, local paths, sample identifiers and sensitive metadata.
 If a credential has been disclosed, revoke or rotate it at the provider.
 
+The Checks workflow runs a checksum-pinned Gitleaks CLI against the history
+reachable from the tested revision, with values redacted in logs. This is a
+post-push check, not push protection. Inspect staged changes before sending
+them to GitHub. A passing scan cannot rule out private research information.
+
 ## Research data
 
 Only open projects, plugins, reference models and datasets from trusted sources.
