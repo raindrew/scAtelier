@@ -20,11 +20,22 @@ from scatelier.engine.export_archive import (
 )
 from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
-from scatelier.engine.registry import register
+from scatelier.engine.registry import get_module, register
 from scatelier.engine.runs import ATTEMPTS, source_output_root
 from scatelier.engine.shared.i18n import t
 
 from scatelier.engine.citations import candidate_references, generate_bibtex
+
+
+def _expected_batch_skip(module_id, item):
+    if (module_id != "s07_batch" or item.get("status") != "skipped" or not item.get("success")
+            or item.get("warnings") or item.get("errors")):
+        return False
+    info = item.get("artifacts") or {}
+    if info.get("correction_performed") is not False:
+        return False
+    return ((info.get("batch_status") == "pass_through" and info.get("n_batches") == 1)
+            or (info.get("batch_status") == "skipped" and info.get("batch_enabled") is False))
 
 
 def _without_assistant_content(state):
@@ -118,13 +129,18 @@ class S19Export(BaseModule):
             if issues:
                 warnings.append(t("Some registered results are missing or excluded; see result_manifest.json.") + f" ({len(issues)})")
             problem_steps = [key for key, item in state.get("step_results", {}).items()
-                             if key != self.module_id and item.get("status") in {"failed", "skipped", "warning"}]
+                             if key != self.module_id and item.get("status") in {"failed", "skipped", "warning"}
+                             and not _expected_batch_skip(key, item)]
             failed_attempts = [key for key, item in state.get("plugin_data", {}).get("analysis_attempts", {}).items()
                                if key != self.module_id and item.get("status") in {"failed", "interrupted"}]
             if failed_attempts:
                 warnings.append(t("The latest attempt failed. Showing the previous saved result."))
-            if problem_steps:
-                warnings.append(t("The project contains steps with warnings, failures or skipped analyses; review the summary."))
+            labels = {"failed": "Failed", "warning": "Completed with warnings", "skipped": "Skipped"}
+            for key in problem_steps:
+                module = get_module(key)
+                name = t(module.name) if module else key
+                status = state["step_results"][key]["status"]
+                warnings.append(f"{name}: {t(labels[status])}")
             if progress:
                 progress.step_progress(40, "Results collected")
             write_metadata(adata, stage)

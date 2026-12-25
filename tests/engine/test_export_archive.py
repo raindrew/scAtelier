@@ -42,6 +42,37 @@ def bundle(result):
     return Path(result.artifacts["output_dir"])
 
 
+@pytest.mark.parametrize("module,reason,warning,expected_warning", [
+    ("s07_batch", "pass_through", "", False),
+    ("s07_batch", "skipped", "", False),
+    ("s07_batch", "pass_through", "Review input", True),
+    ("s07_batch", "unavailable", "", True),
+    ("s03_doublets", "skipped", "", True),
+])
+def test_export_distinguishes_expected_batch_skip(project, module, reason, warning, expected_warning):
+    project.record_step_result(module, StepResult(
+        status="skipped", warnings=[warning] if warning else [],
+        artifacts={"batch_status": reason, "correction_performed": False,
+                   "batch_enabled": reason != "skipped", "n_batches": 1},
+    ))
+    project.save_project_file()
+    result = run(project)
+    assert result.success and bool(result.warnings) == expected_warning
+    snapshot = json.loads((bundle(result) / "project_snapshot.json").read_text())
+    assert snapshot["step_results"][module]["status"] == "skipped"
+
+
+def test_export_names_the_step_without_copying_diagnostics(project, monkeypatch):
+    from scatelier.engine.shared import i18n
+    from scatelier.engine.modules.s11_module_scores import S11ModuleScores
+
+    monkeypatch.setattr(i18n, "_current_language", "zh")
+    project.record_step_result(S11ModuleScores.module_id, StepResult.ok(warnings=["private input"]))
+    project.save_project_file()
+    result = run(project)
+    assert result.success and result.warnings == ["基因集评分: 完成，但有警告"]
+
+
 def test_export_retains_assistant_status_without_conversation(project):
     from scatelier.engine.runs import ATTEMPTS
 

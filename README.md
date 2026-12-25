@@ -35,6 +35,11 @@ is missing, install Apple's Command Line Tools with `xcode-select --install`,
 then repeat the install step. The constraints are for the tested Mac and Python
 combination. Intel Macs and other macOS versions are not certified.
 
+Allow about 660 MB of downloads on a fresh Mac. If a download times out,
+keep the virtual environment and retry the install with
+`python -m pip install --timeout 120 --retries 5 -c packaging/macos/requirements.txt ".[full]"`.
+Run `python -m pip check` before continuing. See [known dependency risks](SECURITY.md).
+
 1. Choose **Home → Open Project** and select the new `scatelier-demo` folder in your home directory.
 2. Open **Cluster & Embed**. Search for `MS4A1`, then `CD3D` or `LYZ`. The highlighted group should change.
 3. Compare **Find Markers** and **Cell Types**. Labels are suggestions to review, not ground truth.

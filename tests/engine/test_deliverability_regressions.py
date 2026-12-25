@@ -10,6 +10,29 @@ from scatelier.engine.shared.annotation import score_cluster_level
 from scatelier.engine.shared.markers import S_GENES, G2M_GENES, schwannoma_major_markers, schwannoma_primary_labels
 
 
+def test_cell_cycle_insufficient_markers_are_not_g1(tmp_path):
+    data = AnnData(np.ones((4, 3), dtype=np.float32))
+    result = S06CellCycle().run(data, output_dir=str(tmp_path))
+    assert result.status == "warning"
+    assert result.artifacts["phase_counts"] == {"Unknown": 4}
+    assert data.obs["phase"].eq("Unknown").all()
+    assert data.obs[["S_score", "G2M_score"]].isna().all().all()
+    data.write_h5ad(tmp_path / "unscored.h5ad")
+
+
+def test_missing_regression_inputs_do_not_replace_previous_results(tmp_path):
+    for key in ("regress_cc", "regress_mt"):
+        data = AnnData(np.ones((4, 3), dtype=np.float32))
+        data.layers["lognorm"] = data.X * 2
+        data.layers["regressed"] = data.X.copy()
+        data.obs["phase"] = "S"
+        result = S06CellCycle().run(data, {key: True}, output_dir=str(tmp_path))
+        assert not result.success and result.errors
+        assert data.obs["phase"].eq("S").all()
+        np.testing.assert_array_equal(data.X, 1)
+        np.testing.assert_array_equal(data.layers["regressed"], 1)
+
+
 def test_cell_cycle_defaults_do_not_regress_large_matrices(tmp_path):
     genes = S_GENES[:6] + G2M_GENES[:6] + ["MT-CO1", "COL1A1"]
     rng = np.random.default_rng(7)

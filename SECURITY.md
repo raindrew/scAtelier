@@ -48,7 +48,10 @@ files, metadata, optional scripts, logs or prior exports are anonymous.
 
 The Apple Silicon constraints include Pillow 13.0.0. GitHub lists
 [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
-for ImageMath integer operations, with no patched release at this review.
+for ImageMath integer operations without listing a patch. The
+[Pillow maintainer advisory](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9)
+names 13.1.0 as fixed, but the [PyPI release index](https://pypi.org/project/pillow/#history)
+did not offer that version at review time. The pinned version remains affected.
 The application source has no direct use of ImageMath. This does not rule out
 indirect exposure, including through extensions. Avoid untrusted images and
 plugins. Recheck the upstream advisory before release and retest a fixed build

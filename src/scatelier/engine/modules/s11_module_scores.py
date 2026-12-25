@@ -21,6 +21,7 @@ from scatelier.engine.base import BaseModule, StepResult
 from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
+from scatelier.engine.shared.i18n import t
 from scatelier.engine.shared.markers import module_sets, resource_provenance
 from scatelier.engine.shared.utils import ensure_dir
 from scatelier.engine.shared.gene_sets import read_gene_sets, resolve_gene_sets
@@ -116,8 +117,14 @@ class S11ModuleScores(BaseModule):
         directory = Path(ensure_dir(f"{output_dir}/11-module-scores"))
         score_path = directory / "module_scores.csv.gz"
         scores.to_csv(score_path, compression="gzip")
-        warnings = [f"{record['gene_set']}: {record['matched_features']}/{record['requested_genes']} matched; {len(record['ambiguous_symbols'])} ambiguous symbols excluded."
-                    for record in coverage if not record["scored"] or record["missing_symbols"] or record["ambiguous_symbols"]]
+        warnings = []
+        for record in coverage:
+            if record["scored"] and not record["missing_symbols"] and not record["ambiguous_symbols"]:
+                continue
+            label = t("Partial match") if record["scored"] else t("Not scored")
+            warnings.append(t("{name}: {status} ({matched}/{total} matched; {ambiguous} ambiguous).").format(
+                name=record["gene_set"], status=label, matched=record["matched_features"],
+                total=record["requested_genes"], ambiguous=len(record["ambiguous_symbols"])))
         if expression_layer == "X":
             warnings.append("Using X because no lognorm layer is available. Verify that X contains normalized, non-regressed expression; scoring does not normalize or change it.")
         if adata.n_vars < 1000:
@@ -130,8 +137,7 @@ class S11ModuleScores(BaseModule):
             "gmt_sha256": hashlib.sha256(Path(gmt).read_bytes()).hexdigest() if gmt else None}
         provenance["resource"] = {"type": "user_GMT", "rights": "not_verified_by_scatelier"} if gmt else resource_provenance("module_sets")
         if not gmt:
-            from scatelier.engine.shared.i18n import t
-            warnings.append(t("Built-in marker presets are exploratory, not validated reference labels; review marker evidence before scientific use."))
+            warnings.append(t("Built-in gene sets are exploratory. Review the matching evidence before interpreting scores."))
         if method == "aucell":
             provenance["decoupler_version"] = version("decoupler")
             provenance["n_up"] = max(2, min(adata.n_vars, int(np.ceil(float(params.get("aucell_top_fraction", .05)) * adata.n_vars))))
@@ -149,7 +155,12 @@ class S11ModuleScores(BaseModule):
         adata.uns["scatelier_module_scoring"] = {"method": method, "feature_universe": adata.n_vars,
             "set_names": np.asarray(list(selected), dtype=str), "score_columns": np.asarray(columns, dtype=str),
             "evidence_file": str(audit)}
-        return StepResult.ok(adata=adata, messages=[f"Scored {len(selected)} gene programs using {method}; scores are not cell-type probabilities or statistical significance."],
+        summary = t("{method}: scored {count}/{total} gene sets. Scores are not probabilities or significance tests.").format(
+            method=method, count=len(selected), total=len(names))
+        unscored = [record["gene_set"] for record in coverage if not record["scored"]]
+        if unscored:
+            summary += " " + t("Fewer than three matching features: {names}.").format(names=", ".join(unscored))
+        return StepResult.ok(adata=adata, messages=[summary],
             artifacts={"n_modules": len(selected), "modules": list(selected), "figures": figures, "tables": tables,
                        "matching_evidence": str(audit)}, warnings=warnings)
 

@@ -21,7 +21,7 @@ scatelier demo "$HOME/scatelier-demo"
 scatelier studio
 ```
 
-安装依赖需要联网。看到 `No broken requirements found` 表示依赖检查通过。演示本身在本地完成，无需 R、模型、外部数据或 API 密钥。
+首次安装约需下载 660 MB 的依赖。看到 `No broken requirements found` 表示依赖关系完整，不代表已排除安全风险，详见[已知安全公告](../SECURITY.md)。演示本身在本地完成，无需 R、模型、外部数据或 API 密钥。
 
 1. 选择 **首页 → 打开项目**（Home → Open Project），在个人主目录中选择刚生成的 `scatelier-demo` 文件夹。
 2. 进入 **聚类与降维**（Cluster & Embed），在顶部搜索 `MS4A1`，再试 `CD3D` 和 `LYZ`。切换基因时，应看到高亮的细胞群随之变化。
@@ -37,6 +37,7 @@ scatelier studio
 | --- | --- |
 | 找不到 `python3.13` | 安装 Python 3.13 后重新打开终端。用 `python3.13 -c "import platform; print(platform.machine())"` 确认输出为 `arm64`。 |
 | 安装时报编译器缺失 | 运行 `xcode-select --install`，完成安装后重试依赖安装和检查。 |
+| 下载超时 | 保留现有环境，在同一终端运行 `python -m pip install --timeout 120 --retries 5 -c packaging/macos/requirements.txt ".[full]"`，完成后重新运行 `python -m pip check`。 |
 | 找不到 `scatelier` | 确认当前目录包含 `.venv`，重新运行 `source .venv/bin/activate`。 |
 | 演示目录已存在 | 直接打开原来的项目，或换一个未使用的文件夹名。创建演示不会覆盖已有目录。 |
 | 进度暂时停在某一步 | 首次运行时部分计算库会初始化。若出现错误，查看终端最后的错误信息或页内运行记录。 |

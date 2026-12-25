@@ -617,11 +617,14 @@ class MainWindow(QMainWindow):
             self._log(t("Project saved"))
             self._refresh_project_home()
 
-    def _branch_busy(self):
-        if self._active_workers(include_llm=True) or self._pages["s08_clustering"].reading_gene() or any(
+    def operation_in_progress(self):
+        return bool(self._active_workers(include_llm=True)) or self._pages["s08_clustering"].reading_gene() or any(
             getattr(getattr(page, "_cell_explorer_widget", None), "_gene_job", None) is not None
             for page in self._pages.values()
-        ):
+        )
+
+    def _branch_busy(self):
+        if self.operation_in_progress():
             QMessageBox.information(self, t("Running"), t("Wait for the current operation before changing branches."))
             self._refresh_project_home()
             return True

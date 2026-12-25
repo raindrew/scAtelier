@@ -334,6 +334,11 @@ class HomePage(BasePage):
         if lang == get_language():
             return
         from PySide6.QtWidgets import QMessageBox
+        window = self.window()
+        if hasattr(window, "operation_in_progress") and window.operation_in_progress():
+            self._ui_lang.setCurrentText(get_language())
+            QMessageBox.information(self, t("Running"), t("Wait for the current operation before changing language."))
+            return
         reply = QMessageBox.question(
             self, "Restart Required / 需要重启",
             f"Language changed to {lang}.\nRestart now to apply?\n\n语言已更改为 {lang}，是否立即重启？",

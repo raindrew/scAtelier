@@ -9,6 +9,7 @@ from scatelier.engine.base import BaseModule, StepResult
 from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
+from scatelier.engine.shared.i18n import t
 from scatelier.engine.shared.markers import S_GENES, G2M_GENES, resource_provenance
 
 
@@ -25,7 +26,7 @@ class S06CellCycle(BaseModule):
             "regress_cc": ParamDefinition(
                 key="regress_cc", label="Regress Cell Cycle",
                 type="bool", default=False,
-                help="Regress out S and G2M scores along with MT%",
+                help="Regress out S and G2M scores",
             ),
             "regress_mt": ParamDefinition(
                 key="regress_mt", label="Regress MT%",
@@ -45,6 +46,15 @@ class S06CellCycle(BaseModule):
         regress_cc = params.get("regress_cc", False)
         regress_mt = params.get("regress_mt", False)
 
+        # Validate requested regressors before discarding any previous result.
+        s_present = [g for g in S_GENES if g in adata.var_names]
+        g2m_present = [g for g in G2M_GENES if g in adata.var_names]
+        cc_ok = len(s_present) >= 5 and len(g2m_present) >= 5
+        if regress_cc and not cc_ok:
+            return StepResult.fail([t("Cell-cycle regression requires at least five markers in each of S and G2M.")])
+        if regress_mt and "pct_counts_mt" not in adata.obs:
+            return StepResult.fail([t("Run QC to calculate pct_counts_mt before mitochondrial regression.")])
+
         if "lognorm" in adata.layers:
             adata.X = adata.layers["lognorm"].copy()
         if "regressed" in adata.layers:
@@ -53,27 +63,22 @@ class S06CellCycle(BaseModule):
         if progress:
             progress.step_start(100, "Cell cycle scoring...")
 
-        # Filter marker genes to those present
-        s_present = [g for g in S_GENES if g in adata.var_names]
-        g2m_present = [g for g in G2M_GENES if g in adata.var_names]
-        cc_ok = len(s_present) >= 5 and len(g2m_present) >= 5
-
         if cc_ok:
             sc.tl.score_genes_cell_cycle(
                 adata, s_genes=s_present, g2m_genes=g2m_present
             )
             phase_counts = dict(adata.obs["phase"].value_counts())
         else:
-            phase_counts = {"G1": adata.n_obs}
-            adata.obs["phase"] = "G1"
-            adata.obs["S_score"] = 0.0
-            adata.obs["G2M_score"] = 0.0
+            phase_counts = {"Unknown": adata.n_obs}
+            adata.obs["phase"] = "Unknown"
+            adata.obs["S_score"] = float("nan")
+            adata.obs["G2M_score"] = float("nan")
 
         # Build regression keys
         regress_keys = []
-        if regress_mt and "pct_counts_mt" in adata.obs.columns:
+        if regress_mt:
             regress_keys.append("pct_counts_mt")
-        if regress_cc and cc_ok:
+        if regress_cc:
             regress_keys.extend(["S_score", "G2M_score"])
 
         if regress_keys:
@@ -85,24 +90,20 @@ class S06CellCycle(BaseModule):
             if progress:
                 progress.step_progress(60, "No regression variables selected")
 
+        summary = (t("Cell cycle scored: {counts}").format(counts=phase_counts) if cc_ok else
+                   t("Not enough S/G2M markers. Phase is Unknown and cell-cycle scores are unavailable."))
         if progress:
-            progress.step_complete(
-                f"Cell cycle: {phase_counts}"
-            )
-
-        warnings = [] if cc_ok else [
-            "Too few S/G2M marker genes were present; all cells were left as G1 and no cell-cycle regression was applied."
-        ]
+            progress.step_complete(summary)
         import json
         adata.uns["scatelier_cell_cycle_resource"] = json.dumps(resource_provenance("cell_cycle"))
         return StepResult.ok(
             adata=adata,
-            messages=[f"Cell cycle scored: {phase_counts}"],
+            messages=[summary] if cc_ok else [],
             artifacts={
                 "phase_counts": {str(k): int(v) for k, v in phase_counts.items()},
                 "regressed": regress_keys,
                 "s_genes_found": len(s_present),
                 "g2m_genes_found": len(g2m_present),
             },
-            warnings=warnings,
+            warnings=[] if cc_ok else [summary],
         )

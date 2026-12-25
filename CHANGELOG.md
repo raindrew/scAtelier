@@ -15,6 +15,11 @@ baseline, not a published release or a reconstructed release history.
 
 ### Fixed in source
 
+- Cell-cycle scoring reports unknown phases and unavailable scores when markers
+  are insufficient. Missing regression inputs stop the run before data changes.
+- Gene-set results distinguish partial coverage from unscored sets. Exports
+  name steps requiring review without flagging routine batch bypasses.
+- Changing the interface language cannot restart the desktop during an operation.
 - Keep provider credentials separate, confirm desktop searches before sending
   queries to PubMed, and omit assistant analysis text from export snapshots.
 - Reserve new branch folders before copying. A failed branch creation cannot
@@ -38,7 +43,7 @@ baseline, not a published release or a reconstructed release history.
 ### Known limitations
 
 The macOS constraints have an outstanding upstream Pillow advisory; see
-[security notes](SECURITY.md). No fixed version was available at review.
+[security notes](SECURITY.md). The upstream fix was not yet on PyPI at review.
 
 Older projects cannot recover already discarded cells without a saved
 pre-filter branch or original input. Unverified legacy reference overlays must

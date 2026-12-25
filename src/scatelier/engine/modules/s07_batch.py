@@ -17,6 +17,7 @@ from scatelier.engine.base import BaseModule, StepResult
 from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
+from scatelier.engine.shared.i18n import t
 from scatelier.engine.shared.utils import ensure_dir, validate_fuzzy_graph
 
 
@@ -155,11 +156,11 @@ class S07BatchCorrection(BaseModule):
         n_batches = adata.obs[batch_key].nunique() if batch_key in adata.obs.columns else 1
         if not batch_enabled:
             status = "skipped"
-            message = "batch_enabled=false — skipping batch correction"
+            message = t("Batch correction is turned off.")
             correction_performed = False
         elif n_batches <= 1:
             status = "pass_through"
-            message = f"Only {n_batches} batch unit(s) — no correction needed"
+            message = t("Only one batch. No batch correction is needed.")
             correction_performed = False
         else:
             status = "enabled"
@@ -185,7 +186,7 @@ class S07BatchCorrection(BaseModule):
             if progress:
                 progress.step_complete(message)
             return StepResult(status="skipped", adata=work,
-                              messages=[message, "Continue with Cluster & Embed; no correction preview was computed."],
+                              messages=[message, t("Continue with Cluster & Embed.")],
                               artifacts={**config, "figures": [], "tables": [filename]})
 
         print(f"  Batch status: {status} — {message}")

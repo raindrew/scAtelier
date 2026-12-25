@@ -67,6 +67,19 @@ def test_scanpy_scores_match_direct_backend_and_h5ad_roundtrip(tmp_path):
     assert evidence["gmt_sha256"] and evidence["feature_universe"] == 80
 
 
+def test_summary_distinguishes_partial_and_unscored_programs(tmp_path, monkeypatch):
+    from scatelier.engine.shared import i18n
+
+    monkeypatch.setattr(i18n, "_current_language", "zh")
+    path = gene_file(tmp_path)
+    path.write_text(path.read_text() + "TooSmall\tdesc\tGENE1\tGENE2\tABSENT\n")
+    result = S11ModuleScores().run(data(), {"gene_sets_gmt": str(path), "n_bins": 5}, str(tmp_path))
+    assert result.success and result.artifacts["n_modules"] == 1
+    assert "1/2" in result.messages[0] and "TooSmall" in result.messages[0]
+    assert any("部分匹配" in w and "3/4" in w for w in result.warnings)
+    assert any("未评分" in w and "2/3" in w for w in result.warnings)
+
+
 def test_aucell_matches_direct_decoupler_with_raw_disabled(tmp_path):
     dc = pytest.importorskip("decoupler")
     original = data()
