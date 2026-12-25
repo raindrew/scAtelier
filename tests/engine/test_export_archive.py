@@ -75,6 +75,11 @@ def test_export_names_the_step_without_copying_diagnostics(project, monkeypatch)
     assert result.artifacts["upstream_notes"] == ["基因集评分: 完成，但有警告"]
     summary = (bundle(result) / "analysis_summary.md").read_text()
     assert "基因集评分" in summary and "private input" not in summary
+    for name in ("parameters.json", "project_snapshot.json"):
+        snapshot = (bundle(result) / name).read_text()
+        assert "private input" not in snapshot
+        assert json.loads(snapshot)["step_results"][S11ModuleScores.module_id]["warning_count"] == 1
+    assert project.step_results[S11ModuleScores.module_id]["warnings"] == ["private input"]
 
 
 def test_export_retains_assistant_status_without_conversation(project):
@@ -105,6 +110,7 @@ def test_archive_copies_registered_results_records_checksums_and_never_changes_s
     assert not manifest["expression_matrices_included"]
     with zipfile.ZipFile(result.artifacts["archive"]) as archive:
         assert archive.testzip() is None
+        assert len(archive.namelist()) == result.metrics["archive_files"]
         assert "results/09-markers/markers.csv" in archive.namelist()
         assert "project.scatelier" not in archive.namelist()
         for item in manifest["files"]:

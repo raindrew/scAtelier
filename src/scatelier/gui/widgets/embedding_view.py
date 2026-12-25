@@ -5,7 +5,8 @@ import pandas as pd
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from matplotlib import colormaps
-from matplotlib.colors import to_rgba
+from matplotlib.colors import LinearSegmentedColormap, Normalize, to_rgba
+from matplotlib.cm import ScalarMappable
 from PySide6.QtCore import Qt, QThreadPool, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -72,11 +73,11 @@ class EmbeddingView(QWidget):
             from scatelier.gui.widgets.webgl_scatter import WebGLScatter
             self.webgl = WebGLScatter()
             self.stack.addWidget(self.webgl)
-            self.labels.hide()
         else:
             figure = Figure(facecolor="#ffffff", figsize=(5, 4))
             self.canvas = FigureCanvasQTAgg(figure)
             self.axes = figure.add_axes((.035, .045, .93, .92))
+            self.scale = figure.add_axes((.88, .19, .024, .56), visible=False)
             self.stack.addWidget(self.canvas)
         self.table = QTableWidget()
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -312,12 +313,20 @@ class EmbeddingView(QWidget):
         if self.stack.currentIndex() != 0:
             return
         size, alpha = self.dot_size.value(), self.opacity.value() / 100
+        units = "lognorm" if "lognorm" in self.data.layers else "X"
+        if hasattr(self.data, "gene_vector") and "scatelier_scalable" in self.data.uns and "total_counts" in self.data.obs:
+            units = "log1p CP10K"
+        show_labels = self.labels.isChecked() and len(self.names) <= 60
         if self.webgl is not None:
             self.webgl.render_cells(self.coords, self.codes, self.expression, self.gene,
-                                    point_size=size, opacity=alpha)
+                                    point_size=size, opacity=alpha, units=units,
+                                    group_names=self.names if show_labels else None)
             return
         ax = self.axes
         ax.clear()
+        colorbar = self.positive is not None and self.positive.any()
+        self.scale.set_visible(bool(colorbar))
+        ax.set_position((.015, .045, .83, .92) if colorbar else (.035, .045, .93, .92))
         ax.set_axis_off()
         ax.set_aspect("equal", adjustable="box")
         ax.margins(.075)
@@ -325,15 +334,24 @@ class EmbeddingView(QWidget):
         if self.positive is not None or self.selected is not None:
             keep = self.positive if self.positive is not None else self.codes == self.selected
             rgba[~keep] = to_rgba("#cbd3de", .65)
-            if self.positive is not None:
-                rgba[keep] = to_rgba("#0066d9")
-            order = np.argsort(keep, kind="stable")
+            if colorbar:
+                cmap = LinearSegmentedColormap.from_list("expression", ["#55bad6", "#0066d9", "#091c73"])
+                norm = Normalize(0, self.expression[keep].max())
+                rgba[keep] = cmap(norm(self.expression[keep]))
+                self.scale.clear()
+                self.canvas.figure.colorbar(ScalarMappable(norm, cmap), cax=self.scale)
+                self.scale.yaxis.set_ticks_position("left")
+                self.scale.set_title(units, fontsize=8)
+                self.scale.tick_params(labelsize=8)
+                order = np.argsort(np.where(keep, self.expression, 0), kind="stable")
+            else:
+                order = np.argsort(keep, kind="stable")
         else:
             order = slice(None)
         rgba[:, 3] *= alpha
         x, y = self.coords[order].T
         ax.scatter(x, y, c=rgba[order], s=(size * 72 / self.canvas.logicalDpiX()) ** 2, edgecolors="none")
-        if not self.gene and self.labels.isChecked() and len(self.names) <= 60:
+        if show_labels:
             for i, name in enumerate(self.names):
                 if self.selected is not None and self.selected != i:
                     continue
@@ -341,7 +359,7 @@ class EmbeddingView(QWidget):
                 points = points[np.isfinite(points).all(axis=1)]
                 if len(points):
                     # Leave tiny populations visible underneath their label.
-                    offset = (0, 12) if len(points) < 25 else (0, 0)
+                    offset = (0, 12) if len(points) < 25 or self.gene else (0, 0)
                     ax.annotate(name, points.mean(axis=0), xytext=offset, textcoords="offset points",
                                 ha="center", va="center", fontsize=8,
                                 bbox=dict(boxstyle="round,pad=.22", fc="white", ec=self.color(i), lw=.9))

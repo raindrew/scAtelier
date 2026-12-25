@@ -27,7 +27,11 @@ def read_gene_sets(filename, *, max_bytes=8 * 1024**2, max_sets=200):
     return result
 
 
-def resolve_gene_sets(var, sets, minimum=3):
+# Human historical symbols, NCBI Gene 498 and 506. Only apply to our presets.
+PRESET_RENAMES = {"ATP5A1": "ATP5F1A", "ATP5B": "ATP5F1B"}
+
+
+def resolve_gene_sets(var, sets, minimum=3, *, preset=False, removed=None):
     if not var.index.is_unique:
         raise ValueError("Feature identifiers must be unique before scoring gene sets.")
     direct = set(map(str, var.index))
@@ -40,25 +44,36 @@ def resolve_gene_sets(var, sets, minimum=3):
                 if pd.notna(value) and str(value).strip():
                     aliases[str(value).strip().casefold()].add(str(feature))
     resolved, records = {}, []
+    removed_names = {str(g).casefold() for g in removed} if removed is not None else set()
     for name, queries in sets.items():
         matched = []
+        renamed, excluded = {}, []
         missing, ambiguous = [], []
         for query in dict.fromkeys(queries):
             if query in direct:
                 matched.append(query)
             else:
                 candidates = aliases.get(str(query).casefold(), set())
+                replacement = PRESET_RENAMES.get(query) if preset else None
+                if not candidates and replacement:
+                    candidates = aliases.get(replacement.casefold(), set())
+                    if len(candidates) == 1:
+                        renamed[query] = replacement
                 if len(candidates) == 1:
                     matched.append(next(iter(candidates)))
                 elif len(candidates) > 1:
                     ambiguous.append(query)
                 else:
                     missing.append(query)
+                    if query.casefold() in removed_names or (replacement and replacement.casefold() in removed_names):
+                        excluded.append(query)
         matched = list(dict.fromkeys(matched))
         retained = len(matched) >= minimum
         if retained:
             resolved[name] = matched
         records.append({"gene_set": name, "requested_genes": len(set(queries)), "matched_features": len(matched),
                         "missing_symbols": missing, "ambiguous_symbols": ambiguous, "feature_ids": matched,
+                        "symbol_updates": renamed, "removed_by_filter": excluded,
+                        "not_found_before_filter": [g for g in missing if g not in excluded] if removed is not None else None,
                         "scored": retained})
     return resolved, records

@@ -23,6 +23,23 @@ def sha256(path):
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
+def cell_fingerprints(data, positive):
+    """Independent of row order; includes cell identity and literal cluster IDs."""
+    if not data.obs_names.is_unique or len(positive) != data.n_obs:
+        raise ValueError("A unique ID and a marker call are required for each cell.")
+    order = np.argsort(data.obs_names.to_numpy())
+    columns = {key: data.obs[key].astype(str).to_numpy()
+               for key in ("leiden", "phase", "cell_type", "celltypist_subtype")}
+    columns["MS4A1_positive"] = positive.astype(int)
+    result = {}
+    for key, values in columns.items():
+        digest = hashlib.sha256()
+        for index in order:
+            digest.update(f"{data.obs_names[index]}\t{values[index]}\n".encode("utf-8"))
+        result[key] = digest.hexdigest()
+    return {"n_cells": data.n_obs, "sha256": result}
+
+
 def check_reference(data, positive, gene):
     """Independent whole-matrix API run for small test inputs. Hold out the query gene."""
     import anndata
@@ -69,8 +86,8 @@ def main():
     output.mkdir(parents=True, exist_ok=False)
     project = output / "project"
     project.mkdir()
-    app = create_app()
     i18n._current_language = args.language
+    app = create_app()
     window = MainWindow()
     window.resize(1200, 820)
     window.show()
@@ -163,13 +180,31 @@ def main():
                     assert qc_summary.startswith("质控预览" if args.language == "zh" else "QC preview:")
                 if module_id == "s06_cell_cycle":
                     assert "np.int" not in page._workspace.result_summary.toPlainText()
+                    if result["artifacts"].get("figures"):
+                        assert page._workspace.figure_viewer.isVisible()
                 if args.pbmc_reference and module_id in {"s09_markers", "s10_annotation"}:
                     ws = page._workspace
                     assert ws.table.isVisible() and ws.table.model().rowCount()
                     if module_id == "s10_annotation" and ws.table_toggle.isVisible():
+                        assert ws.table.choice.count() == 3
+                        for index in (1, 2):
+                            ws.table.choice.activated.emit(index)
+                            app.processEvents()
+                            assert ws.table.model().rowCount()
+                            if index == 2:
+                                ws.table.limit.setValue(.8)
+                                assert ws.table.limit.isVisible()
+                            QTest.qWait(80)
+                            window.grab().save(str(output / ("subtypes.png" if index == 1 else "cells.png")))
+                        ws.table.choice.activated.emit(0)
                         QTest.mouseClick(ws.table_toggle, Qt.LeftButton)
                         app.processEvents()
                         assert ws.figure_viewer.isVisible() and not ws.table.isVisible()
+                        subtype = next(i for i in range(ws.figure_choice.count())
+                                       if "_Subtypes" in ws.figure_choice.itemData(i))
+                        ws._choose_figure(subtype)
+                        QTest.qWait(100)
+                        window.grab().save(str(output / "subtype_map.png"))
                         QTest.mouseClick(ws.table_toggle, Qt.LeftButton)
                         app.processEvents()
                         assert ws.table.isVisible() and not ws.figure_viewer.isVisible()
@@ -213,6 +248,7 @@ def main():
             app.processEvents()
 
             window = MainWindow()
+            window.resize(1026, 700)
             window.show()
             QTest.mouseClick(window._pages["home"]._open_project_btn, Qt.LeftButton)
             app.processEvents()
@@ -252,6 +288,11 @@ def main():
             values = np.asarray(values.toarray() if hasattr(values, "toarray") else values).ravel()
             expected = np.isfinite(values) & (values > 0)
             np.testing.assert_array_equal(view.positive, expected)
+            if view.webgl is None and expected.any():
+                assert view.scale.get_visible()
+                if len(view.names) <= 60:
+                    assert len(view.axes.texts) == len(view.names)
+            QTest.qWait(100)
             window.grab().save(str(output / "gene.png"))
             QTest.mouseClick(page._mode, Qt.LeftButton, pos=page._mode.tabRect(1).center())
             app.processEvents()
@@ -265,6 +306,8 @@ def main():
             window.grab().save(str(output / "groups.png"))
             if args.pbmc_reference:
                 assert restored.params["s10_annotation"]["method"] == "pbmc_reference"
+                if gene == "MS4A1":
+                    evidence["cross_platform"] = cell_fingerprints(data, expected)
                 assert data.obs["cell_type"].astype(str).equals(data.obs["celltypist_label"].astype(str))
                 evidence["reference_check"] = check_reference(data, expected, gene)
                 assert view.by.isVisible()

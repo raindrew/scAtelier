@@ -41,6 +41,16 @@ def project(tmp_path, data):
     return context
 
 
+def test_preflight_warning_survives_run_and_reopen(tmp_path, mini_adata):
+    context = project(tmp_path, mini_adata)
+    result = context.execute_module(Writer(), preflight_warnings=("check inputs", "check inputs"))
+    record = json.loads((Path(result.metrics["run_output_dir"]) / "run.json").read_text())
+    assert record["warnings"] == ["check inputs"] and record["status"] == "warning"
+    step = AnalysisContext.load_project_file(str(tmp_path)).step_results["writer"]
+    assert step["warnings"] == record["warnings"]
+    assert step["artifacts"]["input_shape"] == step["artifacts"]["output_shape"] == list(mini_adata.shape)
+
+
 def test_reruns_use_distinct_paths_and_keep_previous_files(tmp_path, mini_adata):
     context = project(tmp_path, mini_adata)
     first = context.execute_module(Writer(), {"value": "first"})

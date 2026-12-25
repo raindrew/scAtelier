@@ -22,6 +22,7 @@ from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
 from scatelier.engine.shared.i18n import t
+from scatelier.engine.shared.plot_text import localize_figure
 from scatelier.engine.shared.markers import module_sets, resource_provenance
 from scatelier.engine.shared.utils import ensure_dir
 from scatelier.engine.shared.gene_sets import read_gene_sets, resolve_gene_sets
@@ -98,7 +99,9 @@ class S11ModuleScores(BaseModule):
             names = list(sets) if requested.lower() == "all" else list(dict.fromkeys(name.strip() for name in requested.split(",") if name.strip()))
             if not names or any(name not in sets for name in names):
                 raise ValueError("Select existing gene-set names, or 'all'.")
-            selected, coverage = resolve_gene_sets(adata.var, {name: sets[name] for name in names})
+            removed = adata.uns.get("scatelier_filter", {}).get("removed_features")
+            selected, coverage = resolve_gene_sets(adata.var, {name: sets[name] for name in names},
+                                                   preset=not gmt, removed=removed)
             if not selected:
                 directory = Path(ensure_dir(f"{output_dir}/11-module-scores"))
                 audit = directory / "gene_set_matching_failure.json"
@@ -162,6 +165,10 @@ class S11ModuleScores(BaseModule):
             summary += " " + t("Fewer than three matching features: {names}.").format(names=", ".join(unscored))
         return StepResult.ok(adata=adata, messages=[summary],
             artifacts={"n_modules": len(selected), "modules": list(selected), "figures": figures, "tables": tables,
+                       "score_method": method, "set_count": len(names), "unscored_sets": unscored,
+                       "filtered_symbols": sorted({g for r in coverage for g in r["removed_by_filter"]}),
+                       "absent_symbols": sorted({g for r in coverage for g in r["not_found_before_filter"] or []}),
+                       "symbol_updates": {k: v for r in coverage for k, v in r["symbol_updates"].items()},
                        "matching_evidence": str(audit)}, warnings=warnings)
 
     @staticmethod
@@ -208,6 +215,7 @@ class S11ModuleScores(BaseModule):
                 figure.colorbar(points, ax=axis, label=f"{method} score")
                 axis.set_title(name)
                 axis.set_axis_off()
+                localize_figure(figure, titles=False)
                 figure.tight_layout()
                 path = directory / f"program_{i:03d}.pdf"
                 figure.savefig(path)
@@ -226,6 +234,7 @@ class S11ModuleScores(BaseModule):
                 axis.set_yticks(range(len(display)), display.index, fontsize=8)
                 figure.colorbar(image, ax=axis, label=f"Mean {method} score")
                 axis.set_title("Gene-program scores by cell type")
+                localize_figure(figure)
                 figure.tight_layout()
                 path = directory / "heatmap_modules.pdf"
                 figure.savefig(path)

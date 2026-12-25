@@ -121,6 +121,7 @@ class HomePage(BasePage):
         self._new_project_btn.clicked.connect(self._create_project)
         self._open_project_btn = QPushButton(t("Open Project"))
         self._open_project_btn.setIcon(icon("FolderOpen"))
+        self._open_project_btn.setToolTip(t("Drop a project folder to open it"))
         self._open_project_btn.setMinimumHeight(34)
         self._open_project_btn.clicked.connect(self._open_project)
         project_buttons.addWidget(self._new_project_btn)
@@ -174,6 +175,14 @@ class HomePage(BasePage):
         self._settings_toggle.setObjectName("disclosure")
         self._settings_toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         disclosures.addWidget(self._settings_toggle)
+        self._back_btn = QToolButton()
+        self._back_btn.setText(t("Back to analysis"))
+        self._back_btn.setObjectName("disclosure")
+        self._back_btn.setIcon(icon("RotateCcw"))
+        self._back_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self._back_btn.clicked.connect(lambda: self.window()._return_from_settings())
+        self._back_btn.hide()
+        disclosures.addWidget(self._back_btn)
         disclosures.addStretch()
         settings_box = QGroupBox(t("Settings"))
         self._settings_box = settings_box
@@ -297,6 +306,7 @@ class HomePage(BasePage):
         latest = ctx.latest_checkpoint_label()
         if latest:
             lines.append(t("Latest checkpoint:") + " " + step_name(latest))
+            lines.append(t("Keep the latest and pre-filter checkpoints per branch. Older run paths are historical."))
         return "\n".join(lines)
 
     def _refresh_environment_status(self):
@@ -348,8 +358,8 @@ class HomePage(BasePage):
             return
         label = self._ui_lang.itemText(index)
         reply = QMessageBox.question(
-            self, "Restart Required / 需要重启",
-            f"Restart to switch to {label}?\n\n重启并切换至{label}？",
+            self, t("Restart required"),
+            t("Restart to switch to {language}?").format(language=label),
             QMessageBox.Yes | QMessageBox.No,
         )
         if reply == QMessageBox.Yes:
@@ -617,6 +627,11 @@ class SetupPage(BasePage):
         self._load_worker.finished.connect(self._on_load_worker_finished)
         self._load_worker.start()
 
+    @staticmethod
+    def _load_time(metrics):
+        elapsed = metrics.get("execution_seconds")
+        return "  " + t("Time: {seconds:.2f} s").format(seconds=elapsed) if isinstance(elapsed, (float, int)) else ""
+
     def _on_load_finished(self, result):
         ctx = self.context
         if ctx is None or result.adata is None:
@@ -629,6 +644,7 @@ class SetupPage(BasePage):
         self._load_status.setText(
             t("Loaded {cells} cells, {genes} genes in {samples} sample(s).").format(
                 cells=f"{n_cells:,}", genes=f"{n_genes:,}", samples=len(samples))
+            + self._load_time(getattr(result, "metrics", {}))
             + ("\n" + t("On-demand browsing; keep the source file available.") if getattr(result.adata, "isbacked", False) else "")
         )
         sample_names = [sample.get("name", "?") for sample in samples]
@@ -686,7 +702,8 @@ class SetupPage(BasePage):
         if context.adata is not None:
             self._load_status.setStyleSheet("color: #248a3d; font-size: 13px; padding: 8px 0;")
             self._load_status.setText(t("Data loaded: {cells} cells, {genes} genes.").format(
-                cells=f"{context.adata.n_obs:,}", genes=f"{context.adata.n_vars:,}"))
+                cells=f"{context.adata.n_obs:,}", genes=f"{context.adata.n_vars:,}")
+                + self._load_time(context.step_results.get("s01_load", {}).get("metrics", {})))
 
     def get_params(self) -> dict[str, Any]:
         return {
@@ -888,7 +905,7 @@ class ClusterPage(AnalysisPage):
         self._mode.addTab(icon("Images"), t("Figures"))
         self._mode.setTabToolTip(2, t("Show saved figures"))
         self._mode.hide()
-        self._workspace.actions.addWidget(self._mode)
+        self._workspace.layout().insertWidget(1, self._mode, 0, Qt.AlignLeft)
         self._mode.currentChanged.connect(self._update_display)
         self._workspace.help_toggle.toggled.connect(self._update_display)
         self.refresh_data()

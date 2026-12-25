@@ -15,6 +15,7 @@ from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
 from scatelier.engine.shared.scanpy_inputs import neighbor_input
 from scatelier.engine.shared.i18n import t
+from scatelier.engine.shared.plot_text import localize_figure
 from scatelier.engine.shared.utils import ensure_dir, validate_fuzzy_graph
 
 
@@ -168,6 +169,7 @@ class S08ClusteringUMAP(BaseModule):
         # UMAP by sample
         if "sample" in adata.obs.columns and adata.obs["sample"].nunique() <= 12:
             sc.pl.umap(adata, color="sample", title="UMAP by Sample", show=False)
+            localize_figure(plt.gcf())
             plt.savefig(f"{integration_dir}/UMAP_Sample.pdf", bbox_inches="tight")
             plt.close()
             figures.append("UMAP_Sample.pdf")

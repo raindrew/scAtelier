@@ -137,6 +137,8 @@ def recover_runs(context):
         if record["status"] == "running":
             committed = summary.get("metrics", {}).get("analysis_run_id") == record["run_id"]
             status = summary.get("status", "success") if committed else "interrupted"
+            if committed:
+                record["warnings"] = summary.get("warnings", [])
             errors = [] if committed else ["The previous analysis was interrupted. Saved results were retained."]
             try:
                 record = finish_run(directory, record, status, errors, context.revision if committed else "")

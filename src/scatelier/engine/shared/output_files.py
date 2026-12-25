@@ -6,6 +6,7 @@ MODULE_OUTPUT_DIRS = {
     "s03_doublets": "03-doublets",
     "s04_filter": "01-qc",
     "s05_normalize": "01-qc",
+    "s06_cell_cycle": "06-cell-cycle",
     "s07_batch": "07-batch",
     "s07_assess": "07-integration-quality",
     "s08_clustering": "02-integration",

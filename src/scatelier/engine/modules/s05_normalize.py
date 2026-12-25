@@ -13,6 +13,7 @@ from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
 from scatelier.engine.shared.utils import ensure_dir
+from scatelier.engine.shared.plot_text import localize_figure
 
 
 @register
@@ -95,6 +96,7 @@ class S05NormalizeHVG(BaseModule):
         # HVG plot
         sc.pl.highly_variable_genes(adata, show=False)
         fig_path = f"{ensure_dir(f'{output_dir}/01-qc')}/HVG_Selection.pdf"
+        localize_figure(plt.gcf(), legends=True)
         plt.savefig(fig_path, bbox_inches="tight")
         plt.close()
 

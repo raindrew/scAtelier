@@ -50,6 +50,19 @@ The first analysis can take longer while libraries initialize. Use a new
 destination each time; existing folders are never replaced. To launch again
 from the source folder, run `.venv/bin/scatelier studio`.
 
+You can also drop one project folder or its `project.scatelier` file onto
+the window. In folder pickers, press Return after typing a path before
+choosing it. For in-memory projects, each branch normally keeps the latest
+data checkpoint and the pre-filter input. Historical run records may refer
+to older checkpoints that have been removed. Create a branch before
+trying alternative parameters if you need to retain a particular state.
+
+With both PBMC reference models, switch between broad types, subtypes
+and individual cells. The score limit filters the view, not the CSV download.
+Model scores are not calibrated probabilities. Check rare calls and model
+version warnings in the project. Old runs need to be repeated on a branch
+to generate new plots or tables. A missing doublet call is not a singlet.
+
 ## Linux testing only
 
 macOS is the desktop target. For a Linux test machine use a desktop session
@@ -63,6 +76,7 @@ python3.13 -m venv .venv
 source .venv/bin/activate
 python -m pip install --timeout 120 --retries 5 ".[full]"
 python -m pip check
+scatelier demo "$HOME/scatelier-demo"
 scatelier studio
 ```
 

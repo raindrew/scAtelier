@@ -29,6 +29,20 @@ def gene_file(tmp_path, name="Program / example"):
     return path
 
 
+def test_preset_renames_distinguish_filtered_and_absent_symbols():
+    var = pd.DataFrame(index=["ATP5F1A", "X", "Y"])
+    queries = {"set": ["ATP5A1", "ATP5B", "X", "Y", "L"]}
+    selected, (record,) = resolve_gene_sets(var, queries, preset=True, removed=["ATP5F1B"])
+    assert selected["set"] == ["ATP5F1A", "X", "Y"]
+    assert record["symbol_updates"] == {"ATP5A1": "ATP5F1A"}
+    assert record["removed_by_filter"] == ["ATP5B"] and record["not_found_before_filter"] == ["L"]
+    selected, (custom,) = resolve_gene_sets(var, queries)
+    assert not selected and not custom["symbol_updates"] and custom["not_found_before_filter"] is None
+    var["gene_symbol"] = ["A", "ATP5A1", "ATP5A1"]
+    _, (record,) = resolve_gene_sets(var, queries, preset=True)
+    assert record["ambiguous_symbols"] == ["ATP5A1"] and not record["symbol_updates"]
+
+
 def test_gmt_parser_rejects_duplicate_names_and_malformed_rows(tmp_path):
     path = gene_file(tmp_path)
     assert read_gene_sets(path)["Program / example"][:3] == ["GENE0", "GENE1", "GENE2"]

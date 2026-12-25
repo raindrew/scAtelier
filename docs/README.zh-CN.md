@@ -31,6 +31,10 @@ scatelier studio
 
 **下次启动：** 回到同一个源码目录，运行 `.venv/bin/scatelier studio`。不必重新安装，也不必再次生成演示。
 
+也可将一个项目文件夹或其中的 `project.scatelier` 拖入窗口。在系统目录对话框中输入路径后，先按回车进入目录，再选择。内存分析的每个分支通常保留最新和过滤前的检查点；旧运行记录中的中间检查点可能已清理。比较不同参数前，先创建分支以保留当前状态。
+
+使用两套 PBMC 参考模型时，可切换细胞大类、亚型和逐细胞明细。得分上限只筛选视图，导出仍包含当前表的全部行。模型得分不是校准概率，请复核稀有标签和版本警告。旧项目需在分支中重跑相应步骤才能生成新增图表。双细胞预测为空表示未检测或无有效结果，不代表单细胞。
+
 ## Linux 测试环境
 
 桌面版的目标平台仍是 macOS。Linux 测试需要图形桌面，不要使用 Mac 的依赖约束文件。先在源码目录运行第一行，只检查、不安装。若提示缺少编译器或 Python 头文件，补齐后重新检查，再继续。
@@ -41,6 +45,7 @@ python3.13 -m venv .venv
 source .venv/bin/activate
 python -m pip install --timeout 120 --retries 5 ".[full]"
 python -m pip check
+scatelier demo "$HOME/scatelier-demo"
 scatelier studio
 ```
 

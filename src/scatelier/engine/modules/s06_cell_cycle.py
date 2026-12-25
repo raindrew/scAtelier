@@ -10,6 +10,8 @@ from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
 from scatelier.engine.shared.i18n import t
+from scatelier.engine.shared.plot_text import localize_figure
+from scatelier.engine.shared.utils import ensure_dir
 from scatelier.engine.shared.markers import S_GENES, G2M_GENES, resource_provenance
 
 
@@ -90,6 +92,25 @@ class S06CellCycle(BaseModule):
             if progress:
                 progress.step_progress(60, "No regression variables selected")
 
+        figures = []
+        if cc_ok and output_dir and adata.n_obs:
+            from matplotlib.figure import Figure
+            directory = ensure_dir(f"{output_dir}/06-cell-cycle")
+            fig = Figure(figsize=(6, 3))
+            ax = fig.subplots()
+            phases = ["G1", "S", "G2M"]
+            values = [phase_counts.get(key, 0) for key in phases]
+            bars = ax.barh(phases, values, color=["#0074cc", "#168773", "#995197"], height=.58)
+            ax.bar_label(bars, labels=[f"{n:,} ({100*n/adata.n_obs:.1f}%)" for n in values], padding=6)
+            ax.set_xlim(0, max(values) * 1.55)
+            ax.invert_yaxis()
+            ax.set_title("Cell-cycle distribution")
+            ax.xaxis.set_visible(False)
+            ax.spines[:].set_visible(False)
+            localize_figure(fig)
+            fig.tight_layout()
+            fig.savefig(f"{directory}/phase_distribution.png", dpi=140)
+            figures.append("phase_distribution.png")
         counts = " · ".join(f"{key}: {count:,}" for key, count in phase_counts.items())
         summary = (t("Cell cycle scored: {counts}").format(counts=counts) if cc_ok else
                    t("Not enough S/G2M markers. Phase is Unknown and cell-cycle scores are unavailable."))
@@ -102,6 +123,7 @@ class S06CellCycle(BaseModule):
             messages=[summary] if cc_ok else [],
             artifacts={
                 "phase_counts": phase_counts,
+                "figures": figures,
                 "regressed": regress_keys,
                 "s_genes_found": len(s_present),
                 "g2m_genes_found": len(g2m_present),

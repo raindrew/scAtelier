@@ -80,14 +80,14 @@ new QWebChannel(qt.webChannelTransport, function(channel) {
         x:Float32Array.from(indices,i=>scene.x[i]),y:Float32Array.from(indices,i=>scene.y[i]),
         customdata:Int32Array.from(indices),
         marker:{color:Float32Array.from(indices,i=>expression[i]),
-                colorscale:[[0,'#ffffcc'],[0.25,'#fed976'],[0.5,'#fd8d3c'],[0.75,'#e31a1c'],[1,'#800026']],
+                colorscale:[[0,'#55bad6'],[0.5,'#0066d9'],[1,'#091c73']],cmin:0,cmax:frame.maximum,
                 size:frame.size+1,opacity:frame.opacity,showscale:indices.length>0,
-                colorbar:{thickness:18,xpad:4,tickfont:{size:11},tickformat:'.2g'}},
+                colorbar:{title:{text:frame.units,font:{size:10}},thickness:18,xpad:4,tickfont:{size:11},tickformat:'.2g'}},
         hovertemplate:'Cell %{customdata}<extra></extra>'};
       const layout = {title:{text:frame.title,font:{size:14}},paper_bgcolor:'white',plot_bgcolor:'white',
         margin:{l:12,r:96,t:40,b:12,autoexpand:false},showlegend:false,dragmode:'pan',
         xaxis:{visible:false,constrain:'domain'},yaxis:{visible:false,scaleanchor:'x',constrain:'domain'},
-        uirevision:String(scene.id),datarevision:frame.generation};
+        annotations:frame.groups, uirevision:String(scene.id),datarevision:frame.generation};
       await Plotly.react(graph,[base,foreground],layout,config);
       if (!graph.scAtelierClickBound) {
         graph.on('plotly_click', function(event) {
@@ -156,7 +156,8 @@ class WebGLScatter(QWebEngineView):
             digest.update(memoryview(values).cast("B"))
         return digest.digest()
 
-    def render_cells(self, coords, labels, expression=None, title="", *, point_size=3, opacity=None):
+    def render_cells(self, coords, labels, expression=None, title="", *, point_size=3, opacity=None,
+                     units="", group_names=None):
         signature = self._fingerprint(coords, labels)
         if expression is not None and np.asarray(expression).shape != (len(coords),):
             raise ValueError("Expression must have one value per cell.")
@@ -171,8 +172,24 @@ class WebGLScatter(QWebEngineView):
             self._scene = {"id": self._scene_id, "x": self._encode(points[:, 0]),
                            "y": self._encode(points[:, 1]), "codes": self._encode(codes, "<i4")}
             self.last_point_count = len(points)
+            self._centres = []
+            if codes.size and codes.max() < 60:
+                valid = np.isfinite(points[:, :2]).all(axis=1)
+                count = np.bincount(codes[valid])
+                sums = [np.bincount(codes[valid], weights=points[valid, i]) for i in (0, 1)]
+                self._centres = [(i, float(sums[0][i]/n), float(sums[1][i]/n))
+                                 for i, n in enumerate(count) if n]
+        groups = []
+        if group_names is not None:
+            groups = [dict(x=x, y=y, text=escape(str(group_names[i])), showarrow=False,
+                           yshift=12, bgcolor="white", bordercolor="#748297", borderpad=2)
+                      for i, x, y in self._centres if i < len(group_names)]
+        maximum = 1.
+        if expression is not None:
+            maximum = float(np.max(expression, where=np.isfinite(expression), initial=0)) or 1.
         self._generation += 1
         self._pending = {"generation": self._generation, "title": escape(str(title)),
+                         "units": escape(units), "maximum": maximum, "groups": groups,
                          "expression": self._encode(expression) if expression is not None else None,
                          "size": point_size, "opacity": opacity if opacity is not None else (.95 if expression is not None else .75),
                          "scene_id": self._scene_id}

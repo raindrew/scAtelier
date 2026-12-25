@@ -31,6 +31,13 @@ def create_app() -> QApplication:
     QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
 
     app = QApplication(sys.argv)
+    from PySide6.QtCore import QLibraryInfo, QTranslator
+    from scatelier.engine.shared.i18n import get_language
+    if get_language() == "zh":
+        translator = QTranslator(app)
+        if translator.load("qtbase_zh_CN", QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
+            app.installTranslator(translator)
+            app.qt_translator = translator
     app.setApplicationName("scAtelier")
     app.setOrganizationName("scAtelier")
     app.setApplicationVersion(__version__)

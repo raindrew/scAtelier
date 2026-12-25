@@ -101,6 +101,7 @@ def predict(data, model, threshold, majority_voting=False, block_size=2048):
                     counts = False
                     break
     info = {"model": model, "celltypist_version": version("celltypist"),
+            "sklearn_runtime": version("scikit-learn"),
             "input": "counts_to_log1p_cp10k" if counts else "lognorm" if "lognorm" in data.layers else "X",
             "min_confidence": threshold, "majority_voting": majority_voting}
     if path.is_file():
@@ -110,7 +111,19 @@ def predict(data, model, threshold, majority_voting=False, block_size=2048):
     if majority_voting:
         block_size = data.n_obs
     # Reuse one local model across batches; do not reload the weights per block.
-    classifier = models.Model.load(str(path)) if data.n_obs > block_size else str(path)
+    from sklearn.exceptions import InconsistentVersionWarning
+
+    # Keep sklearn's warning visible and attach the training version to this run.
+    notices = []
+    try:
+        with warnings.catch_warnings(record=True) as notices:
+            warnings.simplefilter("always", InconsistentVersionWarning)
+            classifier = models.Model.load(str(path))
+    finally:
+        for notice in notices:
+            if isinstance(notice.message, InconsistentVersionWarning):
+                info["sklearn_training"] = notice.message.original_sklearn_version
+            warnings.warn_explicit(notice.message, notice.category, notice.filename, notice.lineno)
     blocks = []
     for start in range(0, data.n_obs, block_size):
         stop = min(data.n_obs, start + block_size)

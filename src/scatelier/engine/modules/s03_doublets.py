@@ -14,6 +14,7 @@ from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
 from scatelier.engine.shared.qc import count_source
 from scatelier.engine.shared.utils import ensure_dir
+from scatelier.engine.shared.plot_text import localize_figure
 
 
 @register
@@ -140,16 +141,19 @@ class S03DoubletDetection(BaseModule):
                 axis.set_xlabel("Doublet score")
                 axis.set_ylabel("Density")
                 axis.legend()
+            localize_figure(fig, legends=True, titles=False)
             fig.tight_layout()
             fig.savefig(f"{directory}/doublet_score_distributions.png", dpi=130)
             fig.clear()
             figures.append("doublet_score_distributions.png")
-        # A false prediction is interpretable only where doublet_status is tested.
+        # Use the same nullable calls in the checkpoint and in the audit table.
+        calls = pd.array(predictions, dtype="boolean", copy=True)
+        calls[statuses != "tested"] = pd.NA
         adata.obs["doublet_score"] = scores
-        adata.obs["predicted_doublet"] = predictions
+        adata.obs["predicted_doublet"] = calls
         adata.obs["doublet_status"] = statuses
         pd.DataFrame({"cell_id": adata.obs_names, "sample": batches, "doublet_score": scores,
-                      "predicted_doublet": pd.array(np.where(statuses == "tested", predictions, None), dtype="boolean"),
+                      "predicted_doublet": calls,
                       "doublet_status": statuses}).to_csv(f"{directory}/doublet_cell_scores.csv", index=False)
         if distributions:
             pd.concat([pd.DataFrame({"sample": sample, "doublet_score": simulated})

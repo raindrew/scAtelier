@@ -16,6 +16,7 @@ from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
 from scatelier.engine.shared.utils import ensure_dir, parse_gene_input
+from scatelier.engine.shared.plot_text import figure_label
 
 
 def _safe_slug(value: str, fallback: str = "panel") -> str:
@@ -146,7 +147,12 @@ class S15GenePanel(BaseModule):
                     layer=expression_layer, use_raw=False, show=False,
                 )
                 fig = plt.gcf()
+                figure_label(fig.suptitle(" ", y=1.02), "Expression by group", " · " + (expression_layer or "X"))
+                group = "Cell Types" if celltype_col == "cell_type" else celltype_col
+                figure_label(fig.supylabel(" ", x=-.22), group)
                 for ax in fig.axes:
+                    if ax.get_title().replace("\n", " ") == "Median expression in group":
+                        figure_label(ax.title, "Median expression in group")
                     for label in ax.get_xticklabels():
                         label.set_rotation(45)
                         label.set_ha("right")

@@ -23,6 +23,7 @@ from scatelier.engine.params import ParamDefinition
 from scatelier.engine.registry import register
 from scatelier.engine.shared.scanpy_inputs import expression_input, io as scanpy_io
 from scatelier.engine.shared.utils import ensure_dir
+from scatelier.engine.shared.plot_text import localize_figure
 
 
 # ===================================================================
@@ -533,6 +534,7 @@ class S02QC(BaseModule):
             axis.set_title(title)
             axis.set_xticks(range(1, len(labels) + 1))
             axis.set_xticklabels(labels, rotation=45, ha="right", fontsize=8)
+        localize_figure(fig)
         fig.tight_layout()
         for extension in ("png", "pdf"):
             fig.savefig(f"{qc_dir}/loaded_qc_violin.{extension}", bbox_inches="tight")
@@ -544,6 +546,7 @@ class S02QC(BaseModule):
             axis.scatter(ad.obs["total_counts"], ad.obs[metric], c=colors, s=4, alpha=0.5, rasterized=True)
             axis.set_xlabel("Counts per Cell")
             axis.set_ylabel(title)
+        localize_figure(fig)
         fig.tight_layout()
         for extension in ("png", "pdf"):
             fig.savefig(f"{qc_dir}/loaded_qc_scatter.{extension}", bbox_inches="tight")

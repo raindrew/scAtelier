@@ -81,6 +81,7 @@ class PipelineWorker(QThread):
         self.params = params
         self._stop_requested = False
         self.project_conflict = False
+        self.preflight_warnings = ()
         self.failed_attempt = False
 
     def run(self):
@@ -114,6 +115,7 @@ class PipelineWorker(QThread):
         try:
             result = self.context.execute_module(
                 self.module, self.params, tracker,
+                preflight_warnings=self.preflight_warnings,
                 before_commit=lambda: self.progress_updated.emit(100, t("Saving project...")),
                 log_message=self.log_message.emit)
 
@@ -231,7 +233,8 @@ class AgentPlanWorker(QThread):
 
             tracker = ProgressTracker(module_id=module_id, callback=progress_callback)
             try:
-                result = self.context.execute_module(module, params, tracker, log_message=self.log_message.emit)
+                result = self.context.execute_module(module, params, tracker, log_message=self.log_message.emit,
+                                                     preflight_warnings=warnings)
             except Exception as exc:
                 self.step_error.emit(module_id, str(exc))
                 return

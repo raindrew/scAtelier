@@ -15,6 +15,20 @@ baseline, not a published release or a reconstructed release history.
 
 ### Fixed in source
 
+- Untested doublet calls are missing in both checkpoint and CSV; older
+  scAtelier checkpoints are corrected in memory without overwriting them.
+  Run logs retain analysis warnings. Shared summaries report warning counts.
+- PBMC reference output includes subtype maps, subgroup counts, rare-label
+  and version notices, and a per-cell evidence table with score filtering.
+  Expression overlays keep group labels and show the expression scale.
+- Built-in gene sets now record filtering losses and unambiguous historical
+  names for [ATP5F1A](https://www.ncbi.nlm.nih.gov/gene/498) and
+  [ATP5F1B](https://www.ncbi.nlm.nih.gov/gene/506). This can change OxPhos
+  scores; user GMT files do not use these substitutions.
+- The PBMC validation driver emits barcode-sorted SHA-256 fingerprints for
+  clusters, phases, broad and fine labels and MS4A1 positivity. Matching
+  fingerprints establish reproducibility of those calls, not label accuracy.
+
 - Marker and annotation results open as tables with full CSV export. The
   settings shortcut reveals the language selector, restart restores the
   project, and switching projects clears the previous log.

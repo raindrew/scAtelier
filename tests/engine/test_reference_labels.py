@@ -75,6 +75,9 @@ def test_mixed_clusters_keep_minorities_and_remove_obsolete_evidence(sample, tmp
     assert sample.obs.celltypist_subtype.tolist() == ["Unknown"] + ["Memory"] * 6 + ["IgG"] * 3
     out = tmp_path / "10-annotation"
     assert (out / "TSNE_CellTypes.pdf").is_file()
+    assert (out / "TSNE_Subtypes.pdf").is_file()
+    assert step.artifacts["rare_labels"] == {"Plasma": 3}
+    assert pd.read_csv(out / "subtype_summary.csv").n_cells.sum() == sample.n_obs
     assert json.loads((out / "reference_model.json").read_text())["subtype_model"]["model"] == IMMUNE_MODELS[1]
     evidence = pd.read_csv(out / "celltypist_evidence.csv", index_col="cell_id")
     assert evidence.index.equals(sample.obs_names)
@@ -106,6 +109,24 @@ def test_bad_second_model_leaves_no_partial_results(sample, monkeypatch, tmp_pat
     assert not step.success
     assert sample.obs.columns.tolist() == ["leiden"]
     assert "scatelier_annotation" not in sample.uns
+
+
+def test_model_version_mismatch_is_visible_and_recorded(sample, monkeypatch, tmp_path):
+    import warnings
+    from sklearn.exceptions import InconsistentVersionWarning
+    from celltypist import models
+
+    def load(path):
+        warnings.warn(InconsistentVersionWarning(estimator_name="Classifier", current_sklearn_version="1.9",
+                                                 original_sklearn_version="0.24.1"))
+        return path
+
+    monkeypatch.setattr(models.Model, "load", load)
+    with pytest.warns(InconsistentVersionWarning):
+        result = S10Annotation().run(sample, {"method": "pbmc_reference"}, str(tmp_path))
+    assert result.success and result.status == "warning"
+    assert result.artifacts["sklearn_training"] == "0.24.1"
+    assert any("0.24.1" in w for w in result.warnings)
 
 
 def test_model_and_scale_guardrails(sample):

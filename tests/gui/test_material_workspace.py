@@ -44,6 +44,10 @@ def test_live_view_keeps_search_table_and_current_data_in_sync(material_window):
     page = window._pages["s08_clustering"]
     view = page.map_view
     assert page.isVisible() and view.gene == "CD3D"
+    assert view.scale.get_visible() and len(view.axes.texts) == 2
+    window._settings_btn.click()
+    window._pages["home"]._back_btn.click()
+    assert page.isVisible() and view.gene == "CD3D" and field.text().lower() == "cd3d"
     assert view.status.text().startswith(("CD3D:", "CD3D："))
     np.testing.assert_array_equal(view.positive, before[:, 6] > 0)
     page._mode.setCurrentIndex(1)
@@ -59,6 +63,7 @@ def test_live_view_keeps_search_table_and_current_data_in_sync(material_window):
     assert "missing-gene" in view.status.text()
     page._mode.setCurrentIndex(0)
     field.clear()
+    assert not view.scale.get_visible()
     view.buttons[1].click()
     assert view.selected == 1
     view.opacity.setValue(25)
@@ -267,6 +272,66 @@ def test_result_table_pages_saves_full_file_and_clears_with_log(material_window,
     assert model.file.closed and ws.table.model() is None
     assert "Previous project" not in window._log_viewer.toPlainText()
     assert "Previous project" not in window._log_messages
+
+
+def test_project_drop_accepts_one_local_project_only(material_window, tmp_path, monkeypatch):
+    from PySide6.QtCore import QMimeData, QUrl
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(str(tmp_path))])
+    assert material_window._dropped_project(mime) is None
+    file = tmp_path / "project.scatelier"
+    file.write_text("{}")
+    assert material_window._dropped_project(mime) == tmp_path
+    mime.setUrls([QUrl.fromLocalFile(str(file))])
+    assert material_window._dropped_project(mime) == tmp_path
+    mime.setUrls([QUrl.fromLocalFile(str(file))] * 2)
+    assert material_window._dropped_project(mime) is None
+    mime.setUrls([QUrl("https://example.org/project.scatelier")])
+    assert material_window._dropped_project(mime) is None
+    mime.setUrls([QUrl.fromLocalFile(str(file))])
+    monkeypatch.setattr(material_window, "operation_in_progress", lambda: True)
+    assert material_window._dropped_project(mime) is None
+
+
+def test_cell_review_filters_view_but_exports_whole_selected_file(material_window, tmp_path, monkeypatch):
+    material_window._navigate_to_page("s10_annotation")
+    ws = material_window._pages["s10_annotation"]._workspace
+    broad, sub, detail = [tmp_path / "outputs" / f for f in
+                          ("cell_type_summary.csv", "subtype_summary.csv", "celltypist_evidence.csv")]
+    broad.write_text("cell_type,n_cells,pct\nB,3,100\n")
+    sub.write_text("cell_type,n_cells,pct\nMemory,3,100\n")
+    detail.write_text("cell_id,cell_type,celltypist_confidence\na,B,0.7\nb,B,0.6\nc,B,0.9\n")
+    ws.set_results(StepResult.ok(artifacts={"tables": [str(p) for p in (sub, detail, broad)]}))
+    assert ws.table.model().index(0, 0).data() == "B"
+    ws.table.choice.activated.emit(1)
+    assert ws.table.model().index(0, 0).data() == "Memory"
+    ws.table.choice.activated.emit(2)
+    ws.table.limit.setValue(.6)
+    assert ws.table.model().rowCount() == 1 and ws.table.model().index(0, 0).data() == "b"
+    target = tmp_path / "export.csv"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_: (str(target), ""))
+    ws.save_table.click()
+    assert target.read_bytes() == detail.read_bytes()
+    ws.table.limit.setValue(0)
+    assert ws.table.empty.isVisible()
+    sub.unlink()
+    ws.table.choice.activated.emit(1)
+    assert ws.table.model() is None and not ws.save_table.isEnabled()
+    ws.table.choice.activated.emit(0)
+    assert ws.save_table.isEnabled() and ws.table.limit.isHidden()
+
+
+def test_saved_labels_and_scores_switch_languages_without_changing_values(material_window, monkeypatch):
+    monkeypatch.setattr(i18n, "_current_language", "en")
+    ws = material_window._pages["s10_annotation"]._workspace
+    ws.set_results(StepResult.ok(messages=["9 个大类 · 大类未确定 0 个细胞，亚型未确定 33 个细胞",
+                                           "混合群：5。已保留逐细胞标签。"],
+        artifacts={"unassigned_cells": 0, "unassigned_subtypes": 33, "n_cell_types": 9, "mixed_clusters": ["5"]}))
+    assert "9 broad types" in ws.result_summary.toPlainText()
+    assert "1 (IDs: 5)" in ws.result_summary.toPlainText()
+    ws = material_window._pages["s11_modules"]._workspace
+    ws.set_results(StepResult.ok(warnings=["EMT：部分匹配（匹配 7/12，其中另有 0 个名称有歧义）。"]))
+    assert "EMT: Partial match (7/12 matched" in ws.result_summary.toPlainText()
 
 
 def test_result_table_ignores_unregistered_or_external_files(material_window, tmp_path):

@@ -16,6 +16,17 @@ from typing import Any, Optional
 import anndata
 
 
+def _read_checkpoint(path):
+    data = anndata.read_h5ad(path)
+    # Older scAtelier checkpoints encoded untested cells as negative.
+    if "scatelier_doublets" in data.uns and {"doublet_status", "predicted_doublet"} <= set(data.obs):
+        missing = data.obs["doublet_status"].astype(str) != "tested"
+        if missing.any():
+            calls = data.obs["predicted_doublet"].astype("boolean")
+            data.obs["predicted_doublet"] = calls.mask(missing)
+    return data
+
+
 @dataclass
 class AnalysisContext:
     """Central state container for an analysis project.
@@ -394,10 +405,11 @@ class AnalysisContext:
     def _analysis_input(self, module_id):
         if module_id in self.PRE_FILTER_STEPS and self.is_complete("s04_filter"):
             # Read into a separate object. The current branch stays intact until commit.
-            return anndata.read_h5ad(self.checkpoint_path(self.FILTER_INPUT))
+            return _read_checkpoint(self.checkpoint_path(self.FILTER_INPUT))
         return self.adata
 
-    def execute_module(self, module, params=None, progress=None, *, persist=True, before_commit=None, log_message=None):
+    def execute_module(self, module, params=None, progress=None, *, persist=True, before_commit=None, log_message=None,
+                       preflight_warnings=()):
         """Own the saved revision before computation, output writes and commit."""
         from scatelier.engine.runs import (
             ATTEMPTS, attempt, begin_run, bind_artifacts, finish_run, isolated_outputs, recover_runs,
@@ -409,10 +421,24 @@ class AnalysisContext:
             if error:
                 from scatelier.engine.base import StepResult
                 return StepResult.fail([error])
+
+            def run_step(output):
+                data = self._analysis_input(module.module_id)
+                shape = getattr(data, "shape", None)
+                result = module.run(adata=data, params=params, output_dir=output, progress=progress)
+                if preflight_warnings:
+                    result.warnings = list(dict.fromkeys([*preflight_warnings, *result.warnings]))
+                    if result.status == "success":
+                        result.status = "warning"
+                if shape and module.module_id != "s01_load":
+                    result.artifacts.setdefault("input_shape", list(shape))
+                if result.adata is not None and hasattr(result.adata, "shape"):
+                    result.artifacts.setdefault("output_shape", list(result.adata.shape))
+                return result
+
             if not persist or not self.project_dir:
                 try:
-                    result = module.run(adata=self._analysis_input(module.module_id), params=params,
-                                        output_dir=self.output_dir, progress=progress)
+                    result = run_step(self.output_dir)
                     self.commit_result(module.module_id, result, params=params, persist=False)
                     return result
                 except Exception as exc:
@@ -436,11 +462,12 @@ class AnalysisContext:
                         self._remove_checkpoint_file(path)
                     raise
             directory, record = begin_run(self, module.module_id, params)
+            record["warnings"] = list(preflight_warnings)
             try:
                 started = time.perf_counter()
                 with isolated_outputs(self.output_dir, directory, self):
-                    result = module.run(adata=self._analysis_input(module.module_id), params=params,
-                                        output_dir=str(directory), progress=progress)
+                    result = run_step(str(directory))
+                record["warnings"] = list(result.warnings)
                 result.metrics.setdefault("execution_seconds", round(time.perf_counter() - started, 6))
                 result.metrics.update(analysis_run_id=record["run_id"], run_output_dir=str(directory))
                 bind_artifacts(result, directory, module.module_id)
@@ -450,6 +477,7 @@ class AnalysisContext:
                     self.plugin_data.setdefault(ATTEMPTS, {})[module.module_id] = attempt(
                         {**record, "status": result.status, "errors": []}, directory)
                     self.commit_result(module.module_id, result, params=params, persist=persist)
+                    record["warnings"] = list(result.warnings)
             except Exception as exc:
                 self._restore_failed_run(directory, record, [str(exc)], log_message)
                 raise
@@ -643,7 +671,7 @@ class AnalysisContext:
         cp = self.checkpoint_paths.get(label)
         resolved = self._resolve_checkpoint(cp) if cp else None
         if resolved and resolved.exists():
-            self.adata = anndata.read_h5ad(resolved)
+            self.adata = _read_checkpoint(resolved)
             from scatelier.engine.shared.derived_state import apply_annotation_invalidations
             apply_annotation_invalidations(self.adata, self.plugin_data)
             return self.adata

@@ -58,6 +58,7 @@ class NavigationDelegate(QStyledItemDelegate):
     GROUPS = {"s02_qc": "Preprocessing", "s08_clustering": "Clustering & annotation",
               "s13_deg": "Further analysis"}
     STATES = {"success": ("Check", "#00745e"), "skipped": ("CircleMinus", "#516476"),
+              "invalidated": ("RotateCcw", "#955000"),
               "warning": ("CircleAlert", "#955000"), "failed": ("CircleX", "#b32736")}
 
     def __init__(self, parent):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from html import escape
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,7 @@ from PySide6.QtCore import Qt, QSize, QUrl
 from PySide6.QtGui import QImage, QDesktopServices
 from PySide6.QtWidgets import QLabel, QTextBrowser, QVBoxLayout, QWidget, QGroupBox, QToolButton, QScrollArea, QFrame, QHBoxLayout, QSizePolicy
 
-from scatelier.engine.shared.i18n import get_language, t
+from scatelier.engine.shared.i18n import TRANSLATIONS, get_language, t
 from scatelier.engine.shared.output_files import MODULE_OUTPUT_DIRS
 from scatelier.gui.help_text import module_help, render_help_html
 from scatelier.gui.widgets.figure_viewer import FigureViewer
@@ -27,23 +28,77 @@ from scatelier.gui.widgets.param_editor import ParamEditor
 def _figure_label(path):
     stem = Path(path).stem
     key = stem.lower()
+    if key.endswith("_subtypes"):
+        return t("Reference subtypes")
+    if key.endswith("_celltypes"):
+        return t("Broad types")
+    if key == "heatmap_modules":
+        return t("Gene sets")
     if key.startswith("violin_panel_"):
         return t("Violin plot {number}").format(number=key.rsplit("_", 1)[-1])
-    for suffix, label in (("qc_violin", "QC distributions"), ("qc_scatter", "QC scatter"),
+    for suffix, label in (("qc_violin", "Violin"), ("qc_scatter", "Scatter"),
                           ("umap_clusters", "UMAP by cluster"), ("umap_sample", "UMAP by sample")):
         if key.endswith(suffix):
             return t(label)
     return stem.replace("_", " ")
 
 
+def _saved_text(message):
+    """Translate previously rendered built-in messages without changing the project."""
+    if get_language() == "zh":
+        return t(message)
+    for key, languages in TRANSLATIONS.items():
+        if languages.get("zh") == message:
+            return t(key)
+    return message
+
+
+def _program_text(message):
+    # Legacy projects saved the formatted coverage, not its individual fields.
+    pattern = r"(.+?)：(部分匹配|未评分)（匹配 (\d+)/(\d+)，其中另有 (\d+) 个名称有歧义）。"
+    match = re.fullmatch(pattern, message) or re.fullmatch(
+        r"(.+?): (Partial match|Not scored) \((\d+)/(\d+) matched; (\d+) ambiguous\)\.", message)
+    if match:
+        name, label, matched, total, ambiguous = match.groups()
+        return t("{name}: {status} ({matched}/{total} matched; {ambiguous} ambiguous).").format(
+            name=name, status=_saved_text(label), matched=matched, total=total, ambiguous=ambiguous)
+    return _saved_text(message)
+
+
 def _summary_message(module, message, metrics):
     # Only replace recognized headlines; preserve custom output and diagnostics.
+    if module == "s10_annotation" and "unassigned_cells" in metrics and "n_cell_types" in metrics:
+        if message.startswith(("Mixed clusters:", "混合群")):
+            groups = metrics.get("mixed_clusters", [])
+            if groups:
+                return t("Mixed clusters: {count} (IDs: {groups}). Per-cell labels retained.").format(
+                    count=len(groups), groups=", ".join(map(str, groups)))
+        if re.match(r"^\d+ (broad types|cell types|个大类|种细胞类型)", message):
+            template = ("{n} broad types · Unassigned: {unknown} broad, {fine} subtype"
+                        if "unassigned_subtypes" in metrics else "{n} cell types · {unknown} unassigned")
+            return t(template).format(n=metrics["n_cell_types"], unknown=metrics["unassigned_cells"],
+                                      fine=metrics.get("unassigned_subtypes", 0))
+    if module == "s11_modules":
+        match = re.match(r"^(scanpy|aucell)(?:: scored | 已评分 )(\d+)/(\d+) ", message)
+        if match:
+            method, count, total = match.groups()
+            summary = t("{method}: scored {count}/{total} gene sets. Scores are not probabilities or significance tests.").format(
+                method=metrics.get("score_method", method), count=metrics.get("n_modules", count),
+                total=metrics.get("set_count", total))
+            names = metrics.get("unscored_sets")
+            if names is None:
+                legacy = re.search(r"(?:未评分：|Fewer than three matching features: )(.+)[.。]$", message)
+                names = [legacy.group(1)] if legacy else []
+            if names:
+                summary += " " + t("Fewer than three matching features: {names}.").format(names=", ".join(names))
+            return summary
     if module == "s06_cell_cycle" and message.startswith(("Cell cycle scored:", "细胞周期各阶段细胞数：")):
         counts = metrics.get("phase_counts", {})
         if isinstance(counts, dict) and counts and all(isinstance(n, int) for n in counts.values()):
             sep = "：" if get_language() == "zh" else ": "
+            total = sum(counts.values()) or 1
             return t("Cell cycle scored: {counts}").format(
-                counts=" · ".join(f"{phase}{sep}{n:,}" for phase, n in counts.items()))
+                counts=" · ".join(f"{phase}{sep}{n:,} ({100*n/total:.1f}%)" for phase, n in counts.items()))
     templates = {
         "s02_qc": ("QC preview:", "QC preview: {n_flagged:,} flagged out of {n_cells_before:,}. Apply in Filter Cells."),
         "s03_doublets": ("Detected ", "{total_doublets:,} doublets among {tested_cells:,} tested cells. Untested: {untested_cells:,}."),
@@ -56,7 +111,7 @@ def _summary_message(module, message, metrics):
         "s15_genepanel": ("Generated ", "Generated {n_figures} figures for {n_genes} genes."),
     }
     if module not in templates or not message.startswith(templates[module][0]):
-        return t(message)
+        return _saved_text(message)
     values = dict(metrics)
     if "method" in values:
         values["method"] = t(str(values["method"]))
@@ -64,6 +119,35 @@ def _summary_message(module, message, metrics):
         return t(templates[module][1]).format(**values)
     except (KeyError, ValueError, TypeError):
         return message
+
+
+def _analysis_notes(module, info):
+    lines = []
+    if module == "s04_filter" and "excluded_qc" in info and "excluded_doublets" in info:
+        lines.append(t("Excluded: QC {qc:,} · additional doublets {doublets:,}.").format(
+            qc=info["excluded_qc"], doublets=info["excluded_doublets"]))
+    if module == "s09_markers" and info.get("n_markers"):
+        if "unique_markers" in info:
+            lines.append(t("{n:,} distinct genes.").format(n=info["unique_markers"]))
+        lines.append(t("Absolute score order · Top 10 by |log2 FC| per cluster." if info.get("absolute_rank")
+                       else "Score order · Top 10 by |log2 FC| per cluster."))
+    if module == "s10_annotation" and "unassigned_cells" in info:
+        labels = info.get("rare_labels")
+        if labels is None:
+            labels = {k: n for k, n in info.get("composition", {}).items() if k != "Unknown" and 0 < n <= 3}
+        if labels:
+            lines.append(t("Review labels with 1-3 cells: {labels}.").format(
+                labels=", ".join(f"{name} ({n})" for name, n in labels.items())))
+        if info.get("mixed_clusters"):
+            lines.append(t("Mixed: at least two known labels, each with 3+ cells and at least 5% of the cluster."))
+    if module == "s11_modules":
+        for key, title in (("symbol_updates", "Updated symbols"), ("filtered_symbols", "Removed by filtering"),
+                           ("absent_symbols", "Not found before filtering")):
+            values = info.get(key)
+            if values:
+                items = [f"{k} → {v}" for k, v in values.items()] if isinstance(values, dict) else values
+                lines.append(t(title) + ": " + ", ".join(items))
+    return lines
 
 
 class AnalysisWorkspace(QWidget):
@@ -78,7 +162,7 @@ class AnalysisWorkspace(QWidget):
         self.figure_viewer = FigureViewer()
         self.figure_choice = NoWheelComboBox()
         self.figure_choice.setSizeAdjustPolicy(NoWheelComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.figure_choice.setMinimumWidth(155)
+        self.figure_choice.setMinimumWidth(178)
         self.figure_choice.setMaximumWidth(210)
         self.figure_choice.setAccessibleName(t("Result figure"))
         self.figure_choice.activated.connect(self._choose_figure)
@@ -134,17 +218,26 @@ class AnalysisWorkspace(QWidget):
         layout.setSpacing(7)
         self.actions = QHBoxLayout()
         self.actions.addWidget(self.help_toggle)
+        self.time_label = QLabel()
+        self.time_label.setObjectName("subtitle")
+        self.time_label.hide()
+        self.actions.addWidget(self.time_label)
         self.actions.addStretch()
         self.table = None
         if module_id in {"s09_markers", "s10_annotation"}:
             self.table = ResultTable()
+            self.table_controls = QHBoxLayout()
+            self.table_controls.addWidget(self.table.choice)
+            self.table_controls.addWidget(self.table.limit)
+            self.table_controls.addStretch()
             self.table_toggle = tool("Table2", "Table", False)
             self.table_toggle.setText(t("Table"))
             self.table_toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-            self.table_toggle.setFixedWidth(96)
+            self.table_toggle.setFixedWidth(94)
             self.table_toggle.toggled.connect(lambda _: self._toggle_help(self.help_toggle.isChecked()))
             self.save_table = tool("Download", "Save table")
             self.save_table.clicked.connect(self.table.save_csv)
+            self.table.available.connect(self.save_table.setEnabled)
             for button in (self.table_toggle, self.save_table):
                 self.actions.addWidget(button)
                 button.hide()
@@ -166,6 +259,7 @@ class AnalysisWorkspace(QWidget):
         layout.addWidget(self.status_label)
         layout.addWidget(self.result_summary)
         if self.table is not None:
+            layout.addLayout(self.table_controls)
             layout.addWidget(self.table, stretch=1)
         layout.addWidget(self.figure_viewer, stretch=1)
         if self.table is None:
@@ -175,7 +269,7 @@ class AnalysisWorkspace(QWidget):
         self.intro.setVisible(not expanded and self.result_summary.isHidden())
         viewing = False
         if self.table is not None:
-            available = self.table.model() is not None
+            available = bool(self.table.sources)
             viewing = available and (not self._has_figure or self.table_toggle.isChecked())
             self.table_toggle.setVisible(available and self._has_figure and not expanded)
             self.table_toggle.setText(t("Figures") if viewing else t("Table"))
@@ -183,7 +277,10 @@ class AnalysisWorkspace(QWidget):
             self.table_toggle.setToolTip(self.table_toggle.text())
             self.table_toggle.setAccessibleName(self.table_toggle.text())
             self.table.setVisible(viewing and not expanded)
+            self.table.show_controls(viewing and not expanded)
             self.save_table.setVisible(viewing and not expanded)
+            self.save_table.setToolTip(t("Save entire selected CSV (all rows)"))
+            self.save_table.setAccessibleName(self.save_table.toolTip())
         self.figure_viewer.setVisible(not expanded and self._has_figure and not viewing)
         self.figure_viewer.tools.setVisible(not expanded and self._has_figure and not viewing)
         if not self.result_summary.isHidden():
@@ -231,6 +328,14 @@ class AnalysisWorkspace(QWidget):
         errors = list(getattr(result, "errors", []) or [])
         artifacts = dict(getattr(result, "artifacts", {}) or {})
         metrics = dict(getattr(result, "metrics", {}) or {})
+        seconds = metrics.get("execution_seconds")
+        self.time_label.setVisible(isinstance(seconds, (float, int)))
+        if isinstance(seconds, (float, int)):
+            self.time_label.setText(t("Time: {seconds:.2f} s").format(seconds=seconds))
+        sizes = [artifacts.get(k) for k in ("input_shape", "output_shape")]
+        dimensions = [" × ".join(f"{n:,}" for n in pair) for pair in sizes
+                      if isinstance(pair, list) and len(pair) == 2 and all(isinstance(n, int) for n in pair)]
+        self.time_label.setToolTip((t("Cells × genes") + ": " + " → ".join(dimensions)) if dimensions else "")
         status = getattr(result, "status", "") or ("failed" if errors else "warning" if warnings else "success")
 
         title = {
@@ -244,21 +349,40 @@ class AnalysisWorkspace(QWidget):
         if self.module_id == "s19_export":
             if artifacts.get("archive") and not errors:
                 messages = [t("Results archive created."), t("Expression matrices are not included; keep the original project and source files.")]
+            if "archive_files" in metrics:
+                messages.append(t("Step outputs: {outputs} · ZIP files including metadata: {files}").format(
+                    outputs=metrics.pop("result_files", 0), files=metrics["archive_files"]))
             archive_bytes = metrics.get("archive_bytes")
             metrics = {t("Result Files"): metrics["result_files"]} if "result_files" in metrics else {}
             if archive_bytes is not None:
                 metrics[t("Archive Size (MiB)")] = round(archive_bytes / 1024**2, 2)
 
         lines: list[str] = []
-        if messages:
-            messages[0] = _summary_message(self.module_id, messages[0], {**artifacts, **metrics})
-        lines.extend(t(message) for message in messages)
+        info = {**artifacts, **metrics}
+        lines.extend(_summary_message(self.module_id, message, info) for message in messages)
+        lines.extend(_analysis_notes(self.module_id, info))
         if self.module_id == "s03_doublets" and artifacts.get("qc_excluded"):
             lines.append(t("{count:,} untested cells were flagged by QC. Apply exclusions in Filter Cells.").format(
                 count=artifacts["qc_excluded"]))
         if self.module_id == "s19_export" and artifacts.get("upstream_notes"):
-            lines.append(t("Earlier analyses to review:") + " " + "; ".join(artifacts["upstream_notes"]))
-        lines.extend([f"{t('Warning')}: {t(w)}" for w in warnings])
+            from scatelier.engine.registry import get_module
+            statuses = artifacts.get("upstream_statuses", {})
+            notes = []
+            for key, value in statuses.items():
+                module = get_module(key)
+                label = {"warning": "Completed with warnings", "skipped": "Skipped", "failed": "Failed"}.get(value, value)
+                notes.append(f"{t(module.name) if module else key}: {t(label)}")
+            if not notes:
+                for item in artifacts["upstream_notes"]:
+                    notes.append(": ".join(_saved_text(x) for x in item.split(": ")))
+            lines.append(t("Earlier analyses to review:") + " " + "; ".join(notes))
+        render = _program_text if self.module_id == "s11_modules" else _saved_text
+        for warning in warnings:
+            if (self.module_id == "s10_annotation" and info.get("sklearn_training")
+                    and warning.startswith(("Model trained with scikit-learn ", "模型训练所用 scikit-learn "))):
+                warning = t("Model trained with scikit-learn {trained}; runtime {runtime}. Review predictions.").format(
+                    trained=info["sklearn_training"], runtime=info.get("sklearn_runtime", "?"))
+            lines.append(f"{t('Warning')}: {render(warning)}")
         lines.extend([f"{t('Error')}: {t(e)}" for e in errors])
 
         for key, value in artifacts.items():
@@ -273,7 +397,7 @@ class AnalysisWorkspace(QWidget):
         if figure_paths:
             if self._preview_first_figure(figure_paths):
                 self._has_figure = True
-                self.result_summary.setMaximumHeight(72)
+                self.result_summary.setMaximumHeight(108 if self.module_id == "s11_modules" else 72)
                 self.figure_viewer.setMinimumHeight(220)
                 self.figure_viewer.tools.show()
                 self.figure_viewer.show()
@@ -284,6 +408,7 @@ class AnalysisWorkspace(QWidget):
                             if self.module_id == "s02_qc":
                                 label += f" ({Path(path).suffix[1:].upper()})"
                             self.figure_choice.addItem(label, path)
+                            self.figure_choice.setItemData(self.figure_choice.count() - 1, label, Qt.ToolTipRole)
                     self._sync_choice()
                     self.figure_choice.setVisible(self.figure_choice.count() > 1)
 
@@ -311,11 +436,12 @@ class AnalysisWorkspace(QWidget):
             if status not in {"success", "warning"}:
                 self.table.clear()
             elif self.table.load(self.module_id, artifacts, self._project_output_dir()):
-                self._summary_height = 76
+                self._summary_height = 110 if self.module_id == "s10_annotation" else 92
             self.table_toggle.setChecked(True)
             self._toggle_help(False)
 
     def clear_results(self):
+        self.time_label.hide()
         if self.table is not None:
             self.table.clear()
             self.table_toggle.hide()
@@ -374,7 +500,7 @@ class AnalysisWorkspace(QWidget):
     def _sync_choice(self):
         path = self.figure_viewer._source_path
         self.figure_choice.setCurrentIndex(self.figure_choice.findData(str(path)))
-        self.figure_choice.setToolTip(path.name if path else t("Result figure"))
+        self.figure_choice.setToolTip((self.figure_choice.currentText() + "\n" + path.name) if path else t("Result figure"))
 
     def _choose_figure(self, index):
         if self._preview_first_figure([self.figure_choice.itemData(index)]):

@@ -10,7 +10,7 @@ from scatelier.engine.base import BaseModule, StepResult
 from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
-from scatelier.engine.shared.qc import count_source
+from scatelier.engine.shared.qc import count_source, gene_symbols
 from scatelier.engine.shared.utils import ensure_dir
 
 
@@ -64,6 +64,7 @@ class S04FilterCells(BaseModule):
             ).to_numpy(dtype=bool)
             reasons = np.where(keep, "", "manual_qc").astype(object)
 
+        excluded_qc = int((~keep).sum())
         label_col = next((name for name in ("predicted_doublet", "predicted_doublets") if name in adata.obs), None)
         missing = label_col is None or adata.obs.loc[keep, label_col].isna().any()
         if "doublet_status" in adata.obs:
@@ -94,9 +95,12 @@ class S04FilterCells(BaseModule):
             gene_keep &= ~filtered.var["mt"].to_numpy(dtype=bool)
         if not gene_keep.any():
             return StepResult.fail(["All genes would be removed. Reduce Min Cells per Gene in QC."])
+        removed = filtered.var_names[~gene_keep].astype(str)
+        removed_symbols = gene_symbols(filtered)[~gene_keep]
         filtered = filtered[:, gene_keep].copy()
         filtered.uns["scatelier_filter"] = {
             "method": mode, "n_before": adata.n_obs, "n_after": filtered.n_obs,
+            "removed_features": np.unique(np.concatenate((removed, removed_symbols)).astype(str)),
             "filter_doublets": bool(params.get("filter_doublets", True)),
         }
         directory = ensure_dir(f"{output_dir}/01-qc")
@@ -112,6 +116,8 @@ class S04FilterCells(BaseModule):
             messages=[f"Filtered {adata.n_obs:,} -> {filtered.n_obs:,} cells ({pct:.1f}% retained); every exclusion is recorded."],
             artifacts={
                 "n_before": adata.n_obs, "n_after": filtered.n_obs,
+                "excluded_qc": excluded_qc,
+                "excluded_doublets": adata.n_obs - excluded_qc - filtered.n_obs,
                 "pct_retained": round(pct, 1), "n_genes_after": filtered.n_vars,
                 "tables": ["cell_filter_decisions.csv", "QC-Quantiles.txt"],
             },

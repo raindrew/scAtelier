@@ -92,6 +92,8 @@ class MainWindow(QMainWindow):
         self._agent_plan_worker: Optional[AgentPlanWorker] = None
         self._soupx_setup: Optional[SoupXSetupWorker] = None
         self._pages: dict[str, QWidget] = {}
+        self._settings_origin = None
+        self.setAcceptDrops(True)
         self._log_messages: list[str] = []
         self._llm_bridge = None
         self._llm_bridge_signature = None
@@ -243,6 +245,7 @@ class MainWindow(QMainWindow):
         inspector_title.addWidget(sliders)
         label = QLabel(t("Analysis parameters"))
         label.setObjectName("inspector_title")
+        label.setMinimumHeight(max(26, label.fontMetrics().height() + 6))
         inspector_title.addWidget(label, 1)
         panel.addLayout(inspector_title)
         self._forms = QStackedWidget()
@@ -288,10 +291,15 @@ class MainWindow(QMainWindow):
     def _sync_inspector(self, *_):
         page = self._pages.get(self._get_current_page_key())
         form = getattr(page, "_param_editor", None)
-        if form is not None:
+        if form is not None and form is not self._forms.currentWidget():
             self._forms.setCurrentWidget(form)
+            if hasattr(form, "verticalScrollBar"):
+                form.verticalScrollBar().setValue(0)
         show = form is not None and self._show_params and self._llm_panel.isHidden()
-        self._inspector_btn.setVisible(form is not None)
+        self._inspector_btn.setEnabled(form is not None)
+        title = t("Hide parameters" if show else "Show parameters") if form is not None else t("Parameters are available on analysis pages")
+        self._inspector_btn.setToolTip(title)
+        self._inspector_btn.setAccessibleName(title)
         self._inspector_btn.setChecked(show)
         self._inspector.setVisible(show)
 
@@ -369,10 +377,19 @@ class MainWindow(QMainWindow):
     # ================================================================
 
     def _open_settings(self):
+        key = self._get_current_page_key()
+        if key and key != "home":
+            self._settings_origin = key
         self._navigate_to_page("home")
         home = self._pages["home"]
+        home._back_btn.setVisible(bool(self._settings_origin))
         home._settings_toggle.setChecked(True)
         home.reveal_settings()
+
+    def _return_from_settings(self):
+        if self._settings_origin:
+            self._pages["home"]._settings_toggle.setChecked(False)
+            self._navigate_to_page(self._settings_origin)
 
     def _setup_menu(self):
         menubar = self.menuBar()
@@ -482,7 +499,12 @@ class MainWindow(QMainWindow):
         page_key = current.data(0, Qt.UserRole)
         if page_key in self._pages:
             self._gene_delay.stop()
-            if previous and previous.data(0, Qt.UserRole) == "s08_clustering":
+            if page_key != "home":
+                if self._settings_origin == "s08_clustering" and page_key != self._settings_origin:
+                    self._gene_search.clear()
+                self._settings_origin = None
+                self._pages["home"]._back_btn.hide()
+            if previous and previous.data(0, Qt.UserRole) == "s08_clustering" and not self._settings_origin:
                 self._gene_search.clear()
             self._stack.setCurrentWidget(self._pages[page_key])
             self._restore_page_result(page_key)
@@ -510,6 +532,7 @@ class MainWindow(QMainWindow):
             return
         module_id = self._module_id_for_page_key(self._get_current_page_key())
         panel = self._progress_panel
+        panel.setToolTip("")
         panel.reset()
         status = self._context.step_status(module_id) if self._context and module_id else None
         update, label = {
@@ -594,6 +617,29 @@ class MainWindow(QMainWindow):
             self._set_context(ctx, action)
         except Exception as exc:
             QMessageBox.warning(self, t("Error"), str(exc))
+
+    def _dropped_project(self, mime):
+        urls = mime.urls()
+        if len(urls) != 1 or not urls[0].isLocalFile() or urls[0].host() or self.operation_in_progress():
+            return None
+        path = Path(urls[0].toLocalFile())
+        if not path.is_absolute():
+            return None
+        if path.name == "project.scatelier" and path.is_file():
+            path = path.parent
+        return path if (path / "project.scatelier").is_file() else None
+
+    def dragEnterEvent(self, event):
+        if self._dropped_project(event.mimeData()) is not None:
+            event.setDropAction(Qt.CopyAction)
+            event.accept()
+
+    def dropEvent(self, event):
+        directory = self._dropped_project(event.mimeData())
+        if directory is not None:
+            event.setDropAction(Qt.CopyAction)
+            event.accept()
+            self.open_project_folder(str(directory))
 
     def _on_open_project(self):
         if self._branch_busy():
@@ -695,6 +741,8 @@ class MainWindow(QMainWindow):
         if self._active_workers(include_llm=True):
             raise ValueError(t("An analysis is already running."))
         self._reset_assistant()
+        self._settings_origin = None
+        self._pages["home"]._back_btn.hide()
         self._log_messages.clear()
         self._log_viewer.clear()
         self._gene_search.clear()
@@ -875,6 +923,7 @@ class MainWindow(QMainWindow):
 
         # Start worker
         self._worker = PipelineWorker(module, self._context, params)
+        self._worker.preflight_warnings = tuple(preflight.warnings)
         self._worker.progress_updated.connect(self._on_progress)
         self._worker.step_finished.connect(self._on_step_finished)
         self._worker.step_error.connect(self._on_step_error)
@@ -884,9 +933,9 @@ class MainWindow(QMainWindow):
         self._worker.finished.connect(self._on_worker_thread_finished)
         self._worker.start()
 
-        self._progress_panel.set_running(True, f"Running {module.name}...")
+        self._progress_panel.set_running(True, f"{t('Running')}: {t(module.name)}...")
         self._log_viewer.show()
-        self._status_label.setText(f"{t('Running')}: {module.name}")
+        self._status_label.setText(f"{t('Running')}: {t(module.name)}")
 
     def _on_stop(self):
         if self._worker and self._worker.isRunning():
@@ -922,6 +971,11 @@ class MainWindow(QMainWindow):
 
     @Slot(int, str)
     def _on_progress(self, percent: int, message: str):
+        if get_language() == "zh" and message and self._worker and message.isascii():
+            self._progress_panel.setToolTip(message)
+            message = f"{t('Running')}: {t(self._worker.module.name)} · {percent}%"
+        else:
+            self._progress_panel.setToolTip("")
         self._progress_panel.set_progress(percent, message)
 
     @Slot(object)
@@ -1023,7 +1077,10 @@ class MainWindow(QMainWindow):
             status = self._context.step_status(key) if self._context else None
             item.setData(0, Qt.UserRole + 1, status)
             label = {"success": "Complete", "failed": "Failed", "warning": "Completed with warnings",
-                     "skipped": "Skipped"}.get(status)
+                     "skipped": "Skipped", "pending": "Not run"}.get(status) if page_key != "home" else None
+            if self._context and status == "pending" and self._context.latest_attempt(key).get("status") == "invalidated":
+                label = "Out of date"
+                item.setData(0, Qt.UserRole + 1, "invalidated")
             title = item.text(0) + (": " + t(label) if label else "")
             item.setData(0, Qt.AccessibleTextRole, title)
             item.setToolTip(0, title)

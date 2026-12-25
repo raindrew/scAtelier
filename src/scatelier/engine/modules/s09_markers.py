@@ -205,6 +205,8 @@ class S09MarkerGenes(BaseModule):
         n_markers = len(marker_df)
         basis = cluster_basis(adata, cluster_key)
         settings = {"cluster_key": cluster_key, "method": "wilcoxon", "corr_method": "benjamini-hochberg",
+                    "all_markers_order": "score_desc" if only_pos else "absolute_score_desc",
+                    "top_markers_order": "absolute_log2fc_desc", "top_per_group": 10,
                     "backend": "scanpy", "backend_version": version("scanpy"),
                     "tested_gene_sha256": hashlib.sha256(json.dumps(rank_adata.var_names.tolist()).encode("utf-8")).hexdigest(),
                     "expression_layer": expression_layer or "X", "gene_scope": selected_scope,
@@ -228,6 +230,8 @@ class S09MarkerGenes(BaseModule):
             metrics={"n_markers": int(n_markers), "n_rank_genes": int(selected_gene_count)},
             artifacts={
                 "n_markers": int(n_markers),
+                "unique_markers": int(marker_df["names"].nunique()),
+                "absolute_rank": not only_pos,
                 "n_rank_genes": int(selected_gene_count),
                 "gene_scope": selected_scope,
                 "marker_csv": marker_csv,

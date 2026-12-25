@@ -101,6 +101,17 @@ def test_qc_uses_count_layer_with_ensembl_gene_names(tmp_path):
     assert result.adata.uns["scatelier_qc"]["count_source"] == "counts"
 
 
+def test_count_check_validates_values_not_storage_type_or_normalized_x():
+    data = counts_data()
+    data.layers["counts"] = data.X.astype("float32")
+    data.X = data.X.astype(float).log1p()
+    matrix, source = count_source(data)
+    assert source == "counts" and matrix is data.layers["counts"]
+    data.layers["counts"].data[0] += .25
+    with pytest.raises(ValueError, match="integer"):
+        count_source(data)
+
+
 def test_normalized_data_without_raw_counts_cannot_masquerade_as_qc(tmp_path):
     data = counts_data()
     data.X = data.X.astype(float)
@@ -225,6 +236,24 @@ def test_partial_detection_reports_coverage_and_uses_raw_count_layer(monkeypatch
     assert result.artifacts["pct_doublets"] == pytest.approx(100 / 30)
     assert data.obs["doublet_score"].iloc[-5:].isna().all()
     data.write_h5ad(tmp_path / "doublets.h5ad")
+    calls = anndata.read_h5ad(tmp_path / "doublets.h5ad").obs["predicted_doublet"]
+    assert calls.iloc[-5:].isna().all() and calls.iloc[:30].notna().all()
+    assert calls.sum() == 1
+
+
+def test_legacy_qc_exclusions_are_read_as_missing_without_rewriting_file(tmp_path):
+    from scatelier.engine.context import _read_checkpoint
+    data = counts_data(4)
+    data.uns["scatelier_doublets"] = {"tested_cells": 2}
+    data.obs["doublet_status"] = ["tested", "tested", "qc_excluded", "failed"]
+    data.obs["predicted_doublet"] = [True, False, False, False]
+    path = tmp_path / "old.h5ad"
+    data.write_h5ad(path)
+    before = path.read_bytes()
+    restored = _read_checkpoint(path)
+    assert restored.obs.predicted_doublet.iloc[:2].tolist() == [True, False]
+    assert restored.obs.predicted_doublet.iloc[2:].isna().all()
+    assert path.read_bytes() == before
 
 
 def test_scrublet_uses_exact_neighbors_and_records_per_cell_evidence(monkeypatch, tmp_path):
@@ -308,6 +337,7 @@ def test_celltypist_preserves_evidence_and_rejects_low_confidence(monkeypatch, t
     labels = pd.DataFrame({"predicted_labels": ["T"] * 4, "majority_voting": ["T"] * 4}, index=data.obs_names)
     probability = pd.DataFrame({"T": [0.9, 0.9, 0.3, 0.3], "B": [0.1, 0.1, 0.2, 0.2]}, index=data.obs_names)
     monkeypatch.setattr(models, "download_models", lambda **kwargs: None)
+    monkeypatch.setattr(models.Model, "load", lambda name: name)
     monkeypatch.setattr(celltypist, "annotate", lambda *args, **kwargs: SimpleNamespace(predicted_labels=labels, probability_matrix=probability))
     result = run_celltypist_annotation(data)
     assert result == {"0": "T", "1": "Unknown"}

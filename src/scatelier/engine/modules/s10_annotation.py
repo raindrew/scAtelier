@@ -34,6 +34,7 @@ from scatelier.engine.shared.reference_labels import (
 )
 from scatelier.engine.shared.utils import ensure_dir
 from scatelier.engine.shared.i18n import t
+from scatelier.engine.shared.plot_text import localize_figure
 
 
 # ===================================================================
@@ -298,8 +299,23 @@ class S10Annotation(BaseModule):
                       "model": model_name, "mapping_scope": "summary_only"}
             if method == "pbmc_reference":
                 review["unassigned_subtypes"] = int(adata.obs["celltypist_subtype"].eq("Unknown").sum())
+                subtype = adata.obs["celltypist_subtype"].astype(str).value_counts()
+                subtype.rename_axis("cell_type").to_frame("n_cells").assign(
+                    pct=(100 * subtype / adata.n_obs).round(1)).to_csv(f"{ann_dir}/subtype_summary.csv")
+                all_tables.append("subtype_summary.csv")
+            frequencies = labels.astype(str).value_counts()
+            review["rare_labels"] = {str(k): int(n) for k, n in frequencies.items() if k != "Unknown" and 0 < n <= 3}
             breakdown.to_csv(f"{ann_dir}/cluster_composition.csv", index=False)
-            info = adata.uns["scatelier_annotation"]
+            info = dict(adata.uns["scatelier_annotation"])
+            versions = sorted({m["sklearn_training"] for m in (info, info.get("subtype_model", {}))
+                               if "sklearn_training" in m})
+            if versions:
+                review["sklearn_training"] = ", ".join(versions)
+                review["sklearn_runtime"] = info["sklearn_runtime"]
+                warnings.append(t("Model trained with scikit-learn {trained}; runtime {runtime}. Review predictions.").format(
+                    trained=review["sklearn_training"], runtime=review["sklearn_runtime"]))
+            info["rare_labels"] = review["rare_labels"]
+            info["mixed_rule"] = "At least two known labels with >=3 cells and >=5% of the cluster each."
             (Path(ann_dir) / "reference_model.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
             all_tables.extend(["cluster_composition.csv", "reference_model.json"])
             if unknown:
@@ -343,9 +359,18 @@ class S10Annotation(BaseModule):
             sc.pl.embedding(adata, basis=basis, color="cell_type", title="Cell Type Annotation",
                        legend_loc="right margin", show=False)
             fig = plt.gcf()
+            localize_figure(fig)
             fig.savefig(f"{ann_dir}/{basis.upper()}_CellTypes.pdf", bbox_inches="tight")
             plt.close()
             all_figures.append(f"{basis.upper()}_CellTypes.pdf")
+            if method == "pbmc_reference":
+                sc.pl.embedding(adata, basis=basis, color="celltypist_subtype", title="CellTypist subtypes",
+                                legend_loc="right margin", show=False)
+                filename = f"{basis.upper()}_Subtypes.pdf"
+                localize_figure(plt.gcf())
+                plt.gcf().savefig(Path(ann_dir) / filename, bbox_inches="tight")
+                plt.close()
+                all_figures.append(filename)
 
             # ---- Embedding split by group ----
             if "group" in adata.obs.columns:
@@ -403,7 +428,8 @@ class S10Annotation(BaseModule):
                 messages = [t("{n} broad types · Unassigned: {unknown} broad, {fine} subtype").format(
                     n=n_types, unknown=unknown, fine=review["unassigned_subtypes"])]
             if mixed:
-                messages.append(t("Mixed clusters: {groups}. Per-cell labels retained.").format(groups=", ".join(mixed)))
+                messages.append(t("Mixed clusters: {count} (IDs: {groups}). Per-cell labels retained.").format(
+                    count=len(mixed), groups=", ".join(map(str, mixed))))
         return StepResult.ok(
             adata=adata,
             messages=messages,

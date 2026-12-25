@@ -111,7 +111,7 @@ MODULE_HELP = {
         "en": HelpContent("Normalize library size, log-transform counts, and select highly variable genes.", "Counts are scaled to target_sum, log1p stabilizes variance, and HVGs focus PCA/clustering on informative genes.", "Run after filtering and before cell-cycle, batch, and clustering.", "Normalized/log data, HVG labels, and PCA-ready input.", "Common target_sum=10000; HVGs often 2000-5000."),
     },
     "s06_cell_cycle": {
-        "zh": HelpContent("计算细胞周期评分，并可回归细胞周期/线粒体影响。", "用 S/G2M marker score 判断周期状态；回归会从表达矩阵中去除这些连续协变量的线性影响。", "当细胞周期驱动聚类而不是研究重点时使用；肿瘤增殖研究可只评分不回归。", "S score、G2M score、phase 标签、可选回归后的矩阵。", "回归会改变下游差异表达解释，建议在结果中说明。"),
+        "zh": HelpContent("计算细胞周期评分，并可回归细胞周期/线粒体影响。", "用 S 期和 G2/M 期标记基因的得分判断周期状态；回归会从表达矩阵中去除这些连续协变量的线性影响。", "当细胞周期驱动聚类而不是研究重点时使用；肿瘤增殖研究可只评分不回归。", "S 期和 G2/M 期得分、阶段标签、阶段分布图、可选回归后的矩阵。", "回归会改变下游差异表达解释，建议在结果中说明。"),
         "en": HelpContent("Score cell cycle and optionally regress cell-cycle/mitochondrial effects.", "S/G2M markers assign phase; regression removes linear effects of selected covariates.", "Use when cycling drives clusters but is not the study focus; proliferation studies may score without regression.", "S/G2M scores, phase labels, and optional regressed matrix.", "Regression affects downstream DE interpretation; document the choice."),
     },
     "s07_batch": {

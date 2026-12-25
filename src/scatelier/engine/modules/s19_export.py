@@ -143,6 +143,7 @@ class S19Export(BaseModule):
                 status = state["step_results"][key]["status"]
                 upstream.append(f"{name}: {t(labels[status])}")
             artifacts["upstream_notes"] = upstream
+            artifacts["upstream_statuses"] = {k: state["step_results"][k]["status"] for k in problem_steps}
             if progress:
                 progress.step_progress(40, "Results collected")
             write_metadata(adata, stage)
@@ -150,7 +151,16 @@ class S19Export(BaseModule):
                 "project_name", "active_branch", "branch_name", "revision", "completed_steps", "step_results",
                 "samples", "plugin_data", "checkpoint_paths", "browse_source", "browse_overlay",
             )}
-            snapshot["step_results"] = {key: value for key, value in (snapshot["step_results"] or {}).items() if key != self.module_id}
+            steps = {}
+            for key, value in (snapshot["step_results"] or {}).items():
+                if key == self.module_id:
+                    continue
+                step = dict(value)
+                # Preflight diagnostics may include sample names or user paths.
+                if "warnings" in step:
+                    step["warning_count"] = len(step.pop("warnings") or [])
+                steps[key] = step
+            snapshot["step_results"] = steps
             snapshot.update(project_dir=str(project), output_dir=str(source_output))
             snapshot["completed_steps"] = [key for key in state.get("completed_steps", []) if key != self.module_id]
             if params.get("include_params", True):
@@ -175,6 +185,11 @@ class S19Export(BaseModule):
                 collect_scripts(project, stage / "project_scripts.zip", source_output)
                 artifacts["project_scripts_zip"] = str(destination / "project_scripts.zip")
             statuses = "\n".join(f"- {key}: {value.get('status', 'unknown')}" for key, value in sorted(snapshot["step_results"].items())) or "- No recorded steps"
+            review = [f"- {key}: {result['warning_count']} (see local project)"
+                      for key, result in snapshot["step_results"].items() if result.get("warning_count")]
+            ranking = ("\n\n## Marker ranking\nall_markers.csv: Wilcoxon score (absolute for two-sided ranking). "
+                       "top_markers.csv: 10 per cluster by absolute log2 fold change."
+                       if "s09_markers" in snapshot["step_results"] else "")
             (stage / "analysis_summary.md").write_text(
                 f"# scAtelier Results\n\nDate: {datetime.now().isoformat()}\n\n"
                 f"Branch: {snapshot['branch_name']} ({snapshot['active_branch']})\n\n"
@@ -190,6 +205,8 @@ class S19Export(BaseModule):
                 "and optional scripts before sharing. Known credential fields are redacted; "
                 "this is not a general privacy or secret-removal tool. Citations are candidates for installed tools, not proof of usage.\n\n"
                 "## Upstream Steps to Review\n" + ("\n".join(f"- {note}" for note in upstream) or "- None") +
+                "\n\n## Recorded Analysis Warnings\n" + ("\n".join(review) or "- None") +
+                ranking +
                 "\n\n## Export Warnings\n" + ("\n".join(f"- {warning}" for warning in warnings) or "- None") + "\n",
                 encoding="utf-8",
             )
@@ -211,17 +228,18 @@ class S19Export(BaseModule):
                 for path in sorted(stage.rglob("*")):
                     if path.is_file() and path.name != "analysis_bundle.zip":
                         archive.write(path, path.relative_to(stage).as_posix())
+                archive_files = len(archive.infolist())
             if (project / "project.scatelier").read_bytes() != original:
                 raise RuntimeError("The project changed while exporting. Reopen it and export the saved branch again.")
             if progress:
                 progress.step_progress(95, "Archive checked")
             os.replace(stage, destination)
         if progress:
-            progress.step_complete(f"Export: {len(artifacts)} files")
+            progress.step_complete(f"Export: {archive_files} files")
         return StepResult.ok(
             adata=adata, data_changed=False, artifacts=artifacts, warnings=warnings,
             messages=[t("Results archive saved: {path}").format(path=artifacts["archive"]),
                       t("Expression matrices are not included; keep the original project and source files.")],
             metrics={"result_files": len(copied), "missing_or_excluded_files": len(issues),
-                     "archive_bytes": Path(artifacts["archive"]).stat().st_size},
+                     "archive_files": archive_files, "archive_bytes": Path(artifacts["archive"]).stat().st_size},
         )

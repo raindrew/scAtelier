@@ -2,17 +2,34 @@
 
 import csv
 from itertools import islice
+import math
 from pathlib import Path
 import shutil
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
-from PySide6.QtWidgets import QFileDialog, QHeaderView, QMessageBox, QTableView
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
+from PySide6.QtWidgets import QFileDialog, QHeaderView, QLabel, QMessageBox, QTableView, QVBoxLayout
 
 from scatelier.engine.shared.i18n import t
+from scatelier.gui.widgets.controls import NoWheelComboBox, NoWheelDoubleSpinBox
+
+
+ANNOTATION_TABLES = {
+    "cell_type_summary.csv": "Broad types",
+    "subtype_summary.csv": "Reference subtypes",
+    "celltypist_evidence.csv": "Individual cells",
+}
+
+
+def _below(row, limit):
+    try:
+        score = float(row.get("celltypist_confidence") or "nan")
+    except ValueError:
+        return True
+    return not math.isfinite(score) or score <= limit
 
 
 class ResultModel(QAbstractTableModel):
-    def __init__(self, path, fields, parent):
+    def __init__(self, path, fields, parent, limit=1.0):
         super().__init__(parent)
         self.path = path
         self.rows = []
@@ -22,6 +39,8 @@ class ResultModel(QAbstractTableModel):
             self.fields = [(key, title) for key, title in fields if key in (self.reader.fieldnames or [])]
             if not self.fields:
                 raise ValueError("No recognized columns")
+            if limit < 1 and "celltypist_confidence" in self.reader.fieldnames:
+                self.reader = (row for row in self.reader if _below(row, limit))
         except Exception:
             self.file.close()
             raise
@@ -46,7 +65,8 @@ class ResultModel(QAbstractTableModel):
             return None
         key = self.fields[index.column()][0]
         value = self.rows[index.row()].get(key) or ""
-        if role == Qt.DisplayRole and key in {"logfoldchanges", "pvals_adj", "scores"}:
+        if role == Qt.DisplayRole and key in {"logfoldchanges", "pvals_adj", "scores",
+                                               "celltypist_confidence", "celltypist_subtype_score"}:
             try:
                 return f"{float(value):.4g}"
             except ValueError:
@@ -74,6 +94,8 @@ class ResultModel(QAbstractTableModel):
 
 
 class ResultTable(QTableView):
+    available = Signal(bool)
+
     def __init__(self):
         super().__init__()
         self.setShowGrid(False)
@@ -84,10 +106,40 @@ class ResultTable(QTableView):
         self.horizontalHeader().setMinimumSectionSize(80)
         self.setMinimumHeight(190)
         self.setWordWrap(False)
+        self.empty = QLabel()
+        self.empty.setAlignment(Qt.AlignCenter)
+        self.empty.hide()
+        QVBoxLayout(self.viewport()).addWidget(self.empty)
+        self.choice = NoWheelComboBox(self)
+        self.choice.setAccessibleName(t("Annotation table"))
+        self.choice.setMinimumWidth(108)
+        self.choice.setMaximumWidth(172)
+        self.choice.activated.connect(self._switch)
+        self.limit = NoWheelDoubleSpinBox(self)
+        self.limit.setRange(0, 1)
+        self.limit.setSingleStep(.05)
+        self.limit.setValue(1)
+        self.limit.setPrefix(t("Score <= "))
+        self.limit.setKeyboardTracking(False)
+        self.limit.setToolTip(t("Maximum broad label score for review. Export includes all cells."))
+        self.limit.valueChanged.connect(self._reload)
+        self.choice.hide()
+        self.limit.hide()
+        self.sources = {}
         self.hide()
 
     def clear(self):
         self.hide()
+        self.choice.hide()
+        self.choice.clear()
+        self.limit.hide()
+        self.sources.clear()
+        self.limit.setValue(1)
+        self._close_model()
+
+    def _close_model(self):
+        self.available.emit(False)
+        self.empty.hide()
         old = self.model()
         if old is not None:
             self.setModel(None)
@@ -99,33 +151,74 @@ class ResultTable(QTableView):
         if output is None:
             return False
         if module == "s09_markers":
-            source = artifacts.get("marker_csv")
-            filename = "all_markers.csv"
-            fields = [("group", "Cluster"), ("names", "Gene"), ("logfoldchanges", "log2 FC"),
-                      ("pvals_adj", "Adjusted P"), ("scores", "Score")]
+            files = [artifacts.get("marker_csv")]
+            allowed = {"all_markers.csv": "Markers"}
         elif module == "s10_annotation":
-            filename = "cell_type_summary.csv"
-            source = next((p for p in (artifacts.get("tables") or []) if isinstance(p, str)
-                           and Path(p).name == filename), None)
-            fields = [("cell_type", "Cell Types"), ("n_cells", "Cells"), ("pct", "Share (%)")]
+            files = artifacts.get("tables") or []
+            allowed = ANNOTATION_TABLES
         else:
             return False
-        if not isinstance(source, (str, Path)) or not source:
+        for source in files:
+            if not isinstance(source, (str, Path)) or Path(source).name not in allowed:
+                continue
+            try:
+                path = Path(source).resolve(strict=True)
+                if path.name == Path(source).name and path.is_relative_to(output.resolve()) and path.is_file():
+                    self.sources[path.name] = path
+            except (OSError, ValueError, RuntimeError):
+                continue
+        for name, title in allowed.items():
+            if name in self.sources:
+                self.choice.addItem(t(title), name)
+        return self._reload()
+
+    def show_controls(self, visible):
+        self.choice.setVisible(visible and self.choice.count() > 1)
+        self.limit.setVisible(visible and self.choice.currentData() == "celltypist_evidence.csv")
+
+    def _switch(self, index):
+        self.choice.setCurrentIndex(index)
+        self.show_controls(not self.isHidden())
+        self._reload()
+
+    def _reload(self):
+        filename = self.choice.currentData()
+        if filename not in self.sources:
             return False
+        path = self.sources[filename]
+        detail = filename == "celltypist_evidence.csv"
+        if detail:
+            fields = [("cell_id", "Cell ID"), ("cell_type", "Broad types"),
+                      ("celltypist_confidence", "Score"), ("celltypist_subtype", "Reference subtypes"),
+                      ("celltypist_subtype_score", "Subtype score"), ("celltypist_runner_up", "Runner-up")]
+        elif filename == "all_markers.csv":
+            fields = [("group", "Cluster"), ("names", "Gene"), ("logfoldchanges", "log2 FC"),
+                      ("pvals_adj", "Adjusted P"), ("scores", "Score")]
+        else:
+            title = "Reference subtypes" if filename == "subtype_summary.csv" else "Cell Types"
+            fields = [("cell_type", title), ("n_cells", "Cells"), ("pct", "Share (%)")]
+        self._close_model()
+        self.empty.setText(t("Cannot read the result table."))
+        self.empty.show()
         try:
-            path = Path(source).resolve(strict=True)
-            if path.name != filename or not path.is_relative_to(output.resolve()) or not path.is_file():
+            if path.resolve(strict=True) != path:
                 return False
-            model = ResultModel(path, fields, self)
+            model = ResultModel(path, fields, self, self.limit.value() if detail else 1)
         except (OSError, ValueError, RuntimeError, UnicodeError, csv.Error):
             return False
         model.fetchMore(QModelIndex())
-        if not model.rows:
+        if not model.rows and not detail:
             model.deleteLater()
             return False
         self.setModel(model)
-        self.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.available.emit(True)
+        self.empty.setText(t("No cells in this score range."))
+        self.empty.setVisible(not model.rows)
+        self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents if detail else QHeaderView.Stretch)
+        if not detail:
+            self.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.horizontalHeader().setMaximumSectionSize(270)
+        self.scrollToTop()
         return True
 
     def save_csv(self):
