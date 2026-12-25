@@ -21,6 +21,14 @@ from scatelier.engine.shared.scanpy_inputs import expression_input
 from scatelier.engine.shared.annotation_state import cluster_basis
 
 
+def _marker_order(table, column, absolute):
+    """Break ties in the filtered reports independently of backend/CPU sort order."""
+    score = table[column].abs() if absolute else table[column]
+    return (table.assign(_rank_value=score, _feature_id=table["names"].astype(str))
+            .sort_values(["group", "_rank_value", "_feature_id"], ascending=[True, False, True])
+            .drop(columns=["_rank_value", "_feature_id"]))
+
+
 @register
 class S09MarkerGenes(BaseModule):
     module_id = "s09_markers"
@@ -182,6 +190,7 @@ class S09MarkerGenes(BaseModule):
             marker_df = marker_df[(changes if only_pos else changes.abs()) >= logfc_threshold]
 
         # Save
+        marker_df = _marker_order(marker_df, "scores", not only_pos)
         marker_csv = f"{output_dir}/09-markers/all_markers.csv"
         import os
         os.makedirs(f"{output_dir}/09-markers", exist_ok=True)
@@ -192,11 +201,9 @@ class S09MarkerGenes(BaseModule):
             top_markers = marker_df.copy()
         else:
             top_markers = (
-                marker_df.assign(_magnitude=marker_df["logfoldchanges"].abs())
-                .sort_values(["group", "_magnitude"], ascending=[True, False])
+                _marker_order(marker_df, "logfoldchanges", True)
                 .groupby("group", as_index=False, group_keys=False)
                 .head(10)
-                .drop(columns="_magnitude")
                 .reset_index(drop=True)
             )
         top_csv = f"{output_dir}/09-markers/top_markers.csv"
@@ -207,6 +214,7 @@ class S09MarkerGenes(BaseModule):
         settings = {"cluster_key": cluster_key, "method": "wilcoxon", "corr_method": "benjamini-hochberg",
                     "all_markers_order": "score_desc" if only_pos else "absolute_score_desc",
                     "top_markers_order": "absolute_log2fc_desc", "top_per_group": 10,
+                    "report_tie_break": "feature_id_asc", "ranked_markers_order": "scanpy_native",
                     "backend": "scanpy", "backend_version": version("scanpy"),
                     "tested_gene_sha256": hashlib.sha256(json.dumps(rank_adata.var_names.tolist()).encode("utf-8")).hexdigest(),
                     "expression_layer": expression_layer or "X", "gene_scope": selected_scope,

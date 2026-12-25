@@ -10,8 +10,17 @@ import pytest
 import scanpy as sc
 from scipy import sparse
 
-from scatelier.engine.modules.s09_markers import S09MarkerGenes
+from scatelier.engine.modules.s09_markers import S09MarkerGenes, _marker_order
 from scatelier.engine.shared.annotation_state import markers_are_current
+
+
+@pytest.mark.parametrize("column,absolute", [("scores", True), ("scores", False), ("logfoldchanges", True)])
+def test_marker_ties_have_stable_feature_order(column, absolute):
+    frame = pd.DataFrame({"group": ["A"] * 3, "names": ["ZZ", "AA", "B"],
+                          column: [-2 if absolute else 2, 2, 3]})
+    for order in [frame, frame.iloc[::-1]]:
+        assert _marker_order(order, column, absolute).names.tolist() == ["B", "AA", "ZZ"]
+    assert frame.names.tolist() == ["ZZ", "AA", "B"]
 
 
 @pytest.fixture

@@ -28,6 +28,8 @@ baseline, not a published release or a reconstructed release history.
 - The PBMC validation driver emits barcode-sorted SHA-256 fingerprints for
   clusters, phases, broad and fine labels and MS4A1 positivity. Matching
   fingerprints establish reproducibility of those calls, not label accuracy.
+- Filtered marker reports sort ties by feature ID. The unfiltered ranked
+  table preserves Scanpy's original order for comparison.
 
 - Marker and annotation results open as tables with full CSV export. The
   settings shortcut reveals the language selector, restart restores the

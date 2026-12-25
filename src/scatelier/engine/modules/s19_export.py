@@ -188,7 +188,8 @@ class S19Export(BaseModule):
             review = [f"- {key}: {result['warning_count']} (see local project)"
                       for key, result in snapshot["step_results"].items() if result.get("warning_count")]
             ranking = ("\n\n## Marker ranking\nall_markers.csv: Wilcoxon score (absolute for two-sided ranking). "
-                       "top_markers.csv: 10 per cluster by absolute log2 fold change."
+                       "top_markers.csv: 10 per cluster by absolute log2 fold change. "
+                       "See marker_provenance.json for the run-specific ordering."
                        if "s09_markers" in snapshot["step_results"] else "")
             (stage / "analysis_summary.md").write_text(
                 f"# scAtelier Results\n\nDate: {datetime.now().isoformat()}\n\n"
