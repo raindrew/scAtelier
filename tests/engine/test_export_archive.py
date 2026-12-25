@@ -57,7 +57,8 @@ def test_export_distinguishes_expected_batch_skip(project, module, reason, warni
     ))
     project.save_project_file()
     result = run(project)
-    assert result.success and bool(result.warnings) == expected_warning
+    assert result.status == "success" and not result.warnings
+    assert bool(result.artifacts["upstream_notes"]) == expected_warning
     snapshot = json.loads((bundle(result) / "project_snapshot.json").read_text())
     assert snapshot["step_results"][module]["status"] == "skipped"
 
@@ -70,7 +71,10 @@ def test_export_names_the_step_without_copying_diagnostics(project, monkeypatch)
     project.record_step_result(S11ModuleScores.module_id, StepResult.ok(warnings=["private input"]))
     project.save_project_file()
     result = run(project)
-    assert result.success and result.warnings == ["基因集评分: 完成，但有警告"]
+    assert result.status == "success" and not result.warnings
+    assert result.artifacts["upstream_notes"] == ["基因集评分: 完成，但有警告"]
+    summary = (bundle(result) / "analysis_summary.md").read_text()
+    assert "基因集评分" in summary and "private input" not in summary
 
 
 def test_export_retains_assistant_status_without_conversation(project):

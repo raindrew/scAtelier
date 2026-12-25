@@ -37,17 +37,17 @@ def test_language_switch_cannot_restart_during_an_operation(monkeypatch):
     app = _app()
     window = MainWindow()
     lang = window._pages["home"]._ui_lang
-    initial = lang.currentText()
+    initial = lang.currentData()
     prompts = []
     monkeypatch.setattr(QMessageBox, "question", lambda *args: prompts.append("restart") or QMessageBox.No)
     monkeypatch.setattr(QMessageBox, "information", lambda *args: prompts.append("busy"))
     with monkeypatch.context() as busy:
         busy.setattr(window, "_active_workers", lambda include_llm=False: [object()] if include_llm else [])
-        lang.setCurrentText("zh" if initial == "en" else "en")
-    assert lang.currentText() == initial
+        lang.setCurrentIndex(lang.findData("zh" if initial == "en" else "en"))
+    assert lang.currentData() == initial
     assert prompts == ["busy"]
-    lang.setCurrentText("zh" if initial == "en" else "en")
-    assert prompts == ["busy", "restart"] and lang.currentText() == initial
+    lang.setCurrentIndex(lang.findData("zh" if initial == "en" else "en"))
+    assert prompts == ["busy", "restart"] and lang.currentData() == initial
     window.close()
     window.deleteLater()
     app.processEvents()

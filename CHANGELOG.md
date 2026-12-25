@@ -15,6 +15,14 @@ baseline, not a published release or a reconstructed release history.
 
 ### Fixed in source
 
+- Marker and annotation results open as tables with full CSV export. The
+  settings shortcut reveals the language selector, restart restores the
+  project, and switching projects clears the previous log.
+- Cell-cycle counts and analysis summaries use localized text. Archives
+  list earlier analysis warnings separately from archive failures.
+- Added a Linux build preflight for testers and compatibility with the
+  newer Scanpy data accessors. macOS remains the desktop target.
+
 - Cell-cycle scoring reports unknown phases and unavailable scores when markers
   are insufficient. Missing regression inputs stop the run before data changes.
 - Gene-set results distinguish partial coverage from unscored sets. Exports

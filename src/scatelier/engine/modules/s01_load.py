@@ -11,6 +11,7 @@ from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
 from scatelier.engine.shared.samples import apply_sample_defaults
+from scatelier.engine.shared.scanpy_inputs import io
 
 
 @register
@@ -115,16 +116,16 @@ class S01LoadData(BaseModule):
 
             try:
                 if data_type == "10X" and os.path.isdir(data_path):
-                    ad = sc.read_10x_mtx(
+                    ad = io.read_10x_mtx(
                         data_path, var_names="gene_symbols", cache=False
                     )
                 elif data_path.lower().endswith(".h5ad"):
-                    ad = sc.read_h5ad(data_path)
+                    ad = io.read_h5ad(data_path)
                 elif data_path.lower().endswith(".h5"):
-                    ad = sc.read_10x_h5(data_path)
+                    ad = io.read_10x_h5(data_path)
                 else:
                     # Try as 10X directory
-                    ad = sc.read_10x_mtx(
+                    ad = io.read_10x_mtx(
                         data_path, var_names="gene_symbols", cache=False
                     )
             except Exception as e:

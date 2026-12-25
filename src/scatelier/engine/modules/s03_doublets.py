@@ -166,6 +166,7 @@ class S03DoubletDetection(BaseModule):
         }
         artifacts = {
             "total_doublets": total_doublets, "tested_cells": tested,
+            "qc_excluded": int((statuses == "qc_excluded").sum()),
             "untested_cells": int(adata.n_obs - tested),
             "pct_doublets": pct, "sample_stats": table.set_index("sample").to_dict("index"),
             "neighbor_search": "sklearn_exact",

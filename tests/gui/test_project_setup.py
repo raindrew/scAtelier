@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QStandardPaths, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QFileDialog
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from scatelier.engine.context import AnalysisContext
 from scatelier.gui.main_window import MainWindow
@@ -167,6 +167,10 @@ def test_create_and_open_home_actions_restore_project(tmp_path, monkeypatch):
     folder = tmp_path / "PBMC"
     folder.mkdir()
     monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *args: str(folder))
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.No)
+    window._on_new_project()
+    assert not list(folder.iterdir()) and window.context is None
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.Yes)
     window.show()
     QTest.mouseClick(window._pages["home"]._new_project_btn, Qt.LeftButton)
     app.processEvents()

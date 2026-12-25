@@ -103,8 +103,11 @@ class MainWindow(QMainWindow):
             increase_contrast=system.increase_contrast)
 
         self.setWindowTitle("scAtelier")
-        self.setMinimumSize(1000, 700)
-        self.resize(1440, 900)
+        available = self.screen().availableGeometry()
+        width = min(1440, max(640, available.width() - 32))
+        height = min(900, max(480, available.height() - 68))
+        self.setMinimumSize(min(960, width), min(640, height))
+        self.resize(width, height)
 
         self._show_params = True
         self._setup_statusbar()
@@ -198,9 +201,10 @@ class MainWindow(QMainWindow):
         bar.addWidget(self._gene_search, 3)
         bar.addStretch()
         self._assistant_btn = tool("Sparkles", "AI Assistant", False)
-        self._material_btn = tool("Blend", "Reduce Transparency", self._display_preferences.reduce_transparency)
+        self._settings_btn = tool("Settings2", "Settings")
+        self._settings_btn.clicked.connect(self._open_settings)
         self._inspector_btn = tool("PanelRight", "Show parameters", True)
-        for button in (self._material_btn, self._assistant_btn, self._inspector_btn):
+        for button in (self._settings_btn, self._assistant_btn, self._inspector_btn):
             bar.addWidget(button)
         right.addWidget(self._toolbar)
 
@@ -364,6 +368,12 @@ class MainWindow(QMainWindow):
     # Menu & Toolbar
     # ================================================================
 
+    def _open_settings(self):
+        self._navigate_to_page("home")
+        home = self._pages["home"]
+        home._settings_toggle.setChecked(True)
+        home.reveal_settings()
+
     def _setup_menu(self):
         menubar = self.menuBar()
 
@@ -386,12 +396,9 @@ class MainWindow(QMainWindow):
         self._reduce_transparency_action.setChecked(self._display_preferences.reduce_transparency)
         system = system_display_preferences()
         if system.reduce_transparency or system.increase_contrast:
-            self._material_btn.setChecked(True)
             self._reduce_transparency_action.setChecked(True)
-            self._material_btn.setEnabled(False)
             self._reduce_transparency_action.setEnabled(False)
         self._reduce_transparency_action.toggled.connect(self._set_reduced_transparency)
-        self._material_btn.clicked.connect(lambda checked: self._reduce_transparency_action.setChecked(checked))
 
         # Help menu
         help_menu = menubar.addMenu(t("&Help"))
@@ -460,7 +467,6 @@ class MainWindow(QMainWindow):
         self._display_preferences = DisplayPreferences(
             reduce_transparency=bool(enabled) or system.reduce_transparency,
             increase_contrast=system.increase_contrast)
-        self._material_btn.setChecked(self._display_preferences.reduce_transparency)
         self._apply_style()
         settings = load_config()
         settings["reduce_transparency"] = bool(enabled)
@@ -571,6 +577,11 @@ class MainWindow(QMainWindow):
                 action = t("Loaded project")
             else:
                 name = Path(directory).name or "scAtelier Project"
+                if QMessageBox.question(
+                    self, t("Create Project"), t("Create the project in this folder?\n{path}").format(path=directory),
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+                ) != QMessageBox.Yes:
+                    return
                 output_dir = Path(directory) / "outputs"
                 output_dir.mkdir(parents=True, exist_ok=True)
                 ctx = AnalysisContext(
@@ -591,6 +602,9 @@ class MainWindow(QMainWindow):
             self, t("Open Project Folder"), self._project_dialog_directory())
         if not directory:
             return
+        self.open_project_folder(directory)
+
+    def open_project_folder(self, directory):
         try:
             ctx = AnalysisContext.load_project_file(directory)
             self._set_context(ctx, t("Loaded project"))
@@ -681,6 +695,8 @@ class MainWindow(QMainWindow):
         if self._active_workers(include_llm=True):
             raise ValueError(t("An analysis is already running."))
         self._reset_assistant()
+        self._log_messages.clear()
+        self._log_viewer.clear()
         self._gene_search.clear()
         self._pages["s08_clustering"].reset_embedding()
         self._context = ctx
@@ -924,8 +940,9 @@ class MainWindow(QMainWindow):
             self._status_label.setText(t("Ready"))
 
         # Log messages
+        from scatelier.gui.widgets.analysis_workspace import _summary_message
         for msg in result.messages:
-            self._log(f"[{module_id}] {msg}")
+            self._log(f"[{module_id}] " + _summary_message(module_id, msg, {**result.artifacts, **result.metrics}))
         for warn in result.warnings:
             self._log(f"[{module_id}] Warning: {warn}")
 

@@ -177,7 +177,7 @@ QLineEdit#search { border-radius: 16px; background: rgba(255,255,255,192); borde
 QLineEdit#search:focus { border: 1px solid #1471cf; }
 QWidget#inspector QScrollArea, QScrollArea#inspector_scroll, QScrollArea#inspector_scroll QWidget#fields { background: transparent; border: none; }
 QWidget#inspector QGroupBox, QWidget#inspector QGroupBox::title { background: transparent; }
-QTableWidget { background: #ffffff; border: none; selection-background-color: #e6f1ff; selection-color: #143b68; }
+QTableView { background: #ffffff; border: none; selection-background-color: #e6f1ff; selection-color: #143b68; }
 QHeaderView::section { background: #f4f7fa; border: none; padding: 7px; font-weight: 600; color: #40576c; }
 QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: #b4c8dc; }
 QSlider::sub-page:horizontal { background: #0766c9; border-radius: 2px; }

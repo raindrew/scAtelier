@@ -14,11 +14,12 @@ from PySide6.QtCore import Qt, QSize, QUrl
 from PySide6.QtGui import QImage, QDesktopServices
 from PySide6.QtWidgets import QLabel, QTextBrowser, QVBoxLayout, QWidget, QGroupBox, QToolButton, QScrollArea, QFrame, QHBoxLayout, QSizePolicy
 
-from scatelier.engine.shared.i18n import t
+from scatelier.engine.shared.i18n import get_language, t
 from scatelier.engine.shared.output_files import MODULE_OUTPUT_DIRS
 from scatelier.gui.help_text import module_help, render_help_html
 from scatelier.gui.widgets.figure_viewer import FigureViewer
-from scatelier.gui.widgets.chrome import icon
+from scatelier.gui.widgets.chrome import icon, tool
+from scatelier.gui.widgets.result_table import ResultTable
 from scatelier.gui.widgets.controls import NoWheelComboBox
 from scatelier.gui.widgets.param_editor import ParamEditor
 
@@ -26,6 +27,8 @@ from scatelier.gui.widgets.param_editor import ParamEditor
 def _figure_label(path):
     stem = Path(path).stem
     key = stem.lower()
+    if key.startswith("violin_panel_"):
+        return t("Violin plot {number}").format(number=key.rsplit("_", 1)[-1])
     for suffix, label in (("qc_violin", "QC distributions"), ("qc_scatter", "QC scatter"),
                           ("umap_clusters", "UMAP by cluster"), ("umap_sample", "UMAP by sample")):
         if key.endswith(suffix):
@@ -35,6 +38,12 @@ def _figure_label(path):
 
 def _summary_message(module, message, metrics):
     # Only replace recognized headlines; preserve custom output and diagnostics.
+    if module == "s06_cell_cycle" and message.startswith(("Cell cycle scored:", "细胞周期各阶段细胞数：")):
+        counts = metrics.get("phase_counts", {})
+        if isinstance(counts, dict) and counts and all(isinstance(n, int) for n in counts.values()):
+            sep = "：" if get_language() == "zh" else ": "
+            return t("Cell cycle scored: {counts}").format(
+                counts=" · ".join(f"{phase}{sep}{n:,}" for phase, n in counts.items()))
     templates = {
         "s02_qc": ("QC preview:", "QC preview: {n_flagged:,} flagged out of {n_cells_before:,}. Apply in Filter Cells."),
         "s03_doublets": ("Detected ", "{total_doublets:,} doublets among {tested_cells:,} tested cells. Untested: {untested_cells:,}."),
@@ -44,6 +53,7 @@ def _summary_message(module, message, metrics):
         "s08_clustering": ("Leiden (r=", "Leiden: {n_clusters} clusters at resolution {resolution}."),
         "s09_markers": ("Marker detection:", "Significant markers: {n_markers:,}."),
         "s10_annotation": ("Annotated ", "{n_cell_types} cell types annotated using {method}."),
+        "s15_genepanel": ("Generated ", "Generated {n_figures} figures for {n_genes} genes."),
     }
     if module not in templates or not message.startswith(templates[module][0]):
         return t(message)
@@ -125,6 +135,19 @@ class AnalysisWorkspace(QWidget):
         self.actions = QHBoxLayout()
         self.actions.addWidget(self.help_toggle)
         self.actions.addStretch()
+        self.table = None
+        if module_id in {"s09_markers", "s10_annotation"}:
+            self.table = ResultTable()
+            self.table_toggle = tool("Table2", "Table", False)
+            self.table_toggle.setText(t("Table"))
+            self.table_toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            self.table_toggle.setFixedWidth(96)
+            self.table_toggle.toggled.connect(lambda _: self._toggle_help(self.help_toggle.isChecked()))
+            self.save_table = tool("Download", "Save table")
+            self.save_table.clicked.connect(self.table.save_csv)
+            for button in (self.table_toggle, self.save_table):
+                self.actions.addWidget(button)
+                button.hide()
         if self.module_id not in {"s08_clustering", "s02_qc"}:
             self.actions.addWidget(self.figure_viewer.tools)
             self.figure_viewer.tools.hide()
@@ -142,13 +165,27 @@ class AnalysisWorkspace(QWidget):
         layout.addWidget(self.param_editor)
         layout.addWidget(self.status_label)
         layout.addWidget(self.result_summary)
+        if self.table is not None:
+            layout.addWidget(self.table, stretch=1)
         layout.addWidget(self.figure_viewer, stretch=1)
-        layout.setAlignment(Qt.AlignTop)
+        if self.table is None:
+            layout.setAlignment(Qt.AlignTop)
 
     def _toggle_help(self, expanded):
         self.intro.setVisible(not expanded and self.result_summary.isHidden())
-        self.figure_viewer.setVisible(not expanded and self._has_figure)
-        self.figure_viewer.tools.setVisible(not expanded and self._has_figure)
+        viewing = False
+        if self.table is not None:
+            available = self.table.model() is not None
+            viewing = available and (not self._has_figure or self.table_toggle.isChecked())
+            self.table_toggle.setVisible(available and self._has_figure and not expanded)
+            self.table_toggle.setText(t("Figures") if viewing else t("Table"))
+            self.table_toggle.setIcon(icon("Images" if viewing else "Table2"))
+            self.table_toggle.setToolTip(self.table_toggle.text())
+            self.table_toggle.setAccessibleName(self.table_toggle.text())
+            self.table.setVisible(viewing and not expanded)
+            self.save_table.setVisible(viewing and not expanded)
+        self.figure_viewer.setVisible(not expanded and self._has_figure and not viewing)
+        self.figure_viewer.tools.setVisible(not expanded and self._has_figure and not viewing)
         if not self.result_summary.isHidden():
             self.result_summary.setMaximumHeight(120 if expanded else self._summary_height)
 
@@ -215,7 +252,12 @@ class AnalysisWorkspace(QWidget):
         lines: list[str] = []
         if messages:
             messages[0] = _summary_message(self.module_id, messages[0], {**artifacts, **metrics})
-        lines.extend(messages)
+        lines.extend(t(message) for message in messages)
+        if self.module_id == "s03_doublets" and artifacts.get("qc_excluded"):
+            lines.append(t("{count:,} untested cells were flagged by QC. Apply exclusions in Filter Cells.").format(
+                count=artifacts["qc_excluded"]))
+        if self.module_id == "s19_export" and artifacts.get("upstream_notes"):
+            lines.append(t("Earlier analyses to review:") + " " + "; ".join(artifacts["upstream_notes"]))
         lines.extend([f"{t('Warning')}: {t(w)}" for w in warnings])
         lines.extend([f"{t('Error')}: {t(e)}" for e in errors])
 
@@ -249,7 +291,9 @@ class AnalysisWorkspace(QWidget):
                    if key not in {"analysis_run_id", "run_output_dir", "execution_seconds", "data_save_seconds"}}
         metrics = {key: value for key, value in metrics.items()
                    if isinstance(value, (int, float, bool)) or (isinstance(value, str) and len(value) < 96 and "/" not in value)}
-        if metrics and not (self.module_id == "s10_annotation" and artifacts.get("mapping_scope") == "summary_only"):
+        summarized = {"s02_qc", "s03_doublets", "s04_filter", "s05_normalize", "s06_cell_cycle",
+                      "s07_batch", "s08_clustering", "s09_markers", "s10_annotation", "s11_modules", "s15_genepanel"}
+        if metrics and (self.module_id not in summarized or not messages):
             lines.append(f"{t('Metrics')}:")
             lines.extend([f"- {key}: {value}" for key, value in metrics.items()])
 
@@ -263,8 +307,19 @@ class AnalysisWorkspace(QWidget):
             self.result_summary.verticalScrollBar().setValue(0)
         self._summary_height = self.result_summary.maximumHeight()
         self.result_summary.show()
+        if self.table is not None:
+            if status not in {"success", "warning"}:
+                self.table.clear()
+            elif self.table.load(self.module_id, artifacts, self._project_output_dir()):
+                self._summary_height = 76
+            self.table_toggle.setChecked(True)
+            self._toggle_help(False)
 
     def clear_results(self):
+        if self.table is not None:
+            self.table.clear()
+            self.table_toggle.hide()
+            self.save_table.hide()
         self.figure_choice.clear()
         self.figure_choice.hide()
         self._has_figure = False

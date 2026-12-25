@@ -21,6 +21,7 @@ from scipy.sparse import issparse, csr_matrix
 from scatelier.engine.base import BaseModule, StepResult
 from scatelier.engine.params import ParamDefinition
 from scatelier.engine.registry import register
+from scatelier.engine.shared.scanpy_inputs import expression_input, io as scanpy_io
 from scatelier.engine.shared.utils import ensure_dir
 
 
@@ -487,7 +488,7 @@ class S02QC(BaseModule):
                 progress.step_start(100, "Calculating quality metrics; all cells are retained...")
             sc.pp.calculate_qc_metrics(
                 ad, qc_vars=["mt", "ribo", "hb"], percent_top=None,
-                layer=layer, log1p=True, inplace=True,
+                log1p=True, **expression_input(sc.pp.calculate_qc_metrics, layer, qc=True),
             )
             qc_params = dict(params)
             qc_params["_sample_qc_params"] = {
@@ -573,9 +574,9 @@ class S02QC(BaseModule):
             path = sample.get("data_path", sample.get("path", ""))
             data_type = sample.get("data_type", "10X")
             if path.lower().endswith(".h5ad"):
-                ad = sc.read_h5ad(path)
+                ad = scanpy_io.read_h5ad(path)
             elif path.lower().endswith(".h5"):
-                ad = sc.read_10x_h5(path)
+                ad = scanpy_io.read_10x_h5(path)
             else:
                 if data_type == "Sparse Bundle Folder":
                     matrix, genes, barcodes = read_sparse_bundle_sample(path, sample.get("library_identity", ""), name)

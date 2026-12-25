@@ -71,8 +71,13 @@ def _aligned(frame, ids):
 
 
 def predict(data, model, threshold, majority_voting=False, block_size=2048):
-    import celltypist
-    from celltypist import models
+    import warnings
+    # CellTypist 1.7 imports Scanpy's deprecated version property at import time.
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message=r"`__version__` is deprecated.*scanpy",
+                                category=FutureWarning, module=r"celltypist\.classifier$")
+        import celltypist
+        from celltypist import models
 
     if block_size <= 0:
         raise ValueError("Invalid inference block size.")

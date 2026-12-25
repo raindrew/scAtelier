@@ -7,7 +7,7 @@ Each page is a QWidget that:
 """
 
 from typing import Any, Callable, Optional
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QTimer
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QGroupBox,
     QTextEdit, QPushButton, QFileDialog, QLineEdit, QScrollArea, QFrame, QToolButton, QDialog, QMenu,
@@ -87,8 +87,6 @@ class BasePage(QWidget):
 
 class HomePage(BasePage):
     """Home page with project and assistant settings."""
-
-    _lang_changing = False
 
     def __init__(self, parent=None):
         super().__init__(parent, scrollable=True)
@@ -181,17 +179,19 @@ class HomePage(BasePage):
         self._settings_box = settings_box
         settings_box.hide()
         self._settings_toggle.toggled.connect(settings_box.setVisible)
-        settings_layout = QHBoxLayout(settings_box)
-        settings_layout.setSpacing(16)
+        settings_layout = QVBoxLayout(settings_box)
+        selectors = QHBoxLayout()
+        settings_layout.addLayout(selectors)
 
         ui_lang_layout = QVBoxLayout()
         ui_lang_layout.addWidget(QLabel(t("UI Language")))
         self._ui_lang = NoWheelComboBox()
-        self._ui_lang.addItems(["en", "zh"])
-        self._ui_lang.setCurrentText(get_language())
-        self._ui_lang.currentTextChanged.connect(self._on_lang_change)
+        self._ui_lang.addItem("English", "en")
+        self._ui_lang.addItem("简体中文", "zh")
+        self._ui_lang.setCurrentIndex(self._ui_lang.findData(get_language()))
+        self._ui_lang.currentIndexChanged.connect(self._on_lang_change)
         ui_lang_layout.addWidget(self._ui_lang)
-        settings_layout.addLayout(ui_lang_layout)
+        selectors.addLayout(ui_lang_layout)
 
         llm_layout = QVBoxLayout()
         llm_layout.addWidget(QLabel(t("LLM Provider")))
@@ -200,12 +200,12 @@ class HomePage(BasePage):
         self._llm_provider.setCurrentText(load_config().get("llm_provider", "offline"))
         self._llm_provider.currentTextChanged.connect(self._on_llm_provider_change)
         llm_layout.addWidget(self._llm_provider)
-        settings_layout.addLayout(llm_layout)
+        selectors.addLayout(llm_layout)
 
         api_layout = QVBoxLayout()
         api_layout.addWidget(QLabel(t("API Key (optional)")))
         self._api_key = QLineEdit()
-        self._api_key.setPlaceholderText("sk-... or leave blank for env var")
+        self._api_key.setPlaceholderText(t("Leave blank to use the environment variable"))
         self._api_key.setEchoMode(QLineEdit.Password)
         api_layout.addWidget(self._api_key)
         privacy_note = QLabel(
@@ -221,6 +221,7 @@ class HomePage(BasePage):
         env_box = QGroupBox(t("Runtime Check"))
         env_box.hide()
         self._settings_toggle.toggled.connect(env_box.setVisible)
+        self._settings_toggle.toggled.connect(self.reveal_settings)
         env_layout = QVBoxLayout(env_box)
         self._env_status = QLabel(t("Run a quick environment check before starting a new analysis."))
         self._env_status.setWordWrap(True)
@@ -233,6 +234,10 @@ class HomePage(BasePage):
         self._refresh_environment_status()
 
         self._layout.addStretch()
+
+    def reveal_settings(self, expanded=True):
+        if expanded:
+            QTimer.singleShot(0, self, lambda: self._scroll_area.ensureWidgetVisible(self._settings_box, 0, 12))
 
     def set_project_context(self, ctx: Optional[AnalysisContext]) -> None:
         self._branch_selector.blockSignals(True)
@@ -277,11 +282,14 @@ class HomePage(BasePage):
                 lines.append(t("Embeddings:") + " " + ", ".join(map(str, ctx.adata.obsm.keys())))
         else:
             lines.append(t("Project selected. Load data in Project Setup."))
-        completed = sorted(ctx.completed_steps)
         failed = sorted(key for key in set(ctx.step_results) | set(ctx.plugin_data.get("analysis_attempts", {}))
                         if ctx.step_status(key) == "failed")
+        skipped = sorted(key for key in ctx.step_results if ctx.step_status(key) == "skipped")
+        completed = sorted(set(ctx.completed_steps).difference(failed, skipped))
         if completed:
             lines.append(t("Completed: {count} step(s)").format(count=len(completed)) + "  " + ", ".join(map(step_name, completed)))
+        if skipped:
+            lines.append(t("Skipped: {steps}").format(steps=", ".join(map(step_name, skipped))))
         if failed:
             lines.append(t("Failed:") + " " + ", ".join(map(step_name, failed)))
         if ctx.output_dir:
@@ -328,31 +336,36 @@ class HomePage(BasePage):
         save_config(cfg)
         self._refresh_environment_status()
 
-    def _on_lang_change(self, lang: str):
-        if self._lang_changing:
-            return
+    def _on_lang_change(self, index):
+        lang = self._ui_lang.itemData(index)
         if lang == get_language():
             return
         from PySide6.QtWidgets import QMessageBox
         window = self.window()
+        self._ui_lang.setCurrentIndex(self._ui_lang.findData(get_language()))
         if hasattr(window, "operation_in_progress") and window.operation_in_progress():
-            self._ui_lang.setCurrentText(get_language())
             QMessageBox.information(self, t("Running"), t("Wait for the current operation before changing language."))
             return
+        label = self._ui_lang.itemText(index)
         reply = QMessageBox.question(
             self, "Restart Required / 需要重启",
-            f"Language changed to {lang}.\nRestart now to apply?\n\n语言已更改为 {lang}，是否立即重启？",
+            f"Restart to switch to {label}?\n\n重启并切换至{label}？",
             QMessageBox.Yes | QMessageBox.No,
         )
         if reply == QMessageBox.Yes:
-            set_language(lang)
             import sys
             import os
-            os.execv(sys.executable, [sys.executable] + sys.argv)
-        else:
-            self._lang_changing = True
-            self._ui_lang.setCurrentText(get_language())
-            self._lang_changing = False
+            env = os.environ.copy()
+            if self.context and self.context.project_dir:
+                env["SCATELIER_RESUME_AFTER_LANGUAGE_CHANGE"] = self.context.project_dir
+            args = [] if getattr(sys, "frozen", False) else ["-m", "scatelier.gui.app"]
+            previous = get_language()
+            try:
+                set_language(lang)
+                os.execve(sys.executable, [sys.executable, *args], env)
+            except OSError as exc:
+                set_language(previous)
+                QMessageBox.warning(self, t("Error"), str(exc))
 
     def _open_llm(self):
         w = self.window()
@@ -677,7 +690,7 @@ class SetupPage(BasePage):
 
     def get_params(self) -> dict[str, Any]:
         return {
-            "data_type": self._data_type.currentText(),
+            "data_type": self._data_type.currentData(),
             "data_path": self._data_path.text(),
             "samples": self._sample_info.toPlainText(),
         }
@@ -955,7 +968,7 @@ class ClusterPage(AnalysisPage):
 
 class AnnotationPage(AnalysisPage):
     def __init__(self, parent=None):
-        super().__init__("s10_annotation", parent, scrollable=True)
+        super().__init__("s10_annotation", parent)
         self._add_interactive_annotation_tools("Interactive Cell Type Annotation")
         self._param_editor.set_choices("cluster_key", [])
         self._param_editor._widgets["method"].currentIndexChanged.connect(self.refresh_method)

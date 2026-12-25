@@ -31,6 +31,21 @@ scatelier studio
 
 **下次启动：** 回到同一个源码目录，运行 `.venv/bin/scatelier studio`。不必重新安装，也不必再次生成演示。
 
+## Linux 测试环境
+
+桌面版的目标平台仍是 macOS。Linux 测试需要图形桌面，不要使用 Mac 的依赖约束文件。先在源码目录运行第一行，只检查、不安装。若提示缺少编译器或 Python 头文件，补齐后重新检查，再继续。
+
+```bash
+python3.13 scripts/check_linux_install.py
+python3.13 -m venv .venv
+source .venv/bin/activate
+python -m pip install --timeout 120 --retries 5 ".[full]"
+python -m pip check
+scatelier studio
+```
+
+Debian 13 自带的 Python 3.13 可通过 apt 补装 `build-essential python3.13-dev python3.13-venv`。图形界面可能还需要 `libegl1 libopengl0 libxkbcommon-x11-0 libxcb-cursor0`，中文字体可安装 `fonts-noto-cjk`。编译环境检查通过不代表图形界面已经可用。
+
 ## 常见问题
 
 | 现象 | 处理 |

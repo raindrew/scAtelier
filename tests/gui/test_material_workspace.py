@@ -44,6 +44,7 @@ def test_live_view_keeps_search_table_and_current_data_in_sync(material_window):
     page = window._pages["s08_clustering"]
     view = page.map_view
     assert page.isVisible() and view.gene == "CD3D"
+    assert view.status.text().startswith(("CD3D:", "CD3D："))
     np.testing.assert_array_equal(view.positive, before[:, 6] > 0)
     page._mode.setCurrentIndex(1)
     assert view.table.isVisible() and view.controls.isHidden()
@@ -207,6 +208,99 @@ def test_home_starts_with_project_actions_not_provider_settings(material_window)
     assert home._ui_lang.isVisible() and home._llm_provider.isVisible()
 
 
+def test_settings_shortcut_and_language_restart_keep_project(material_window, monkeypatch):
+    import os
+    from scatelier.gui import pages
+
+    window = material_window
+    window._navigate_to_page("setup")
+    window.resize(1024, 700)
+    window._settings_btn.click()
+    QApplication.processEvents()
+    home = window._pages["home"]
+    combo = home._ui_lang
+    assert home.isVisible() and combo.isVisible()
+    assert [combo.itemText(i) for i in range(combo.count())] == ["English", "简体中文"]
+    assert not combo.visibleRegion().isEmpty()
+    calls = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.Yes)
+    monkeypatch.setattr(pages, "set_language", lambda lang: None)
+    monkeypatch.setattr(os, "execve", lambda exe, args, env: calls.append(env))
+    combo.setCurrentIndex(1 - combo.currentIndex())
+    assert calls[0]["SCATELIER_RESUME_AFTER_LANGUAGE_CHANGE"] == window.context.project_dir
+
+
+@pytest.mark.parametrize("language", ["zh", "en"])
+def test_hdf5_format_name_and_stored_identifier(material_window, monkeypatch, language):
+    from scatelier.gui.pages import SetupPage
+
+    monkeypatch.setattr(i18n, "_current_language", language)
+    page = SetupPage()
+    combo = page._data_type
+    combo.setCurrentIndex(combo.findData("10X HDF5 (.h5)"))
+    assert combo.currentText() == "10X HDF5 (.h5)"
+    combo.setItemText(combo.currentIndex(), "Translated")
+    assert page.get_params()["data_type"] == "10X HDF5 (.h5)"
+    page.deleteLater()
+
+
+def test_result_table_pages_saves_full_file_and_clears_with_log(material_window, tmp_path, monkeypatch):
+    from PySide6.QtCore import QModelIndex
+
+    window = material_window
+    window._navigate_to_page("s09_markers")
+    ws = window._pages["s09_markers"]._workspace
+    path = tmp_path / "outputs" / "all_markers.csv"
+    path.write_text("group,names,pvals_adj\n" + "2,MS4A1,0.0000147293\n" * 622)
+    ws.set_results(StepResult.ok(artifacts={"marker_csv": str(path)}))
+    model = ws.table.model()
+    assert ws.table.isVisible() and model.rowCount() == 200
+    assert model.index(0, 1).data() == "MS4A1"
+    model.fetchMore(QModelIndex())
+    assert model.rowCount() == 400
+    saved = tmp_path / "export.csv"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args: (str(saved), ""))
+    ws.save_table.click()
+    assert saved.read_bytes() == path.read_bytes()
+    window._log("Previous project")
+    window._set_context(AnalysisContext(project_dir=str(tmp_path / "next")), "Open")
+    assert model.file.closed and ws.table.model() is None
+    assert "Previous project" not in window._log_viewer.toPlainText()
+    assert "Previous project" not in window._log_messages
+
+
+def test_result_table_ignores_unregistered_or_external_files(material_window, tmp_path):
+    ws = material_window._pages["s10_annotation"]._workspace
+    path = tmp_path / "cell_type_summary.csv"
+    path.write_text("cell_type,n_cells,pct\nB,88,12.1\n")
+    link = tmp_path / "outputs" / path.name
+    link.symlink_to(path)
+    for artifacts in ({}, {"tables": [str(path)]}, {"tables": [str(link)]}):
+        ws.set_results(StepResult.ok(artifacts=artifacts))
+        assert ws.table.model() is None
+    link.unlink()
+    link.write_bytes(path.read_bytes())
+    ws.set_results(StepResult.ok(artifacts={"tables": [str(link)]}))
+    assert ws.table.model().index(0, 0).data() == "B"
+    ws.help_toggle.click()
+    assert ws.table.isHidden() and ws.save_table.isHidden()
+
+
+def test_chinese_summaries_for_older_projects(material_window, monkeypatch):
+    monkeypatch.setattr(i18n, "_current_language", "zh")
+    assert i18n.t("&File") == "文件"
+    ws = material_window._pages["s06_cell_cycle"]._workspace
+    ws.set_results(StepResult.ok(messages=["Cell cycle scored: {'G1': np.int64(479)}"],
+                                 metrics={"phase_counts": {"G1": 479, "G2M": 238}}))
+    result = ws.result_summary.toPlainText()
+    assert "G1：479" in result and "G2M：238" in result and "np.int" not in result
+    ws = material_window._pages["s15_genepanel"]._workspace
+    ws.set_results(StepResult.ok(messages=["Generated 5 figures for 4 genes"],
+                                 metrics={"n_figures": 5, "n_genes": 4}))
+    result = ws.result_summary.toPlainText()
+    assert "Generated" not in result and "5" in result and "4" in result
+
+
 def test_assistant_can_close_and_reopen_without_losing_messages(material_window):
     window = material_window
     window._assistant_btn.click()
@@ -290,6 +384,11 @@ def test_home_lists_every_completed_step(material_window, monkeypatch, language)
     summary = material_window._pages["home"]._project_summary(context)
     assert i18n.t("Completed: {count} step(s)").format(count=9) in summary
     assert all(name in summary for name in context.completed_steps)
+    context.step_results["custom_2"] = {"status": "skipped"}
+    context.plugin_data["analysis_attempts"] = {"custom_3": {"status": "interrupted"}}
+    summary = material_window._pages["home"]._project_summary(context)
+    assert i18n.t("Completed: {count} step(s)").format(count=7) in summary
+    assert summary.count("custom_2") == summary.count("custom_3") == 1
 
 
 def test_soupx_setup_requires_consent_and_does_not_start_analysis(material_window, monkeypatch):

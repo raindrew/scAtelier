@@ -17,6 +17,7 @@ from scatelier.engine.base import BaseModule, StepResult
 from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
+from scatelier.engine.shared.scanpy_inputs import expression_input
 from scatelier.engine.shared.annotation_state import cluster_basis
 
 
@@ -142,12 +143,11 @@ class S09MarkerGenes(BaseModule):
             rank_adata,
             groupby=cluster_key,
             method="wilcoxon",
-            use_raw=False,
-            layer=expression_layer,
             tie_correct=True,
             corr_method="benjamini-hochberg",
             pts=True,
             rankby_abs=not only_pos,
+            **expression_input(sc.tl.rank_genes_groups, expression_layer),
         )
 
         if progress:

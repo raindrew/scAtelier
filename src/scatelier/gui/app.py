@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 
 from scatelier import __version__
@@ -46,6 +47,9 @@ def main():
     app = create_app()
     window = MainWindow()
     window.show()
+    project = os.environ.pop("SCATELIER_RESUME_AFTER_LANGUAGE_CHANGE", "")
+    if project:
+        window.open_project_folder(project)
     sys.exit(app.exec())
 
 

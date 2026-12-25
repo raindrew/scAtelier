@@ -101,9 +101,16 @@ def main():
     def dialog(_parent, title, text, *args, **kwargs):
         dialogs.append({"title": title, "text": text})
 
+    def confirm_folder(_parent, title, message, *args):
+        if title == i18n.t("Create Project") and str(project) in message:
+            return QMessageBox.Yes
+        dialog(_parent, title, message)
+        return QMessageBox.No
+
     report()
     try:
         with patch.object(QFileDialog, "getExistingDirectory", lambda *args: str(project)), \
+                patch.object(QMessageBox, "question", confirm_folder), \
                 patch.object(QMessageBox, "warning", dialog), patch.object(QMessageBox, "critical", dialog):
             QTest.mouseClick(window._pages["home"]._new_project_btn, Qt.LeftButton)
             app.processEvents()
@@ -113,7 +120,6 @@ def main():
             setup._data_path.setText(str(source))
             setup._sample_name.setText("public_pbmc")
             setup._sample_group.setText("PBMC")
-            setup._load_mode.setCurrentIndex(setup._load_mode.findData("memory"))
             QTest.mouseClick(setup._load_btn, Qt.LeftButton)
             wait_finished(setup._load_worker, lambda: setup._load_worker is not None)
             context = window._context
@@ -124,9 +130,12 @@ def main():
 
             for module_id, overrides in (
                 ("s02_qc", {}), ("s03_doublets", {}), ("s04_filter", {}),
-                ("s05_normalize", {}), ("s07_batch", {"batch_enabled": False}),
+                ("s05_normalize", {}), ("s06_cell_cycle", {}),
+                ("s07_batch", {} if args.pbmc_reference else {"batch_enabled": False}),
                 ("s08_clustering", {}), ("s09_markers", {}),
                 ("s10_annotation", {"method": "pbmc_reference" if args.pbmc_reference else "score_cluster"}),
+                *([("s11_modules", {}), ("s15_genepanel", {"genes": "MS4A1,CD79A,CD3D,LYZ"})]
+                  if args.pbmc_reference else []),
                 ("s19_export", {}),
             ):
                 window._navigate_to_page(module_id)
@@ -152,6 +161,29 @@ def main():
                 if module_id == "s02_qc":
                     qc_summary = window._pages[module_id]._workspace.result_summary.toPlainText().splitlines()[0]
                     assert qc_summary.startswith("质控预览" if args.language == "zh" else "QC preview:")
+                if module_id == "s06_cell_cycle":
+                    assert "np.int" not in page._workspace.result_summary.toPlainText()
+                if args.pbmc_reference and module_id in {"s09_markers", "s10_annotation"}:
+                    ws = page._workspace
+                    assert ws.table.isVisible() and ws.table.model().rowCount()
+                    if module_id == "s10_annotation" and ws.table_toggle.isVisible():
+                        QTest.mouseClick(ws.table_toggle, Qt.LeftButton)
+                        app.processEvents()
+                        assert ws.figure_viewer.isVisible() and not ws.table.isVisible()
+                        QTest.mouseClick(ws.table_toggle, Qt.LeftButton)
+                        app.processEvents()
+                        assert ws.table.isVisible() and not ws.figure_viewer.isVisible()
+                if module_id == "s15_genepanel":
+                    ws = page._workspace
+                    for index in range(ws.figure_choice.count()):
+                        if "violin_panel_" in ws.figure_choice.itemData(index):
+                            ws._choose_figure(index)
+                            app.processEvents()
+                            break
+                if module_id == "s19_export" and result["artifacts"].get("upstream_notes"):
+                    assert i18n.t("Earlier analyses to review:") in page._workspace.result_summary.toPlainText()
+                # Wait for queued layout requests before recording the visible result.
+                QTest.qWait(100)
                 window.grab().save(str(output / f"{module_id}.png"))
                 report()
 

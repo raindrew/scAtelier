@@ -67,7 +67,7 @@ class S06CellCycle(BaseModule):
             sc.tl.score_genes_cell_cycle(
                 adata, s_genes=s_present, g2m_genes=g2m_present
             )
-            phase_counts = dict(adata.obs["phase"].value_counts())
+            phase_counts = {str(k): int(v) for k, v in adata.obs["phase"].value_counts().items()}
         else:
             phase_counts = {"Unknown": adata.n_obs}
             adata.obs["phase"] = "Unknown"
@@ -90,7 +90,8 @@ class S06CellCycle(BaseModule):
             if progress:
                 progress.step_progress(60, "No regression variables selected")
 
-        summary = (t("Cell cycle scored: {counts}").format(counts=phase_counts) if cc_ok else
+        counts = " · ".join(f"{key}: {count:,}" for key, count in phase_counts.items())
+        summary = (t("Cell cycle scored: {counts}").format(counts=counts) if cc_ok else
                    t("Not enough S/G2M markers. Phase is Unknown and cell-cycle scores are unavailable."))
         if progress:
             progress.step_complete(summary)
@@ -100,7 +101,7 @@ class S06CellCycle(BaseModule):
             adata=adata,
             messages=[summary] if cc_ok else [],
             artifacts={
-                "phase_counts": {str(k): int(v) for k, v in phase_counts.items()},
+                "phase_counts": phase_counts,
                 "regressed": regress_keys,
                 "s_genes_found": len(s_present),
                 "g2m_genes_found": len(g2m_present),

@@ -139,8 +139,10 @@ class S15GenePanel(BaseModule):
                 if not batch:
                     continue
 
+                groups = adata.obs[celltype_col].nunique()
                 sc.pl.stacked_violin(
                     adata, batch, groupby=celltype_col,
+                    figsize=(max(7, 3 + len(batch) * 1.05), min(32, max(4, 1.6 + groups * .54))),
                     layer=expression_layer, use_raw=False, show=False,
                 )
                 fig = plt.gcf()
@@ -148,7 +150,6 @@ class S15GenePanel(BaseModule):
                     for label in ax.get_xticklabels():
                         label.set_rotation(45)
                         label.set_ha("right")
-                fig.set_size_inches(14, max(5, len(batch)*0.5))
                 fig.savefig(
                     f"{panel_dir}/violin_panel_{batch_start//max_per_fig+1}.pdf",
                     bbox_inches='tight',

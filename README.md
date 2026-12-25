@@ -50,6 +50,27 @@ The first analysis can take longer while libraries initialize. Use a new
 destination each time; existing folders are never replaced. To launch again
 from the source folder, run `.venv/bin/scatelier studio`.
 
+## Linux testing only
+
+macOS is the desktop target. For a Linux test machine use a desktop session
+and **do not** apply the Mac constraints. Run the check from the source folder
+before installation. It lists missing build tools or Python headers without
+changing your system. Fix any missing prerequisites and repeat the check.
+
+```bash
+python3.13 scripts/check_linux_install.py
+python3.13 -m venv .venv
+source .venv/bin/activate
+python -m pip install --timeout 120 --retries 5 ".[full]"
+python -m pip check
+scatelier studio
+```
+
+On Debian 13 with system Python 3.13, install `build-essential python3.13-dev
+python3.13-venv` with apt if needed. Qt may also need `libegl1 libopengl0
+libxkbcommon-x11-0 libxcb-cursor0` and `fonts-noto-cjk` for Chinese. A successful
+build check alone does not test the display.
+
 ## Work with your own data
 
 Create a separate project on **Home**, then select **Project Setup** to load

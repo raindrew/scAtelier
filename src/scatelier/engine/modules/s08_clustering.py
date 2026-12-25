@@ -13,6 +13,7 @@ from scatelier.engine.base import BaseModule, StepResult
 from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
+from scatelier.engine.shared.scanpy_inputs import neighbor_input
 from scatelier.engine.shared.i18n import t
 from scatelier.engine.shared.utils import ensure_dir, validate_fuzzy_graph
 
@@ -131,8 +132,8 @@ class S08ClusteringUMAP(BaseModule):
                 adata,
                 n_neighbors=min(int(n_neighbors), max(2, adata.n_obs - 1)),
                 n_pcs=min(int(n_pcs), rep_dims),
-                use_rep=use_rep,
                 random_state=random_seed,
+                **neighbor_input(use_rep),
             )
         if progress:
             graph_label = "BBKNN graph reused" if reuse_bbknn else f"Graph built from {use_rep}"

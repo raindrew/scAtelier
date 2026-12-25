@@ -136,11 +136,13 @@ class S19Export(BaseModule):
             if failed_attempts:
                 warnings.append(t("The latest attempt failed. Showing the previous saved result."))
             labels = {"failed": "Failed", "warning": "Completed with warnings", "skipped": "Skipped"}
+            upstream = []
             for key in problem_steps:
                 module = get_module(key)
                 name = t(module.name) if module else key
                 status = state["step_results"][key]["status"]
-                warnings.append(f"{name}: {t(labels[status])}")
+                upstream.append(f"{name}: {t(labels[status])}")
+            artifacts["upstream_notes"] = upstream
             if progress:
                 progress.step_progress(40, "Results collected")
             write_metadata(adata, stage)
@@ -187,7 +189,8 @@ class S19Export(BaseModule):
                 "Snapshot paths are project-relative or omitted. Review copied results, identifiers, metadata, free text "
                 "and optional scripts before sharing. Known credential fields are redacted; "
                 "this is not a general privacy or secret-removal tool. Citations are candidates for installed tools, not proof of usage.\n\n"
-                "## Export Warnings\n" + ("\n".join(f"- {warning}" for warning in warnings) or "- None") + "\n",
+                "## Upstream Steps to Review\n" + ("\n".join(f"- {note}" for note in upstream) or "- None") +
+                "\n\n## Export Warnings\n" + ("\n".join(f"- {warning}" for warning in warnings) or "- None") + "\n",
                 encoding="utf-8",
             )
             records = {item["path"]: item for item in copied}
