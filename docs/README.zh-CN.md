@@ -15,6 +15,7 @@ scAtelier 是面向 Mac 的单细胞 RNA 测序分析桌面软件。你可以从
 ```bash
 python3.13 -m venv .venv
 source .venv/bin/activate
+python -m pip install --upgrade "pip>=26.2"
 python -m pip install -c packaging/macos/requirements.txt ".[full]"
 python -m pip check
 scatelier demo "$HOME/scatelier-demo"
@@ -43,6 +44,7 @@ scatelier studio
 python3.13 scripts/check_linux_install.py
 python3.13 -m venv .venv
 source .venv/bin/activate
+python -m pip install --upgrade "pip>=26.2"
 python -m pip install --timeout 120 --retries 5 ".[full]"
 python -m pip check
 scatelier demo "$HOME/scatelier-demo"

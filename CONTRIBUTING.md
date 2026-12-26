@@ -11,6 +11,7 @@ Use native Python 3.13 on Apple Silicon. Linux CI also exercises Python
 ```bash
 python3.13 -m venv .venv
 source .venv/bin/activate
+python -m pip install --upgrade "pip>=26.2"
 python -m pip install -c packaging/macos/requirements.txt -e ".[full,dev]"
 python -m pip check
 python -m ruff check src tests scripts

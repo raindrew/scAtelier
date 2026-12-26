@@ -24,6 +24,7 @@ clone this repository. In Terminal, change into the folder containing
 ```bash
 python3.13 -m venv .venv
 source .venv/bin/activate
+python -m pip install --upgrade "pip>=26.2"
 python -m pip install -c packaging/macos/requirements.txt ".[full]"
 python -m pip check
 scatelier demo "$HOME/scatelier-demo"
@@ -74,6 +75,7 @@ changing your system. Fix any missing prerequisites and repeat the check.
 python3.13 scripts/check_linux_install.py
 python3.13 -m venv .venv
 source .venv/bin/activate
+python -m pip install --upgrade "pip>=26.2"
 python -m pip install --timeout 120 --retries 5 ".[full]"
 python -m pip check
 scatelier demo "$HOME/scatelier-demo"
