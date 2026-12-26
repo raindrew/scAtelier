@@ -71,7 +71,8 @@ advisories using [pip-audit](https://github.com/pypa/pip-audit) in a separate
 tool environment. This queries public package names and versions, not projects:
 
 ```bash
-pip-audit --no-deps --disable-pip -r packaging/macos/requirements.txt
+python -m pip install pip-audit==2.10.1
+python scripts/check_dependencies.py
 ```
 
 Investigate every finding and any skipped packages. The current open advisory

@@ -44,7 +44,7 @@ The assistant analysis step can save prompts and replies inside a local project.
 The standard result snapshot retains only its status. Never assume that copied
 files, metadata, optional scripts, logs or prior exports are anonymous.
 
-## Known dependency advisory (2026-12-25)
+## Known dependency advisory (2026-12-26)
 
 The Apple Silicon constraints include Pillow 13.0.0. GitHub lists
 [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
@@ -56,3 +56,9 @@ The application source has no direct use of ImageMath. This does not rule out
 indirect exposure, including through extensions. Avoid untrusted images and
 plugins. Recheck the upstream advisory before release and retest a fixed build
 when available. This finding has not been suppressed in the audit.
+
+The dependency check blocks tags, public builds and normal branch checks
+on any advisory. Only private `release/` branch evaluations can proceed
+with a visible warning for this exact Pillow pin and advisory while no fix
+is available. Skips, new findings or an available fix block that evaluation
+too. A green private check does not authorize making the repository public.

@@ -7,6 +7,8 @@ baseline, not a published release or a reconstructed release history.
 
 ### Included
 
+- Runtime dependency audit with full pin coverage and strict release checks.
+
 - A bilingual macOS desktop interface, single-cell RNA analysis, interactive
   expression browsing, project branches and per-run output directories.
 - Local regression tests, packaging checks and third-party attribution records.

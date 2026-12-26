@@ -19,6 +19,22 @@ from scatelier.engine.context import AnalysisContext
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def test_dependency_gate_is_strict_outside_private_review():
+    checker = runpy.run_path(str(ROOT / "scripts/check_dependencies.py"))
+    assess = checker["assess"]
+    pins = {"pillow==13.0.0"}
+    issue = {"id": "CVE-2026-137940", "aliases": [checker["ADVISORY"]], "fix_versions": []}
+    item = {"name": "pillow", "version": "13.0.0", "vulns": [issue]}
+    report = {"dependencies": [item]}
+    assert assess(report, pins)
+    assert not assess(report, pins, private_review=True)
+    for record in ([], [item, item], [{"name": "pillow", "skip_reason": "not found"}],
+                   [dict(item, vulns=[dict(issue, fix_versions=["13.1.0"])])],
+                   [dict(item, vulns=[issue, dict(issue, aliases=[], id="OTHER")])]):
+        assert assess({"dependencies": record}, pins, private_review=True)
+    assert not assess({"dependencies": [dict(item, vulns=[])]}, pins)
+
+
 def test_demo_reopens_and_will_not_replace_a_folder(tmp_path):
     runner = CliRunner()
     directory = tmp_path / "demo with spaces"
