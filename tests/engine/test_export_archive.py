@@ -98,6 +98,29 @@ def test_export_names_the_step_without_copying_diagnostics(project, monkeypatch)
     assert project.step_results[S11ModuleScores.module_id]["warnings"] == ["private input"]
 
 
+@pytest.mark.parametrize("include_params", [True, False])
+def test_export_keeps_step_and_attempt_diagnostics_local(project, include_params):
+    from scatelier.engine.runs import ATTEMPTS
+
+    project.record_step_failure("s14_gsea", "private-record in failure")
+    project.step_results["s09_markers"]["messages"] = ["private-record in progress"]
+    project.plugin_data[ATTEMPTS] = {
+        "s09_markers": {"status": "failed", "errors": ["private-record in retry"]},
+    }
+    project.save_project_file()
+    manifest = Path(project.project_dir, "project.scatelier")
+    original = manifest.read_bytes()
+    assert original.count(b"private-record") >= 3
+    with zipfile.ZipFile(run(project, include_params=include_params).artifacts["archive"]) as archive:
+        assert all(b"private-record" not in archive.read(name) for name in archive.namelist())
+        snapshot = json.loads(archive.read("project_snapshot.json"))
+        assert snapshot["step_results"]["s14_gsea"]["error_count"] == 1
+        assert snapshot["step_results"]["s09_markers"]["message_count"] == 1
+        attempt = snapshot["plugin_data"][ATTEMPTS]["s09_markers"]
+        assert attempt == {"status": "failed", "error_count": 1}
+    assert manifest.read_bytes() == original
+
+
 def test_export_retains_assistant_status_without_conversation(project):
     from scatelier.engine.runs import ATTEMPTS
 

@@ -41,7 +41,8 @@ the displayed query to NCBI, even when using the offline helper. Optional model
 downloads and R package installation also need network access.
 
 The assistant analysis step can save prompts and replies inside a local project.
-The standard result snapshot retains only its status. Never assume that copied
+The standard result snapshot retains only its status. Step and retry diagnostics
+are summarized as counts in the snapshot. Never assume that copied
 files, metadata, optional scripts, logs or prior exports are anonymous.
 
 ## Known dependency advisory (2026-12-26)

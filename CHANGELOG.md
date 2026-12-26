@@ -17,6 +17,9 @@ baseline, not a published release or a reconstructed release history.
 
 ### Fixed in source
 
+- Shared result snapshots keep step and retry diagnostics local, recording
+  counts instead of raw messages, warnings and failure details.
+
 - Untested doublet calls are missing in both checkpoint and CSV; older
   scAtelier checkpoints are corrected in memory without overwriting them.
   Run logs retain analysis warnings. Shared summaries report warning counts.

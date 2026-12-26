@@ -39,6 +39,15 @@ def _expected_batch_skip(module_id, item):
             or (info.get("batch_status") == "skipped" and info.get("batch_enabled") is False))
 
 
+def _without_diagnostics(record):
+    """Keep progress and failure details on the local machine, including retries."""
+    summary = dict(record)
+    for field in ("messages", "warnings", "errors"):
+        if field in summary:
+            summary[field.removesuffix("s") + "_count"] = len(summary.pop(field) or [])
+    return summary
+
+
 def _without_assistant_content(state):
     """Export status only. Prompts and model replies also occur in metrics and attempts."""
     def status_only(records):
@@ -50,7 +59,8 @@ def _without_assistant_content(state):
 
     plugin = dict(state.get("plugin_data") or {})
     if ATTEMPTS in plugin:
-        plugin[ATTEMPTS] = status_only(plugin[ATTEMPTS])
+        plugin[ATTEMPTS] = {key: _without_diagnostics(item)
+                            for key, item in status_only(plugin[ATTEMPTS]).items()}
     return {**state, "step_results": status_only(state.get("step_results")),
             "params": {k: v for k, v in (state.get("params") or {}).items() if k != "s20_llm"},
             "plugin_data": plugin}
@@ -227,11 +237,7 @@ class S19Export(BaseModule):
             for key, value in (snapshot["step_results"] or {}).items():
                 if key == self.module_id:
                     continue
-                step = dict(value)
-                # Preflight diagnostics may include sample names or user paths.
-                if "warnings" in step:
-                    step["warning_count"] = len(step.pop("warnings") or [])
-                steps[key] = step
+                steps[key] = _without_diagnostics(value)
             snapshot["step_results"] = steps
             snapshot.update(project_dir=str(project), output_dir=str(source_output))
             snapshot["completed_steps"] = [key for key in state.get("completed_steps", []) if key != self.module_id]
