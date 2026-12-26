@@ -86,7 +86,8 @@ def test_worker_rechecks_dependencies_before_using_old_graph(tmp_path, mini_adat
     app.processEvents()
 
 
-def test_assistant_does_not_carry_sensitive_state_to_another_provider_or_project(monkeypatch):
+def test_assistant_does_not_carry_sensitive_state_to_another_provider_or_project(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
     app = QApplication.instance() or QApplication([])
     monkeypatch.setattr("scatelier.gui.pages.save_config", lambda cfg: None)
     window = MainWindow()
@@ -100,6 +101,7 @@ def test_assistant_does_not_carry_sensitive_state_to_another_provider_or_project
     window._llm_panel._input.setText("private draft")
     window._llm_panel.show_response("another response")
     window._set_context(AnalysisContext(), "Test")
+    assert not (tmp_path / "outputs").exists() and not window.context.output_dir
     assert not window._llm_panel._input.text()
     assert "another response" not in window._llm_panel._chat_display.toPlainText()
     window.close()

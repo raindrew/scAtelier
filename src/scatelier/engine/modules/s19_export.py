@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import hashlib
+import re
 import tempfile
 import zipfile
 from datetime import datetime
@@ -22,7 +23,7 @@ from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import get_module, register
 from scatelier.engine.runs import ATTEMPTS, source_output_root
-from scatelier.engine.shared.i18n import t
+from scatelier.engine.shared.i18n import get_language, t
 
 from scatelier.engine.citations import candidate_references, generate_bibtex
 
@@ -62,6 +63,77 @@ def _detect_installed_packages() -> dict[str, str]:
 
 def _generate_bibtex(installed: dict[str, str], state=None) -> str:
     return generate_bibtex(installed, state)
+
+
+def _analysis_summary(snapshot, adata, upstream, warnings):
+    steps = snapshot["step_results"]
+    annotation = steps.get("s10_annotation", {}).get("artifacts") or {}
+    trained = str(annotation.get("sklearn_training", ""))
+    runtime = str(annotation.get("sklearn_runtime", ""))
+    model_note = []
+    # Only emit structured version identifiers, never the raw warning text.
+    version = r"[0-9][0-9a-zA-Z.+-]{0,39}"
+    if re.fullmatch(version, runtime) and re.fullmatch(rf"{version}(?:, {version})?", trained):
+        model_note.append("- " + t("Model trained with scikit-learn {trained}; runtime {runtime}. Review predictions.").format(
+            trained=trained, runtime=runtime))
+    if get_language() == "zh":
+        labels = {"success": "Complete", "failed": "Failed", "warning": "Completed with warnings", "skipped": "Skipped"}
+        statuses = "\n".join(f"- {k}: {t(labels.get(v.get('status'), 'Unknown'))}"
+                             for k, v in sorted(steps.items())) or "- 暂无记录"
+        review = [f"- {k}: {v['warning_count']} 条（详见本地项目）"
+                  for k, v in steps.items() if v.get("warning_count")]
+        review.extend(model_note)
+        branch = snapshot["branch_name"]
+        if branch == "Main" and snapshot["active_branch"] == "main":
+            branch = t("Main")
+        ranking = ("\n\n## 标记基因排序\nall_markers.csv 按 Wilcoxon 得分排序（双侧时取绝对值）。"
+                   "top_markers.csv 按 log2 倍数变化的绝对值排序，每群最多 10 个。"
+                   "极小的 P 值可能因数值下溢记为 0，不代表真实概率为零。"
+                   "具体检验与排序设置见 marker_provenance.json。" if "s09_markers" in steps else "")
+        return (
+            f"# scAtelier 分析结果\n\n日期：{datetime.now().isoformat()}\n\n"
+            f"分支：{branch} ({snapshot['active_branch']})\n\n"
+            f"细胞数：{adata.n_obs if adata is not None else '无数据'}\n\n"
+            f"特征数：{adata.n_vars if adata is not None else '无数据'}\n\n"
+            f"## 步骤记录\n{statuses}\n\n## 归档范围\n"
+            "本归档是结果快照，不是可重新打开的项目或可执行的复现包。"
+            "不含表达矩阵和源数据，请保留原始项目和输入文件。仅收录当前有效步骤已登记的结果，"
+            "不含未登记或已失效的产物。快照不代表独立生物学验证。助手分析仅记录状态。\n\n"
+            "如有细胞和特征元数据、UMAP 或 tSNE 坐标，则一同收录。快照使用项目相对路径或省略路径。"
+            "分享前请检查结果、标识符、元数据、自由文本及可选脚本。已遮盖已知凭据字段，但不保证全面脱敏。"
+            "参考文献是已安装工具的候选引用，不代表实际使用。\n\n"
+            "## 需复核的上游步骤\n" + ("\n".join(f"- {note}" for note in upstream) or "- 无") +
+            "\n\n## 分析警告记录\n" + ("\n".join(review) or "- 无") + ranking +
+            "\n\n## 归档警告\n" + ("\n".join(f"- {warning}" for warning in warnings) or "- 无") + "\n"
+        )
+    statuses = "\n".join(f"- {key}: {value.get('status', 'unknown')}" for key, value in sorted(snapshot["step_results"].items())) or "- No recorded steps"
+    review = [f"- {key}: {result['warning_count']} (see local project)"
+              for key, result in steps.items() if result.get("warning_count")]
+    review.extend(model_note)
+    ranking = ("\n\n## Marker ranking\nall_markers.csv: Wilcoxon score (absolute for two-sided ranking). "
+               "top_markers.csv: 10 per cluster by absolute log2 fold change. "
+               "Very small P values can underflow to 0; these are not exact zero probabilities. "
+               "See marker_provenance.json for the run-specific ordering."
+               if "s09_markers" in steps else "")
+    return (
+        f"# scAtelier Results\n\nDate: {datetime.now().isoformat()}\n\n"
+        f"Branch: {snapshot['branch_name']} ({snapshot['active_branch']})\n\n"
+        f"Cells: {adata.n_obs if adata is not None else 'N/A'}\n\nFeatures: {adata.n_vars if adata is not None else 'N/A'}\n\n"
+        f"## Recorded Steps\n{statuses}\n\n## Scope\n"
+        "This is a results snapshot, not a reopenable project or an executable reproduction. "
+        "Expression matrices and source data are not included. Keep the original project and source files. "
+        "Only registered results of current completed steps are collected; unregistered and invalidated outputs are excluded. "
+        "The snapshot records existing results, not independent biological validation. "
+        "Only status is included for the assistant analysis step.\n\n"
+        "Cell/feature metadata and UMAP/tSNE coordinates are included when available. "
+        "Snapshot paths are project-relative or omitted. Review copied results, identifiers, metadata, free text "
+        "and optional scripts before sharing. Known credential fields are redacted; "
+        "this is not a general privacy or secret-removal tool. Citations are candidates for installed tools, not proof of usage.\n\n"
+        "## Upstream Steps to Review\n" + ("\n".join(f"- {note}" for note in upstream) or "- None") +
+        "\n\n## Recorded Analysis Warnings\n" + ("\n".join(review) or "- None") +
+        ranking +
+        "\n\n## Export Warnings\n" + ("\n".join(f"- {warning}" for warning in warnings) or "- None") + "\n"
+    )
 
 
 @register
@@ -184,32 +256,8 @@ class S19Export(BaseModule):
             if params.get("include_source", False):
                 collect_scripts(project, stage / "project_scripts.zip", source_output)
                 artifacts["project_scripts_zip"] = str(destination / "project_scripts.zip")
-            statuses = "\n".join(f"- {key}: {value.get('status', 'unknown')}" for key, value in sorted(snapshot["step_results"].items())) or "- No recorded steps"
-            review = [f"- {key}: {result['warning_count']} (see local project)"
-                      for key, result in snapshot["step_results"].items() if result.get("warning_count")]
-            ranking = ("\n\n## Marker ranking\nall_markers.csv: Wilcoxon score (absolute for two-sided ranking). "
-                       "top_markers.csv: 10 per cluster by absolute log2 fold change. "
-                       "See marker_provenance.json for the run-specific ordering."
-                       if "s09_markers" in snapshot["step_results"] else "")
             (stage / "analysis_summary.md").write_text(
-                f"# scAtelier Results\n\nDate: {datetime.now().isoformat()}\n\n"
-                f"Branch: {snapshot['branch_name']} ({snapshot['active_branch']})\n\n"
-                f"Cells: {adata.n_obs if adata is not None else 'N/A'}\n\nFeatures: {adata.n_vars if adata is not None else 'N/A'}\n\n"
-                f"## Recorded Steps\n{statuses}\n\n## Scope\n"
-                "This is a results snapshot, not a reopenable project or an executable reproduction. "
-                "Expression matrices and source data are not included. Keep the original project and source files. "
-                "Only registered results of current completed steps are collected; unregistered and invalidated outputs are excluded. "
-                "The snapshot records existing results, not independent biological validation. "
-                "Only status is included for the assistant analysis step.\n\n"
-                "Cell/feature metadata and UMAP/tSNE coordinates are included when available. "
-                "Snapshot paths are project-relative or omitted. Review copied results, identifiers, metadata, free text "
-                "and optional scripts before sharing. Known credential fields are redacted; "
-                "this is not a general privacy or secret-removal tool. Citations are candidates for installed tools, not proof of usage.\n\n"
-                "## Upstream Steps to Review\n" + ("\n".join(f"- {note}" for note in upstream) or "- None") +
-                "\n\n## Recorded Analysis Warnings\n" + ("\n".join(review) or "- None") +
-                ranking +
-                "\n\n## Export Warnings\n" + ("\n".join(f"- {warning}" for warning in warnings) or "- None") + "\n",
-                encoding="utf-8",
+                _analysis_summary(snapshot, adata, upstream, warnings), encoding="utf-8",
             )
             records = {item["path"]: item for item in copied}
             for path in sorted(stage.rglob("*")):

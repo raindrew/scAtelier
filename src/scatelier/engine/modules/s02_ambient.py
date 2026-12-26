@@ -16,6 +16,7 @@ from scatelier.engine.params import ParamDefinition
 from scatelier.engine.registry import register
 from scatelier.engine.rbridge.manager import RManager
 from scatelier.engine.shared.qc import count_source
+from scatelier.engine.shared.scanpy_inputs import compute_neighbors
 
 
 @register
@@ -159,7 +160,7 @@ class S02AmbientRNA(BaseModule):
         sc.pp.highly_variable_genes(work, n_top_genes=min(2000, work.n_vars))
         work = work[:, work.var["highly_variable"]].copy()
         sc.tl.pca(work, n_comps=min(20, work.n_vars - 1, work.n_obs - 1), random_state=0)
-        sc.pp.neighbors(work, n_neighbors=min(15, work.n_obs - 1), random_state=0)
+        compute_neighbors(work, n_neighbors=min(15, work.n_obs - 1), random_state=0)
         sc.tl.leiden(work, resolution=0.5, flavor="igraph", n_iterations=2, directed=False, random_state=0)
         return work.obs["leiden"].astype(str).to_numpy()
 

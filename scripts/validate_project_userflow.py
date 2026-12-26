@@ -15,10 +15,17 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from scatelier.engine.context import AnalysisContext
 from scatelier.engine.shared import i18n
+from scatelier.engine.shared.expression import rna_counts_digest
 from scatelier.gui.app import MainWindow, create_app
 
 
 def sha256(path):
+    if Path(path).is_dir():
+        digest = hashlib.sha256()
+        for item in sorted(Path(path).iterdir()):
+            if item.is_file():
+                digest.update(f"{item.name}\0{sha256(item)}\n".encode())
+        return digest.hexdigest()
     with Path(path).open("rb") as handle:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
@@ -72,7 +79,8 @@ def check_reference(data, positive, gene):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", required=True, help="A small filtered 10x H5 or count H5AD")
+    parser.add_argument("--input", required=True, help="A filtered 10x H5, 10x folder or count H5AD")
+    parser.add_argument("--sample-name", default="public_pbmc")
     parser.add_argument("--output", required=True, help="A new, nonexisting validation directory")
     parser.add_argument("--language", default="zh", choices=["zh", "en"])
     parser.add_argument("--pbmc-reference", action="store_true", help="Validate the human PBMC two-model workflow.")
@@ -135,14 +143,15 @@ def main():
             window._navigate_to_page("setup")
             setup = window._pages["setup"]
             setup._data_path.setText(str(source))
-            setup._sample_name.setText("public_pbmc")
+            setup._sample_name.setText(args.sample_name)
             setup._sample_group.setText("PBMC")
             QTest.mouseClick(setup._load_btn, Qt.LeftButton)
             wait_finished(setup._load_worker, lambda: setup._load_worker is not None)
             context = window._context
             assert context.is_complete("s01_load")
-            assert context.samples[0]["name"] == "public_pbmc"
+            assert context.samples[0]["name"] == args.sample_name
             evidence["loaded_shape"] = list(context.adata.shape)
+            evidence["rna_sha256"] = rna_counts_digest(context.adata)
             window.grab().save(str(output / "loaded.png"))
 
             for module_id, overrides in (
@@ -163,8 +172,24 @@ def main():
                     assert window._status_label.text() == window._progress_panel._status_label.text() == i18n.t("Ready")
                     evidence["ready_after_skipped_batch"] = True
                 started = time.perf_counter()
-                QTest.mouseClick(window._progress_panel._run_btn, Qt.LeftButton)
+                # Route through the window so clipped or covered buttons cannot pass.
+                button = window._progress_panel._run_btn
+                point = button.mapTo(window, button.rect().center())
+                assert button.isEnabled() and window.childAt(point) is button, module_id
+                if module_id == "s11_modules":
+                    window._notify(i18n.t("Project saved"))
+                    QTest.qWait(60)
+                    assert window.childAt(point) is button
+                    QTest.mousePress(window.windowHandle(), Qt.LeftButton, pos=point)
+                    window._status_bar.clearMessage()
+                    QTest.qWait(60)
+                    assert window.childAt(point) is button
+                    QTest.mouseRelease(window.windowHandle(), Qt.LeftButton, pos=point)
+                    evidence["run_stable_during_notice"] = True
+                else:
+                    QTest.mouseClick(window.windowHandle(), Qt.LeftButton, pos=point)
                 assert window._worker is not None, f"Run did not start: {module_id}: {dialogs}"
+                assert window._worker.module.module_id == module_id
                 wait_finished(window._worker, lambda: window._worker is not None)
                 result = context.step_results[module_id]
                 assert result["success"], result
@@ -186,7 +211,8 @@ def main():
                     ws = page._workspace
                     assert ws.table.isVisible() and ws.table.model().rowCount()
                     if module_id == "s10_annotation" and ws.table_toggle.isVisible():
-                        assert ws.table.choice.count() == 3
+                        unusual = result["artifacts"].get("atypical_pairs", 0)
+                        assert ws.table.choice.count() == 3 + bool(unusual)
                         for index in (1, 2):
                             ws.table.choice.activated.emit(index)
                             app.processEvents()
@@ -196,6 +222,13 @@ def main():
                                 assert ws.table.limit.isVisible()
                             QTest.qWait(80)
                             window.grab().save(str(output / ("subtypes.png" if index == 1 else "cells.png")))
+                        if unusual:
+                            ws.table.choice.activated.emit(3)
+                            app.processEvents()
+                            assert not ws.table.limit.isVisible()
+                            assert ws.table.model().rowCount() == min(200, unusual)
+                            assert ws.table.model().path.name == "atypical_pairs.csv"
+                            window.grab().save(str(output / "review.png"))
                         ws.table.choice.activated.emit(0)
                         QTest.mouseClick(ws.table_toggle, Qt.LeftButton)
                         app.processEvents()
@@ -235,6 +268,9 @@ def main():
                 assert bundle.testzip() is None
                 assert not any(name.endswith((".h5ad", ".h5")) for name in bundle.namelist())
                 assert "project_scripts.zip" not in bundle.namelist()
+                graph = json.loads(bundle.read("results/02-integration/clustering_provenance.json"))
+                assert graph["jobs"] == 1 and graph["partition_sha256"] and graph["edges_sha256"]
+                evidence["clustering"] = graph
                 for name in ("project_snapshot.json", "parameters.json", "result_manifest.json", "analysis_summary.md"):
                     content = bundle.read(name)
                     assert str(project).encode() not in content and str(source).encode() not in content
@@ -264,7 +300,7 @@ def main():
             np.testing.assert_array_equal(restored.adata.obsm["X_umap"], expected_umap)
             assert restored.samples == context.samples
             assert window._pages["setup"]._data_path.text() == str(source)
-            assert window._pages["setup"]._sample_name.text() == "public_pbmc"
+            assert window._pages["setup"]._sample_name.text() == args.sample_name
             for module_id, expected in expected_statuses.items():
                 assert restored.step_status(module_id) == expected
                 if module_id != "s01_load":

@@ -28,8 +28,13 @@ baseline, not a published release or a reconstructed release history.
 - The PBMC validation driver emits barcode-sorted SHA-256 fingerprints for
   clusters, phases, broad and fine labels and MS4A1 positivity. Matching
   fingerprints establish reproducibility of those calls, not label accuracy.
-- Filtered marker reports sort ties by feature ID. The unfiltered ranked
-  table preserves Scanpy's original order for comparison.
+- All three marker CSVs now break ties by feature ID, including the complete
+  ranking. Compare by cluster and feature rather than row position.
+- The GUI validation tool now records the ordered RNA count digest at load.
+  Clustering exports distinguish input features, coordinates, graph topology,
+  weights and cluster membership. See [validation scope](docs/ANNOTATION_RELIABILITY.md#cross-platform-check).
+- QC reports distinguish low, high and non-finite values. Missing mitochondrial
+  features are not evidence of zero mitochondrial expression.
 
 - Marker and annotation results open as tables with full CSV export. The
   settings shortcut reveals the language selector, restart restores the

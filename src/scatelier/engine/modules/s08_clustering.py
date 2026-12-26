@@ -1,5 +1,9 @@
 """S08: Leiden clustering and UMAP embedding."""
 
+import hashlib
+from importlib.metadata import version
+import json
+from pathlib import Path
 from typing import Any
 
 import anndata
@@ -8,15 +12,59 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import scanpy as sc
+from scipy import sparse
+from sklearn import config_context
 
 from scatelier.engine.base import BaseModule, StepResult
 from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
-from scatelier.engine.shared.scanpy_inputs import neighbor_input
+from scatelier.engine.shared.scanpy_inputs import compute_neighbors
+from scatelier.engine.shared.expression import normalized_subset
 from scatelier.engine.shared.i18n import t
 from scatelier.engine.shared.plot_text import localize_figure
 from scatelier.engine.shared.utils import ensure_dir, validate_fuzzy_graph
+
+
+_EXACT_MAX_CELLS = 20_000
+
+
+def _fit_pca(adata, selected, n_comps, seed):
+    """Keep precision through the solver, without copying unrelated layers or raw."""
+    matrix, source = normalized_subset(adata, selected, current=True)
+    work = anndata.AnnData(matrix.astype(np.float64, copy=False))
+    sc.tl.pca(work, n_comps=n_comps, random_state=seed, svd_solver="arpack", dtype="float64")
+    adata.obsm["X_pca"] = work.obsm["X_pca"]
+    loadings = np.zeros((adata.n_vars, n_comps), dtype=work.varm["PCs"].dtype)
+    loadings[selected] = work.varm["PCs"]
+    adata.varm["PCs"] = loadings
+    adata.uns["pca"] = work.uns["pca"]
+    if "highly_variable" in adata.var:
+        params = adata.uns["pca"]["params"]
+        params["mask_var"] = "highly_variable"
+        if "use_highly_variable" in params:
+            params["use_highly_variable"] = True
+    return source
+
+
+def _graph_digests(graph):
+    """Differentiate changes in edges from changes only in their weights."""
+    matrix = sparse.csr_matrix(graph, copy=True)
+    matrix.sum_duplicates()
+    matrix.eliminate_zeros()
+    matrix.sort_indices()
+    digest = hashlib.sha256()
+    for values in (matrix.shape, matrix.indptr, matrix.indices):
+        digest.update(np.asarray(values, dtype="<i8").tobytes())
+    edges = digest.hexdigest()
+    digest.update(matrix.data.astype("<f8", copy=False).tobytes())
+    return {"edges_sha256": edges, "weighted_graph_sha256": digest.hexdigest()}
+
+
+def _partition_digest(labels):
+    # Use first occurrence rather than arbitrary Leiden numbers for a fixed cell order.
+    _, first, inverse = np.unique(np.asarray(labels, dtype=str), return_index=True, return_inverse=True)
+    return hashlib.sha256(first[inverse].astype("<i8").tobytes()).hexdigest()
 
 
 @register
@@ -115,27 +163,44 @@ class S08ClusteringUMAP(BaseModule):
         if corrected and not (reuse_bbknn or reuse_harmony):
             return StepResult.fail([t("The saved batch-corrected representation or graph is missing. Rerun Batch Correction; uncorrected PCA was not substituted.")])
         use_rep = "X_harmony" if reuse_harmony else "X_pca"
+        provenance = {
+            "seed": random_seed, "resolution": float(leiden_res), "iterations": 2,
+            "representation": "BBKNN" if reuse_bbknn else use_rep,
+            "search": "reused" if reuse_bbknn else "scanpy_auto",
+            "cell_order_sha256": hashlib.sha256(json.dumps(adata.obs_names.tolist()).encode()).hexdigest(),
+            "versions": {k: version(k) for k in ("scanpy", "numpy", "scipy", "scikit-learn", "igraph", "pynndescent")},
+        }
         if not reuse_bbknn:
             if not reuse_harmony:
                 # Uncorrected PCA must reflect the current expression/HVGs,
                 # including a changed PC count or cell-cycle regression.
-                features = int(adata.var["highly_variable"].sum()) if "highly_variable" in adata.var else adata.n_vars
-                n_comps = min(int(n_pcs), adata.n_obs - 1, features - 1)
+                selected = (adata.var["highly_variable"].to_numpy(dtype=bool) if "highly_variable" in adata.var
+                            else np.ones(adata.n_vars, dtype=bool))
+                n_comps = min(int(n_pcs), adata.n_obs - 1, int(selected.sum()) - 1)
                 if n_comps < 1:
                     return StepResult.fail([t("Clustering requires at least two cells and two selected variable genes.")])
-                sc.tl.pca(adata, n_comps=n_comps, random_state=random_seed)
+                provenance["pca_input"] = _fit_pca(adata, selected, n_comps, random_seed)
+                genes = adata.var_names[selected].tolist()
+                provenance["features_sha256"] = hashlib.sha256(json.dumps(genes).encode()).hexdigest()
             rep_dims = adata.obsm[use_rep].shape[1]
             if not np.isfinite(np.asarray(adata.obsm[use_rep])).all():
                 return StepResult.fail([t("{representation} contains non-finite values. Rerun preprocessing or batch correction.").format(representation=use_rep)])
             if int(n_pcs) > rep_dims:
                 warnings.append(t("Requested {requested} PCs; using {available} available dimensions from {representation}.").format(requested=n_pcs, available=rep_dims, representation=use_rep))
-            sc.pp.neighbors(
-                adata,
-                n_neighbors=min(int(n_neighbors), max(2, adata.n_obs - 1)),
-                n_pcs=min(int(n_pcs), rep_dims),
-                random_state=random_seed,
-                **neighbor_input(use_rep),
-            )
+            # Exact Euclidean search avoids approximate index sensitivity for
+            # moderate libraries. Retain Scanpy's scalable backend for large ones.
+            options = {}
+            if adata.n_obs <= _EXACT_MAX_CELLS:
+                options["transformer"] = "sklearn"
+                provenance["search"] = "sklearn_exact"
+            dims = min(int(n_pcs), rep_dims)
+            neighbors = min(int(n_neighbors), max(2, adata.n_obs - 1))
+            coordinates = adata.obsm[use_rep][:, :dims]
+            provenance.update(n_pcs=dims, n_neighbors=neighbors, jobs=1, dtype=str(coordinates.dtype),
+                              coordinates_sha256=hashlib.sha256(coordinates.tobytes()).hexdigest())
+            with config_context(working_memory=128):
+                compute_neighbors(adata, n_neighbors=neighbors, n_pcs=dims, random_state=random_seed,
+                                  use_rep=use_rep, **options)
         if progress:
             graph_label = "BBKNN graph reused" if reuse_bbknn else f"Graph built from {use_rep}"
             progress.step_progress(30, graph_label)
@@ -150,6 +215,9 @@ class S08ClusteringUMAP(BaseModule):
             random_state=random_seed,
         )
         n_clusters = adata.obs["leiden"].nunique()
+        if "connectivities" in adata.obsp:
+            provenance.update(_graph_digests(adata.obsp["connectivities"]))
+        provenance["partition_sha256"] = _partition_digest(adata.obs["leiden"])
         if progress:
             progress.step_progress(50, f"Leiden: {n_clusters} clusters")
 
@@ -160,6 +228,8 @@ class S08ClusteringUMAP(BaseModule):
 
         # UMAP plot by cluster
         integration_dir = ensure_dir(f"{output_dir}/02-integration")
+        audit = Path(integration_dir) / "clustering_provenance.json"
+        audit.write_text(json.dumps(provenance, indent=2), encoding="utf-8")
         figures = []
         sc.pl.umap(adata, color="leiden", title=f"Leiden (r={leiden_res})", show=False)
         plt.savefig(f"{integration_dir}/UMAP_Clusters.pdf", bbox_inches="tight")
@@ -190,6 +260,8 @@ class S08ClusteringUMAP(BaseModule):
                 "n_clusters": n_clusters,
                 "resolution": leiden_res,
                 "neighbor_graph": "BBKNN" if reuse_bbknn else use_rep,
+                "clustering_json": str(audit),
+                "neighbor_search": provenance["search"],
                 "cluster_sizes": {str(k): int(v) for k, v in cluster_sizes.items()},
                 "figures": figures,
             },

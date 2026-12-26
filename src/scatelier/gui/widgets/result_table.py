@@ -17,6 +17,7 @@ ANNOTATION_TABLES = {
     "cell_type_summary.csv": "Broad types",
     "subtype_summary.csv": "Reference subtypes",
     "celltypist_evidence.csv": "Individual cells",
+    "atypical_pairs.csv": "Unusual pairs",
 }
 
 
@@ -68,7 +69,13 @@ class ResultModel(QAbstractTableModel):
         if role == Qt.DisplayRole and key in {"logfoldchanges", "pvals_adj", "scores",
                                                "celltypist_confidence", "celltypist_subtype_score"}:
             try:
-                return f"{float(value):.4g}"
+                number = float(value)
+                rounded = f"{number:.4g}"
+                if key == "pvals_adj" and number == 0:
+                    return t("Underflow")
+                if key.startswith("celltypist_") and number < 1 and rounded == "1":
+                    return ">0.9999"
+                return rounded
             except ValueError:
                 pass
         return value
@@ -186,11 +193,13 @@ class ResultTable(QTableView):
         if filename not in self.sources:
             return False
         path = self.sources[filename]
-        detail = filename == "celltypist_evidence.csv"
+        detail = filename in {"celltypist_evidence.csv", "atypical_pairs.csv"}
         if detail:
             fields = [("cell_id", "Cell ID"), ("cell_type", "Broad types"),
                       ("celltypist_confidence", "Score"), ("celltypist_subtype", "Reference subtypes"),
                       ("celltypist_subtype_score", "Subtype score"), ("celltypist_runner_up", "Runner-up")]
+            if filename == "atypical_pairs.csv":
+                fields.insert(2, ("usual_broad_label", "Usual for subtype"))
         elif filename == "all_markers.csv":
             fields = [("group", "Cluster"), ("names", "Gene"), ("logfoldchanges", "log2 FC"),
                       ("pvals_adj", "Adjusted P"), ("scores", "Score")]
@@ -203,7 +212,7 @@ class ResultTable(QTableView):
         try:
             if path.resolve(strict=True) != path:
                 return False
-            model = ResultModel(path, fields, self, self.limit.value() if detail else 1)
+            model = ResultModel(path, fields, self, self.limit.value() if self.filtered_cells() else 1)
         except (OSError, ValueError, RuntimeError, UnicodeError, csv.Error):
             return False
         model.fetchMore(QModelIndex())
@@ -221,11 +230,15 @@ class ResultTable(QTableView):
         self.scrollToTop()
         return True
 
+    def filtered_cells(self):
+        return self.choice.currentData() == "celltypist_evidence.csv" and self.limit.value() < 1
+
     def save_csv(self):
         if self.model() is None:
             return
         source = self.model().path
-        target, _ = QFileDialog.getSaveFileName(self, t("Save table"), source.name, "CSV (*.csv)")
+        title = t("Export all cells, including those outside the filter") if self.filtered_cells() else t("Save table")
+        target, _ = QFileDialog.getSaveFileName(self, title, source.name, "CSV (*.csv)")
         if target:
             try:
                 if source.resolve(strict=True) != source:

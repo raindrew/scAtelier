@@ -49,12 +49,13 @@ def create_app() -> QApplication:
     return app
 
 
-def main():
+def main(project=None):
     """Launch the scAtelier desktop application."""
     app = create_app()
     window = MainWindow()
     window.show()
-    project = os.environ.pop("SCATELIER_RESUME_AFTER_LANGUAGE_CHANGE", "")
+    resume = os.environ.pop("SCATELIER_RESUME_AFTER_LANGUAGE_CHANGE", "")
+    project = project or resume
     if project:
         window.open_project_folder(project)
     sys.exit(app.exec())

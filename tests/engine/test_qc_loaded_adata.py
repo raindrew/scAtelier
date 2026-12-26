@@ -26,5 +26,9 @@ def test_qc_accepts_loaded_adata(mini_adata, tmp_path):
     assert "total_counts" in result.adata.obs
     assert "pct_counts_mt" in result.adata.obs
     assert result.artifacts["n_cells_after"] == mini_adata.n_obs
+    reasons = result.adata.obs.qc_reason
+    for key in ("total_counts", "n_genes_by_counts", "pct_counts_mt"):
+        assert result.artifacts["qc_reason_counts"].get(key, 0) == reasons.str.contains(key).sum()
+    assert result.artifacts["n_flagged"] == reasons.ne("").sum()
     assert (tmp_path / "01-qc" / "loaded_qc_violin.png").exists()
     assert (tmp_path / "01-qc" / "loaded_qc_scatter.png").exists()

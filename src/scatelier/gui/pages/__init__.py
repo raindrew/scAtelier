@@ -357,12 +357,18 @@ class HomePage(BasePage):
             QMessageBox.information(self, t("Running"), t("Wait for the current operation before changing language."))
             return
         label = self._ui_lang.itemText(index)
-        reply = QMessageBox.question(
-            self, t("Restart required"),
-            t("Restart to switch to {language}?").format(language=label),
-            QMessageBox.Yes | QMessageBox.No,
-        )
-        if reply == QMessageBox.Yes:
+        prompt = QMessageBox(self)
+        prompt.setOption(QMessageBox.Option.DontUseNativeDialog)
+        prompt.setWindowTitle(t("Restart required", lang))
+        prompt.setText(t("Restart to switch to {language}?", lang).format(language=label))
+        restart = prompt.addButton(t("Restart", lang), QMessageBox.AcceptRole)
+        cancel = prompt.addButton(t("Cancel", lang), QMessageBox.RejectRole)
+        prompt.setDefaultButton(cancel)
+        prompt.setEscapeButton(cancel)
+        prompt.exec()
+        accepted = prompt.clickedButton() is restart
+        prompt.deleteLater()
+        if accepted:
             import sys
             import os
             env = os.environ.copy()

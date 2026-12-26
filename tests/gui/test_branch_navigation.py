@@ -62,6 +62,21 @@ def test_backed_clustering_requires_load_but_does_not_fake_preprocessing(tmp_pat
     data.close()
 
 
+def test_close_project_releases_backed_file(tmp_path, mini_adata):
+    from scatelier.engine.storage import BackedExpression
+    app = QApplication.instance() or QApplication([])
+    path = tmp_path / "input.h5ad"
+    mini_adata.write_h5ad(path)
+    data = BackedExpression(path)
+    window = MainWindow()
+    window._set_context(AnalysisContext(adata=data, project_dir=str(tmp_path)), "Open")
+    window._on_close_project()
+    assert window.context is None and not data.file.id.valid
+    window.close()
+    window.deleteLater()
+    app.processEvents()
+
+
 def test_reference_cluster_results_open_in_annotation_without_a_false_missing_cluster_warning(tmp_path, mini_adata, monkeypatch):
     import numpy as np
     from PySide6.QtWidgets import QMessageBox

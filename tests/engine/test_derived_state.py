@@ -196,6 +196,10 @@ def test_uncorrected_clustering_refits_pca_to_current_hvgs_and_pc_request(tmp_pa
     result = S08ClusteringUMAP().run(data, {"n_pcs": 12, "n_neighbors": 5}, str(tmp_path))
     assert result.success, result.errors
     assert data.obsm["X_pca"].shape[1] == 7
+    assert data.obsm["X_pca"].dtype == np.float64
+    assert data.varm["PCs"].shape == (data.n_vars, 7)
+    assert not np.any(data.varm["PCs"][8:])
+    assert result.artifacts["neighbor_search"] == "sklearn_exact"
     assert not np.all(data.obsm["X_pca"] == 999.)
     assert result.warnings and "7 available" in result.warnings[0]
     assert np.isfinite(data.obsm["X_umap"]).all()

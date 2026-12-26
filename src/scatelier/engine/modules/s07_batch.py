@@ -19,6 +19,7 @@ from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
 from scatelier.engine.shared.i18n import t
 from scatelier.engine.shared.utils import ensure_dir, validate_fuzzy_graph
+from scatelier.engine.shared.scanpy_inputs import compute_neighbors
 
 
 def _pca_working_view(adata, hvg_number: int, n_pcs: int, random_seed=0):
@@ -207,7 +208,7 @@ class S07BatchCorrection(BaseModule):
             warnings.append(f"Requested dimension {stop} was clamped to {n_comps} available PCs.")
         adata_before.obsm["X_pca_batch"] = adata_before.obsm["X_pca"][:, dims_range].copy()
         plot_before.obsm["X_pca_batch"] = adata_before.obsm["X_pca_batch"]
-        sc.pp.neighbors(plot_before, use_rep="X_pca_batch", n_pcs=len(dims_range), random_state=random_seed)
+        compute_neighbors(plot_before, use_rep="X_pca_batch", n_pcs=len(dims_range), random_state=random_seed)
         sc.tl.umap(plot_before, random_state=random_seed)
         adata_before.obsm["X_umap"] = plot_before.obsm["X_umap"].copy()
         adata_before.uns["neighbors"] = plot_before.uns.get("neighbors", {})
@@ -332,7 +333,7 @@ class S07BatchCorrection(BaseModule):
         adata.obsm["X_harmony"] = x_harmony
 
         # UMAP on harmony
-        sc.pp.neighbors(adata, n_pcs=len(dims_range), use_rep="X_harmony", random_state=random_seed)
+        compute_neighbors(adata, n_pcs=len(dims_range), use_rep="X_harmony", random_state=random_seed)
         sc.tl.umap(adata, random_state=random_seed)
 
         return adata

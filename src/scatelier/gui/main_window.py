@@ -259,16 +259,8 @@ class MainWindow(QMainWindow):
         body.addWidget(self._llm_panel)
 
         for key, display_name, _module_id in self._page_specs:
-            page = self._create_page(key, display_name)
-            self._pages[key] = page
-            self._stack.addWidget(page)
-            for view in getattr(page, "_views", [page]):
-                if hasattr(view, "_param_editor"):
-                    self._forms.addWidget(view._param_editor)
-            if hasattr(page, "_mode_tabs"):
-                page._mode_tabs.currentChanged.connect(self._sync_inspector)
+            self._add_page(key, display_name)
         self._pages["home"]._llm_provider.currentTextChanged.connect(self._reset_assistant)
-        self._pages["s08_clustering"].embedding_reset.connect(self._gene_search.clear)
         self._progress_panel = ProgressPanel()
         self._progress_panel.run_clicked.connect(self._on_run_step)
         self._progress_panel.stop_clicked.connect(self._on_stop)
@@ -336,6 +328,18 @@ class MainWindow(QMainWindow):
         self._gene_search.setText(text)
         self._gene_delay.stop()
 
+    def _add_page(self, key, display_name):
+        page = self._create_page(key, display_name)
+        self._pages[key] = page
+        self._stack.addWidget(page)
+        for view in getattr(page, "_views", [page]):
+            if hasattr(view, "_param_editor"):
+                self._forms.addWidget(view._param_editor)
+        if hasattr(page, "_mode_tabs"):
+            page._mode_tabs.currentChanged.connect(self._sync_inspector)
+        if key == "s08_clustering":
+            page.embedding_reset.connect(self._gene_search.clear)
+
     def _create_page(self, page_key: str, title: str) -> QWidget:
         """Create a placeholder page widget."""
         from scatelier.gui.pages import (
@@ -399,6 +403,7 @@ class MainWindow(QMainWindow):
         file_menu.addAction(t("&New Project"), self._on_new_project, "Ctrl+N")
         file_menu.addAction(t("&Open Project..."), self._on_open_project, "Ctrl+O")
         file_menu.addAction(t("&Save Project"), self._on_save_project, "Ctrl+S")
+        self._close_project_action = file_menu.addAction(t("&Close Project"), self._on_close_project, "Ctrl+W")
         file_menu.addSeparator()
         file_menu.addAction(t("E&xit"), self.close, "Ctrl+Q")
 
@@ -429,7 +434,15 @@ class MainWindow(QMainWindow):
         self._status_bar.addWidget(self._status_label)
         self._status_bar.setSizeGripEnabled(False)
         self._status_bar.hide()
-        self._status_bar.messageChanged.connect(lambda text: self._status_bar.setVisible(bool(text)))
+        self._status_bar.messageChanged.connect(self._show_notice)
+
+    def _show_notice(self, text):
+        # A transient status bar would move Run between a mouse press and release.
+        panel = getattr(self, "_progress_panel", None)
+        inline = panel is not None and not panel.isHidden()
+        self._status_bar.setVisible(bool(text) and not inline)
+        if panel is not None:
+            panel.show_notice(text if inline else "")
 
     def _notify(self, text):
         self._status_label.setText(text)
@@ -519,6 +532,7 @@ class MainWindow(QMainWindow):
             # Project Setup is backed by s01_load but uses its own Load Data button.
             is_analysis = self._module_id_for_page_key(page_key) is not None
             self._progress_panel.setVisible(is_analysis)
+            self._show_notice(self._status_bar.currentMessage())
             self._sync_inspector()
             worker_running = bool(self._worker and self._worker.isRunning())
             plan_running = bool(self._agent_plan_worker and self._agent_plan_worker.isRunning())
@@ -677,6 +691,48 @@ class MainWindow(QMainWindow):
             self._log(t("Project saved"))
             self._refresh_project_home()
 
+    def _on_close_project(self):
+        if self._context is None:
+            return
+        if (self.operation_in_progress() or self._worker is not None
+                or getattr(self, "_branch_worker", None) is not None):
+            self._notify(t("Wait for the current operation before closing the project."))
+            return
+        self._gene_delay.stop()
+        self._gene_search.clear()
+        self._settings_origin = None
+        self._pages["home"]._back_btn.hide()
+        self._pages["home"]._settings_toggle.setChecked(False)
+        self._navigate_to_page("home")
+        self._pages["s08_clustering"].reset_embedding()
+        if getattr(self._context.adata, "isbacked", False):
+            self._context.adata.close()
+        self._context = None
+        self._status_bar.clearMessage()
+        self._reset_assistant()
+        self._llm_panel.hide()
+        self._log_viewer.clear()
+        self._log_messages.clear()
+        # Drop project-specific choices, open table readers and explorer data.
+        # Editors live in a separate stack, not under the page being discarded.
+        for key, title, _ in self._page_specs:
+            if key == "home":
+                continue
+            old = self._pages[key]
+            for view in getattr(old, "_views", [old]):
+                if hasattr(view, "_workspace"):
+                    view._workspace.clear_results()
+                if hasattr(view, "_param_editor"):
+                    self._forms.removeWidget(view._param_editor)
+                    view._param_editor.deleteLater()
+            self._stack.removeWidget(old)
+            old.deleteLater()
+            self._add_page(key, title)
+        self._refresh_project_home()
+        self._refresh_nav_status()
+        self._update_workflow_tip()
+        self._restore_progress_state()
+
     def operation_in_progress(self):
         return bool(self._active_workers(include_llm=True)) or self._pages["s08_clustering"].reading_gene() or any(
             getattr(getattr(page, "_cell_explorer_widget", None), "_gene_job", None) is not None
@@ -776,9 +832,10 @@ class MainWindow(QMainWindow):
                 page.refresh_method()
             if hasattr(page, "_browser_dialog"):
                 page._browser_dialog.close()
-        if not self._context.output_dir:
+        if self._context.project_dir and not self._context.output_dir:
             self._context.output_dir = str(Path(self._context.project_dir) / "outputs")
-        Path(self._context.output_dir).mkdir(parents=True, exist_ok=True)
+        if self._context.output_dir:
+            Path(self._context.output_dir).mkdir(parents=True, exist_ok=True)
         self._log(f"{action}: {self._context.project_name} ({self._context.project_dir})")
         self._refresh_project_home()
         self._refresh_nav_status()
@@ -790,6 +847,7 @@ class MainWindow(QMainWindow):
         self.project_loaded.emit(self._context)
 
     def _refresh_project_home(self):
+        self._close_project_action.setEnabled(self._context is not None)
         home = self._pages.get("home")
         if home is not None and hasattr(home, "set_project_context"):
             home.set_project_context(self._context)
@@ -933,6 +991,7 @@ class MainWindow(QMainWindow):
         self._worker.finished.connect(self._on_worker_thread_finished)
         self._worker.start()
 
+        self._status_bar.clearMessage()
         self._progress_panel.set_running(True, f"{t('Running')}: {t(module.name)}...")
         self._log_viewer.show()
         self._status_label.setText(f"{t('Running')}: {t(module.name)}")
@@ -1295,6 +1354,7 @@ class MainWindow(QMainWindow):
         if not self._confirm_reference_models([step.params for step in steps if step.module_id == "s10_annotation"]):
             return
         self._progress_panel.setVisible(True)
+        self._status_bar.clearMessage()
         self._log_viewer.setVisible(True)
         self._progress_panel.set_running(True, t("Running AI plan..."))
         self._status_label.setText(t("Running AI plan..."))

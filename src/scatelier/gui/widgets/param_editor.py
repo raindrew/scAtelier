@@ -155,10 +155,13 @@ class ParamEditor(QScrollArea):
         if custom:
             parts.append(custom)
         elif pdef.help:
-            parts.append(pdef.help)
+            parts.append(t(pdef.help))
         zh = get_language() == "zh"
         if pdef.default not in (None, ""):
-            parts.append(("默认值: " if zh else "Default: ") + str(pdef.default))
+            default = str(pdef.default)
+            if zh and isinstance(pdef.default, bool):
+                default = "开" if pdef.default else "关"
+            parts.append(("默认值: " if zh else "Default: ") + default)
         if pdef.min is not None or pdef.max is not None:
             low = "-inf" if pdef.min is None else pdef.min
             high = "+inf" if pdef.max is None else pdef.max

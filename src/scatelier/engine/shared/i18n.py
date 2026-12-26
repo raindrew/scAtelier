@@ -64,10 +64,28 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Annotation table": {"zh": "注释结果表"},
     "Cell ID": {"zh": "细胞编号"},
     "Runner-up": {"zh": "次选标签"},
+    "Usual for subtype": {"zh": "该亚型常见大类"},
+    "{n:,} cells were labeled B-cell lineage, not B cells. Check subtypes and tissue-specific markers before combining labels.": {
+        "zh": "{n:,} 个细胞只标注到 B 细胞谱系，未归为 B 细胞。合并前请结合亚型和组织特异性标记复核。"},
+    "Unusual pairs": {"zh": "待复核组合"},
+    "Unusual pairs: {n:,} cells differ from the usual broad label for their subtype. Review even high scores.": {
+        "zh": "待复核组合：{n:,} 个细胞的大类与该亚型在本次分析中的常见大类不同，高分也需复核。"},
+    "No mitochondrial genes matched. MT% is unavailable and was not used for filtering.": {
+        "zh": "未匹配到线粒体基因。线粒体比例不可用，未用于过滤。"},
+    "MT% is unavailable. Check gene symbols or turn off mitochondrial regression.": {
+        "zh": "线粒体比例不可用。请检查基因符号或关闭线粒体比例回归。"},
+    "Flags may overlap: MT% unavailable · genes {genes:,} · counts {total:,}.": {
+        "zh": "标记可重叠：线粒体比例不可用 · 基因数 {genes:,} · 总计数 {total:,}。"},
+    "Adaptive limits flagged {n:,} extra cells beyond fixed limits. Review before filtering.": {
+        "zh": "与固定阈值相比，自适应阈值额外标记了 {n:,} 个细胞。请在过滤前复核。"},
+    "Flags may overlap: MT%{mt} {mito:,} · genes {genes:,} · counts {total:,}.": {
+        "zh": "触发数可重叠：线粒体比例{mt} {mito:,} · 基因数 {genes:,} · 总计数 {total:,}。"},
     "Subtype score": {"zh": "亚型得分"},
     "Score <= ": {"zh": "得分 ≤ "},
     "Maximum broad label score for review. Export includes all cells.": {"zh": "只查看大类得分不超过此值的细胞。导出包含全部细胞。"},
     "Save entire selected CSV (all rows)": {"zh": "导出所选表格的全部行（CSV）"},
+    "Export all": {"zh": "导出全部"},
+    "Export all cells, including those outside the filter": {"zh": "导出所有细胞，包括筛选范围以外的细胞"},
     "Excluded: QC {qc:,} · additional doublets {doublets:,}.": {"zh": "剔除：质控 {qc:,} 个，另剔除疑似双细胞 {doublets:,} 个。"},
     "Review labels with 1-3 cells: {labels}.": {"zh": "建议复核仅有 1 至 3 个细胞的标签：{labels}。"},
     "Mixed: at least two known labels, each with 3+ cells and at least 5% of the cluster.": {"zh": "混合群：至少两种已知标签各有 3 个以上（含 3 个）细胞，且各占群内至少 5%。"},
@@ -83,6 +101,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Cells × genes": {"zh": "细胞 × 基因"},
     "Not run": {"zh": "尚未运行"},
     "Restart required": {"zh": "需要重启"},
+    "Restart": {"zh": "重新启动"},
+    "Cancel": {"zh": "取消"},
     "Restart to switch to {language}?": {"zh": "重启并切换至{language}？"},
     "Out of date": {"zh": "结果已过期"},
     "Back to analysis": {"zh": "返回分析"},
@@ -137,6 +157,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Gene": {"zh": "基因"},
     "Score": {"zh": "得分"},
     "Adjusted P": {"zh": "校正后 P 值"},
+    "Underflow": {"zh": "数值下溢"},
     "Share (%)": {"zh": "占比 (%)"},
     "Violin plot {number}": {"zh": "小提琴图 {number}"},
     "Save table": {"zh": "导出表格"},
@@ -530,6 +551,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "&New Project": {"zh": "新建项目"},
     "&Open Project...": {"zh": "打开项目"},
     "&Save Project": {"zh": "保存项目"},
+    "&Close Project": {"zh": "关闭项目"},
+    "Wait for the current operation before closing the project.": {"zh": "请等待当前操作完成后再关闭项目。"},
     "E&xit": {"zh": "退出"},
     "&Run Current Step": {"zh": "运行当前步骤"},
     "&Stop": {"zh": "停止"},
@@ -630,6 +653,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Ranking Metric": {"zh": "排序指标"},
     "Regress Cell Cycle": {"zh": "回归细胞周期"},
     "Regress MT%": {"zh": "回归线粒体比例"},
+    "Regress out S and G2M scores": {"zh": "回归去除 S 期和 G2M 期得分的影响。"},
+    "Also regress out MT percentage": {"zh": "回归去除线粒体转录本占比的影响。"},
     "Remove Doublets": {"zh": "移除双细胞"},
     "Remove MT Genes": {"zh": "移除线粒体基因"},
     "Root Cell Type": {"zh": "起始细胞类型"},

@@ -1,11 +1,11 @@
 """A single stable action row and a restrained progress track."""
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 
 from scatelier.engine.shared.i18n import t
 from PySide6.QtWidgets import (
     QHBoxLayout, QVBoxLayout, QProgressBar,
-    QPushButton, QLabel,
+    QPushButton, QLabel, QStackedLayout, QSizePolicy,
 )
 from scatelier.gui.appearance import GlassSurface
 from scatelier.gui.widgets.chrome import icon
@@ -28,10 +28,16 @@ class ProgressPanel(GlassSurface):
         layout.setSpacing(3)
 
         # Status text
+        self._messages = QStackedLayout()
         self._status_label = QLabel(t("Ready"))
-        self._status_label.setStyleSheet("color: #555b65; font-size: 12px; background: transparent;")
-        self._status_label.setWordWrap(True)
-        self._status_label.setMaximumHeight(36)
+        self._notice = QLabel()
+        for label in (self._status_label, self._notice):
+            label.setTextFormat(Qt.PlainText)
+            label.setStyleSheet("color: #555b65; font-size: 12px; background: transparent;")
+            label.setWordWrap(True)
+            label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            label.setMaximumHeight(36)
+            self._messages.addWidget(label)
 
         # Progress bar
         self._progress_bar = QProgressBar()
@@ -56,12 +62,16 @@ class ProgressPanel(GlassSurface):
         self._stop_btn.setVisible(False)
         self._stop_btn.clicked.connect(self.stop_clicked.emit)
 
-        btn_layout.addWidget(self._status_label, stretch=1)
+        btn_layout.addLayout(self._messages, stretch=1)
         btn_layout.addWidget(self._stop_btn)
         btn_layout.addWidget(self._run_btn)
 
         layout.addLayout(btn_layout)
         layout.addWidget(self._progress_bar)
+
+    def show_notice(self, text):
+        self._notice.setText(text)
+        self._messages.setCurrentWidget(self._notice if text else self._status_label)
 
     def _set_bar_color(self, color: str):
         self._progress_bar.setStyleSheet(

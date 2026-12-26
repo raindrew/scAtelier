@@ -213,6 +213,46 @@ def test_home_starts_with_project_actions_not_provider_settings(material_window)
     assert home._ui_lang.isVisible() and home._llm_provider.isVisible()
 
 
+def test_marker_underflow_display_keeps_original_csv(material_window, tmp_path):
+    material_window._navigate_to_page("s09_markers")
+    ws = material_window._pages["s09_markers"]._workspace
+    path = tmp_path / "outputs/all_markers.csv"
+    path.write_text("group,names,pvals_adj\n0,A,0.0\n0,B,1.1e-310\n")
+    ws.set_results(StepResult.ok(artifacts={"marker_csv": str(path)}))
+    model = ws.table.model()
+    assert model.index(0, 2).data() == i18n.t("Underflow")
+    assert model.index(0, 2).data(Qt.ToolTipRole) == "0.0"
+    assert model.index(1, 2).data() == "1.1e-310"
+    assert "0,A,0.0" in path.read_text()
+
+
+def test_close_returns_to_empty_home_and_preserves_saved_files(material_window, monkeypatch, tmp_path):
+    window = material_window
+    window._navigate_to_page("s09_markers")
+    ws = window._pages["s09_markers"]._workspace
+    path = tmp_path / "outputs" / "all_markers.csv"
+    path.write_text("group,names,pvals_adj\n0,CD3D,0.01\n")
+    ws.set_results(StepResult.ok(artifacts={"marker_csv": str(path)}))
+    model = ws.table.model()
+    window._log("old project")
+    window.context.save_project_file()
+    saved = (tmp_path / "project.scatelier").read_bytes()
+    count = window._forms.count()
+    with monkeypatch.context() as patch:
+        patch.setattr(window, "operation_in_progress", lambda: True)
+        window._close_project_action.trigger()
+        assert window.context is not None
+    window._close_project_action.trigger()
+    assert window.context is None and window._get_current_page_key() == "home"
+    assert not window._close_project_action.isEnabled() and not window._log_messages
+    assert window._forms.count() == count and model.file.closed
+    assert not window._pages["setup"]._data_path.text()
+    assert not window._pages["home"]._project_path.text()
+    assert (tmp_path / "project.scatelier").read_bytes() == saved
+    window.open_project_folder(str(tmp_path))
+    assert window.context and window._close_project_action.isEnabled()
+
+
 def test_settings_shortcut_and_language_restart_keep_project(material_window, monkeypatch):
     import os
     from scatelier.gui import pages
@@ -228,9 +268,16 @@ def test_settings_shortcut_and_language_restart_keep_project(material_window, mo
     assert [combo.itemText(i) for i in range(combo.count())] == ["English", "简体中文"]
     assert not combo.visibleRegion().isEmpty()
     calls = []
-    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.Yes)
+    def confirm(dialog):
+        assert {button.text() for button in dialog.buttons()} == {"重新启动", "取消"}
+        next(b for b in dialog.buttons() if b.text() == "重新启动").click()
     monkeypatch.setattr(pages, "set_language", lambda lang: None)
     monkeypatch.setattr(os, "execve", lambda exe, args, env: calls.append(env))
+    monkeypatch.setattr(i18n, "_current_language", "en")
+    combo.blockSignals(True)
+    combo.setCurrentIndex(0)
+    combo.blockSignals(False)
+    monkeypatch.setattr(QMessageBox, "exec", confirm)
     combo.setCurrentIndex(1 - combo.currentIndex())
     assert calls[0]["SCATELIER_RESUME_AFTER_LANGUAGE_CHANGE"] == window.context.project_dir
 
@@ -307,6 +354,7 @@ def test_cell_review_filters_view_but_exports_whole_selected_file(material_windo
     assert ws.table.model().index(0, 0).data() == "Memory"
     ws.table.choice.activated.emit(2)
     ws.table.limit.setValue(.6)
+    assert ws.save_table.text() == i18n.t("Export all")
     assert ws.table.model().rowCount() == 1 and ws.table.model().index(0, 0).data() == "b"
     target = tmp_path / "export.csv"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_: (str(target), ""))
@@ -319,6 +367,63 @@ def test_cell_review_filters_view_but_exports_whole_selected_file(material_windo
     assert ws.table.model() is None and not ws.save_table.isEnabled()
     ws.table.choice.activated.emit(0)
     assert ws.save_table.isEnabled() and ws.table.limit.isHidden()
+    assert not ws.save_table.text()
+
+
+def test_unusual_pairs_are_not_hidden_by_score_filter(material_window, tmp_path, monkeypatch):
+    monkeypatch.setattr(i18n, "_current_language", "zh")
+    material_window._navigate_to_page("s10_annotation")
+    ws = material_window._pages["s10_annotation"]._workspace
+    detail = tmp_path / "outputs/celltypist_evidence.csv"
+    review = detail.with_name("atypical_pairs.csv")
+    detail.write_text("cell_id,cell_type,celltypist_confidence\na,T,0.9999995\n")
+    review.write_text("cell_id,cell_type,celltypist_confidence,usual_broad_label\na,T,0.9999995,B\n")
+    ws.set_results(StepResult.ok(artifacts={"tables": [str(detail), str(review)], "atypical_pairs": 1,
+                                             "unassigned_cells": 0}))
+    assert "待复核组合" in ws.result_summary.toPlainText()
+    index = ws.table.model().index(0, 2)
+    assert index.data() == ">0.9999" and index.data(Qt.ToolTipRole) == "0.9999995"
+    ws.table.limit.setValue(.8)
+    assert ws.table.empty.isVisible()
+    ws.table.choice.activated.emit(1)
+    assert ws.table.limit.isHidden() and not ws.table.filtered_cells()
+    assert ws.table.model().rowCount() == 1 and ws.table.model().index(0, 2).data() == "B"
+    assert not ws.save_table.text()
+    ws.table.choice.activated.emit(0)
+    assert ws.table.empty.isVisible() and ws.table.filtered_cells()
+
+
+@pytest.mark.parametrize("size", [(960, 640), (1200, 820)])
+def test_gene_scores_receives_window_click_after_annotation(material_window, monkeypatch, size):
+    window = material_window
+    window.resize(*size)
+    runs = []
+    monkeypatch.setattr(window, "run_module", lambda key, params: runs.append(key))
+    for _ in range(2):
+        window._navigate_to_page("s10_annotation")
+        window._navigate_to_page("s11_modules")
+        QApplication.processEvents()
+        button = window._progress_panel._run_btn
+        pos = button.mapTo(window, button.rect().center())
+        assert window.childAt(pos) is button
+        window._notify("Project saved")
+        QApplication.processEvents()
+        assert window._progress_panel._notice.isVisible()
+        assert button.mapTo(window, button.rect().center()) == pos
+        QTest.mousePress(window.windowHandle(), Qt.LeftButton, pos=pos)
+        window._status_bar.clearMessage()
+        QApplication.processEvents()
+        assert window._progress_panel._status_label.isVisible()
+        QTest.mouseRelease(window.windowHandle(), Qt.LeftButton, pos=pos)
+    assert runs == ["s11_modules", "s11_modules"]
+
+
+def test_chinese_cycle_help_translates_regressors(material_window, monkeypatch):
+    monkeypatch.setattr(i18n, "_current_language", "zh")
+    entries = dict(material_window._pages["s06_cell_cycle"]._param_editor.help_entries())
+    assert "S 期" in entries["回归细胞周期"]
+    assert "线粒体" in entries["回归线粒体比例"]
+    assert all("Regress" not in text and "False" not in text for text in entries.values())
 
 
 def test_saved_labels_and_scores_switch_languages_without_changing_values(material_window, monkeypatch):

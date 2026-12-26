@@ -85,6 +85,11 @@ python3.13-venv` with apt if needed. Qt may also need `libegl1 libopengl0
 libxkbcommon-x11-0 libxcb-cursor0` and `fonts-noto-cjk` for Chinese. A successful
 build check alone does not test the display.
 
+To open a trusted project directly, run `scatelier studio /path/to/project.scatelier`.
+On Linux, optionally run `scatelier register-desktop` in the installed environment
+with `xdg-utils`, then choose scAtelier under **Open With**. This registers a
+user-local launcher and file type, not a forced default. Repeat after moving the environment.
+
 ## Work with your own data
 
 Create a separate project on **Home**, then select **Project Setup** to load

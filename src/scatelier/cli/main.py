@@ -1,7 +1,7 @@
 """CLI entry point for scAtelier.
 
 Usage:
-    scatelier studio              Launch the desktop GUI
+    scatelier studio [project]    Launch the desktop GUI
     scatelier run <project>       Execute pipeline from project file
     scatelier demo <folder>       Create a synthetic practice project
     scatelier modules             List available analysis modules
@@ -30,16 +30,58 @@ def cli():
 
 
 @cli.command()
-def studio():
-    """Launch the native desktop GUI."""
+@click.argument("project", required=False, type=click.Path(exists=True, path_type=Path))
+def studio(project=None):
+    """Launch the desktop, optionally opening a trusted folder or project.scatelier."""
+    if project is not None:
+        if project.is_file() and project.name == "project.scatelier":
+            project = project.parent
+        if not (project / "project.scatelier").is_file():
+            raise click.BadParameter("Select a project folder or its project.scatelier file.")
+        project = str(project.absolute())
     try:
         from scatelier.gui.app import main as gui_main
         print("Launching scAtelier desktop...")
-        gui_main()
+        gui_main(project)
     except ImportError as e:
         click.echo(f"Error: GUI dependencies not installed. {e}", err=True)
         click.echo('From the source folder: python -m pip install ".[full]"', err=True)
         sys.exit(1)
+
+
+@cli.command()
+def register_desktop():
+    """Offer scAtelier for project files on this Linux desktop. Does not set a default."""
+    if sys.platform != "linux":
+        raise click.ClickException("Desktop registration is only available on Linux.")
+    import shutil
+    import subprocess
+    import tempfile
+
+    for tool in ("xdg-mime", "xdg-desktop-menu"):
+        if not shutil.which(tool):
+            raise click.ClickException("Install xdg-utils first.")
+    python = sys.executable
+    if not Path(python).is_absolute() or any(c in python for c in '\n\r\t"\\$\u0060%='):
+        raise click.ClickException("Use a Python installation path without shell or desktop entry metacharacters.")
+    mime = "application/x-scatelier-project"
+    with tempfile.TemporaryDirectory() as folder:
+        xml = Path(folder) / "scatelier-project.xml"
+        xml.write_text(
+            '<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n'
+            f'  <mime-type type="{mime}"><comment>scAtelier project</comment>'
+            '<glob pattern="project.scatelier"/></mime-type>\n</mime-info>\n', encoding="utf-8")
+        desktop = Path(folder) / "scatelier-studio.desktop"
+        desktop.write_text(
+            "[Desktop Entry]\nType=Application\nName=scAtelier\nTerminal=false\n"
+            f'Exec="{python}" -I -m scatelier.cli.main studio -- %f\n'
+            f"MimeType={mime};\nCategories=Science;Education;\n", encoding="utf-8")
+        try:
+            for command, path in (("xdg-mime", xml), ("xdg-desktop-menu", desktop)):
+                subprocess.run([command, "install", "--mode", "user", str(path)], check=True)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise click.ClickException(f"Could not finish desktop registration: {exc}") from exc
+    click.echo("Choose scAtelier in Open With for a trusted project.scatelier file.")
 
 
 @cli.command()

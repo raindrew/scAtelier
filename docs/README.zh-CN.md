@@ -51,6 +51,10 @@ scatelier studio
 
 Debian 13 自带的 Python 3.13 可通过 apt 补装 `build-essential python3.13-dev python3.13-venv`。图形界面可能还需要 `libegl1 libopengl0 libxkbcommon-x11-0 libxcb-cursor0`，中文字体可安装 `fonts-noto-cjk`。编译环境检查通过不代表图形界面已经可用。
 
+可用 `scatelier studio /path/to/project.scatelier` 打开可信的本地项目。
+Linux 用户如需双击打开，可在已安装的环境中运行 `scatelier register-desktop`（需要 `xdg-utils`），
+再在文件管理器的“打开方式”中选择 scAtelier。仅注册当前用户的启动项和文件类型，不强制更改默认程序。移动环境后需重新注册。
+
 ## 常见问题
 
 | 现象 | 处理 |

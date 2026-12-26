@@ -25,3 +25,10 @@ See [security and privacy](../SECURITY.md). For research only.
 本版为 Apple Silicon Mac 的科研测试版，仅提供源码，不含签名安装包、模型或研究数据。推荐使用 Python 3.13。
 新增本地模拟项目，便于试用质控、聚类、基因高亮、标记基因与候选注释复核。项目支持保存、分支对照和失败恢复。
 升级前请备份整个项目及原始输入。模拟数据与参考模型一致性检查均不能替代独立的生物学验证，不用于临床决策。
+
+See the [clustering reproducibility check](ANNOTATION_RELIABILITY.md#cross-platform-check)
+and [dependency advisory](../SECURITY.md). Review prior cluster-based results on a new
+branch if you rerun clustering with the updated PCA precision and neighbor search.
+
+请阅读[聚类复验范围](RELEASE_READINESS.md)与[已知依赖风险](../SECURITY.md)。
+主成分精度和近邻搜索方式已更新，在新分支重跑时请重新复核按簇计算的结果。

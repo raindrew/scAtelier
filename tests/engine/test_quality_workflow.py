@@ -78,6 +78,39 @@ def test_sample_specific_mad_does_not_confuse_different_sequencing_depths():
     assert bounds.loc["high", "lower"] > bounds.loc["low", "upper"]
 
 
+def test_qc_reports_extra_adaptive_exclusions_without_double_counting():
+    data = counts_data()
+    data.obs["total_counts"] = np.r_[np.arange(1000, 1028), 3000, 10]
+    data.obs["n_genes_by_counts"] = 400
+    data.obs["pct_counts_mt"] = np.r_[np.linspace(2, 3, 28), 12, 12]
+    summary, _ = recommend_qc(data, {})
+    assert list(data.obs_names[data.obs.qc_adaptive_only]) == ["c28"]
+    assert summary.adaptive_only.sum() == 1
+    limits = data.uns["scatelier_qc"]["thresholds"].set_index("metric")
+    assert limits.loc["total_counts", ["below_lower", "above_upper", "nonfinite"]].tolist() == [1, 1, 0]
+    assert limits.loc["pct_counts_mt", "above_upper"] == 2
+    recommend_qc(data, {"qc_method": "manual"})
+    assert not data.obs.qc_adaptive_only.any()
+
+
+def test_no_mt_symbols_is_not_zero_mt_and_manual_counts_filter_still_works(tmp_path):
+    from scatelier.engine.modules.s06_cell_cycle import S06CellCycle
+    data = counts_data()
+    data.var_names = ["CD4", "RPL3", "HBB", "CD3D"]
+    result = preview(data, tmp_path)
+    assert result.success and result.adata.obs.qc_pass.all()
+    assert result.adata.obs.pct_counts_mt.isna().all()
+    assert result.artifacts["qc_mt_upper"] is None and not result.artifacts["qc_mt_available"]
+    table = pd.read_csv(tmp_path / "01-qc/qc_thresholds.csv").set_index("metric")
+    assert not table.loc["pct_counts_mt", "available"]
+    assert not table.loc["pct_counts_mt", ["below_lower", "above_upper", "nonfinite"]].any()
+    assert not S06CellCycle().run(result.adata, {"regress_mt": True}).success
+    outcome = S04FilterCells().run(result.adata, {
+        "filter_mode": "manual", "min_counts": 1, "min_genes": 1, "filter_doublets": False,
+    }, str(tmp_path))
+    assert outcome.success and outcome.adata.n_obs == data.n_obs
+
+
 def test_zero_mad_uses_hard_limits_without_flagging_constant_population():
     data = counts_data()
     data.obs["total_counts"] = 1000

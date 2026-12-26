@@ -63,6 +63,20 @@ def test_export_distinguishes_expected_batch_skip(project, module, reason, warni
     assert snapshot["step_results"][module]["status"] == "skipped"
 
 
+@pytest.mark.parametrize("lang", ["en", "zh"])
+def test_export_includes_model_versions_without_warning_text(project, monkeypatch, lang):
+    from scatelier.engine.shared import i18n
+
+    monkeypatch.setattr(i18n, "_current_language", lang)
+    for trained, visible in (("0.24.1", True), ("0.24.1\nprivate note", False)):
+        project.record_step_result("s10_annotation", StepResult.ok(
+            warnings=["private input"], artifacts={"sklearn_training": trained, "sklearn_runtime": "1.9.0"}))
+        project.save_project_file()
+        summary = (bundle(run(project)) / "analysis_summary.md").read_text()
+        assert ("0.24.1" in summary and "1.9.0" in summary) == visible
+        assert "private" not in summary
+
+
 def test_export_names_the_step_without_copying_diagnostics(project, monkeypatch):
     from scatelier.engine.shared import i18n
     from scatelier.engine.modules.s11_module_scores import S11ModuleScores
@@ -75,6 +89,8 @@ def test_export_names_the_step_without_copying_diagnostics(project, monkeypatch)
     assert result.artifacts["upstream_notes"] == ["基因集评分: 完成，但有警告"]
     summary = (bundle(result) / "analysis_summary.md").read_text()
     assert "基因集评分" in summary and "private input" not in summary
+    assert "## 需复核的上游步骤" in summary and "## Upstream" not in summary
+    assert "## 分析警告记录" in summary and "s11_modules: 1 条" in summary
     for name in ("parameters.json", "project_snapshot.json"):
         snapshot = (bundle(result) / name).read_text()
         assert "private input" not in snapshot

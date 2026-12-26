@@ -24,6 +24,7 @@ from scatelier.engine.params import ParamDefinition
 from scatelier.engine.registry import register
 from scatelier.engine.shared.annotation_state import cluster_basis
 from scatelier.engine.shared.i18n import t
+from scatelier.engine.shared.scanpy_inputs import compute_neighbors
 
 
 def _log_expression(adata, mask):
@@ -274,7 +275,7 @@ class S18Trajectory(BaseModule):
         work = anndata.AnnData(X=rep, obs=pd.DataFrame({"trajectory_group": pd.Categorical(groups.to_numpy())}, index=adata.obs_names[mask]))
         work.obsm["X_trajectory_rep"] = rep.copy()
         neighbors = min(int(options["n_neighbors"]), work.n_obs - 1)
-        sc.pp.neighbors(work, use_rep="X_trajectory_rep", n_neighbors=neighbors, random_state=int(options["random_seed"]))
+        compute_neighbors(work, use_rep="X_trajectory_rep", n_neighbors=neighbors, random_state=int(options["random_seed"]))
         preparation.update(n_pcs=rep.shape[1], n_neighbors=neighbors, metric="euclidean", method="umap")
         return work, preparation
 

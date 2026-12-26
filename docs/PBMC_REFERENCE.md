@@ -51,6 +51,14 @@ and the [Seurat PBMC tutorial](https://satijalab.org/seurat/articles/pbmc3k_tuto
 Reviewed cluster names remain separate from these per-cell model calls.
 
 In the step output, celltypist_evidence.csv is the cell-level record.
+With both PBMC models, **Unusual pairs** (待复核组合) lists cells whose broad
+call differs from the strict majority for their subtype in this run. Only
+known broad/subtype pairs count. The majority must have at least three cells;
+ties and subtypes without such a majority produce no flag. The optional
+atypical_pairs.csv includes the comparison label and both original scores.
+This view is independent of the individual-cell score filter. It is a review
+heuristic, not an ontology, an error estimate or a relabeling step. Atypical
+calls may be real; common pairs and high scores may still be wrong.
 cluster_composition.csv includes the label distribution and mixed flag.
 cluster_to_celltype.csv is a summary only. reference_model.json includes the
 package version, input, threshold, model identifiers and local SHA-256 digests.

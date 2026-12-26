@@ -23,6 +23,28 @@ def test_marker_ties_have_stable_feature_order(column, absolute):
     assert frame.names.tolist() == ["ZZ", "AA", "B"]
 
 
+@pytest.mark.parametrize("convert", [np.asarray, sparse.csr_matrix, sparse.csc_matrix])
+def test_ranking_uses_full_library_proportions_and_preserves_external_data(convert):
+    counts = np.array([[1, 1, 1], [2, 1, 3], [0, 0, 0], [3, 0, 2]], dtype=np.float32)
+    data = anndata.AnnData(convert(counts))
+    data.layers["counts"] = data.X.copy()
+    data.uns["scatelier_normalization"] = {"target_sum": 10000.0}
+    expected = np.log1p(counts.astype(float) / np.maximum(counts.sum(axis=1, keepdims=True), 1) * 10000)
+    logged = expected.astype(np.float32)
+    logged[1, 0] = np.nextafter(logged[1, 0], np.float32(0))
+    data.layers["lognorm"] = convert(logged)
+    selected = np.array([True, True, False])
+    work = S09MarkerGenes._working_data(data, selected)
+    assert work.X.dtype == np.float64 and work.X[0, 0] == work.X[1, 0]
+    np.testing.assert_allclose(work.to_df().values, expected[:, :2], rtol=1e-14)
+    np.testing.assert_array_equal(data.to_df(layer="lognorm"), logged)
+    np.testing.assert_array_equal(data.to_df(layer="counts"), counts)
+    data.layers["lognorm"] = convert(logged * .5)
+    fallback = S09MarkerGenes._working_data(data, selected)
+    assert fallback.uns["scatelier_ranking_input"] == "stored"
+    np.testing.assert_array_equal(fallback.to_df().values, logged[:, :2] * .5)
+
+
 @pytest.fixture
 def marker_data():
     rng = np.random.default_rng(18)
@@ -51,6 +73,8 @@ def test_hvg_markers_are_saved_back_with_matching_direct_scanpy_values(tmp_path,
     assert result.artifacts["gene_scope"] == "highly_variable"
     assert markers_are_current(marker_data, "leiden")
     ranked = pd.read_csv(tmp_path / "09-markers/ranked_markers.csv")
+    expected = expected.sort_values(["group", "scores", "names"], ascending=[True, False, True])
+    assert ranked.names.tolist() == expected.names.tolist()
     for key in ("scores", "logfoldchanges", "pvals", "pvals_adj"):
         np.testing.assert_allclose(ranked[key], expected[key], rtol=1e-6, atol=1e-12)
     assert set(ranked.names) == set(marker_data.var_names[:5])
@@ -60,6 +84,7 @@ def test_hvg_markers_are_saved_back_with_matching_direct_scanpy_values(tmp_path,
     assert len(filtered) == result.metrics["n_markers"]
     provenance = json.loads((tmp_path / "09-markers/marker_provenance.json").read_text())
     assert provenance["settings"]["tested_genes"] == 5
+    assert provenance["settings"]["ranked_markers_order"] == "score_desc"
     checkpoint = tmp_path / "markers.h5ad"
     marker_data.write_h5ad(checkpoint)
     restored = anndata.read_h5ad(checkpoint)

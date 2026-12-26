@@ -123,6 +123,18 @@ def _summary_message(module, message, metrics):
 
 def _analysis_notes(module, info):
     lines = []
+    if module == "s02_qc" and (info.get("qc_reason_counts") or info.get("qc_mt_available") is False):
+        counts = info.get("qc_reason_counts") or {}
+        limit = info.get("qc_mt_upper")
+        mt = f" (>{limit:.2f}%)" if limit is not None else ""
+        template = ("Flags may overlap: MT% unavailable · genes {genes:,} · counts {total:,}."
+                    if info.get("qc_mt_available") is False
+                    else "Flags may overlap: MT%{mt} {mito:,} · genes {genes:,} · counts {total:,}.")
+        lines.append(t(template).format(mt=mt, mito=counts.get("pct_counts_mt", 0),
+                     genes=counts.get("n_genes_by_counts", 0), total=counts.get("total_counts", 0)))
+        if info.get("qc_adaptive_only"):
+            lines.append(t("Adaptive limits flagged {n:,} extra cells beyond fixed limits. Review before filtering.").format(
+                n=info["qc_adaptive_only"]))
     if module == "s04_filter" and "excluded_qc" in info and "excluded_doublets" in info:
         lines.append(t("Excluded: QC {qc:,} · additional doublets {doublets:,}.").format(
             qc=info["excluded_qc"], doublets=info["excluded_doublets"]))
@@ -132,6 +144,9 @@ def _analysis_notes(module, info):
         lines.append(t("Absolute score order · Top 10 by |log2 FC| per cluster." if info.get("absolute_rank")
                        else "Score order · Top 10 by |log2 FC| per cluster."))
     if module == "s10_annotation" and "unassigned_cells" in info:
+        if info.get("atypical_pairs"):
+            lines.append(t("Unusual pairs: {n:,} cells differ from the usual broad label for their subtype. Review even high scores.").format(
+                n=info["atypical_pairs"]))
         labels = info.get("rare_labels")
         if labels is None:
             labels = {k: n for k, n in info.get("composition", {}).items() if k != "Unknown" and 0 < n <= 3}
@@ -236,6 +251,7 @@ class AnalysisWorkspace(QWidget):
             self.table_toggle.setFixedWidth(94)
             self.table_toggle.toggled.connect(lambda _: self._toggle_help(self.help_toggle.isChecked()))
             self.save_table = tool("Download", "Save table")
+            self.table.available.connect(self._update_table_export)
             self.save_table.clicked.connect(self.table.save_csv)
             self.table.available.connect(self.save_table.setEnabled)
             for button in (self.table_toggle, self.save_table):
@@ -265,6 +281,16 @@ class AnalysisWorkspace(QWidget):
         if self.table is None:
             layout.setAlignment(Qt.AlignTop)
 
+    def _update_table_export(self, available):
+        filtered = available and self.table.filtered_cells()
+        button = self.save_table
+        button.setText(t("Export all") if filtered else "")
+        button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon if filtered else Qt.ToolButtonIconOnly)
+        button.setFixedWidth(48 + button.fontMetrics().horizontalAdvance(button.text()) if filtered else 34)
+        button.setToolTip(t("Export all cells, including those outside the filter") if filtered
+                          else t("Save entire selected CSV (all rows)"))
+        button.setAccessibleName(button.toolTip())
+
     def _toggle_help(self, expanded):
         self.intro.setVisible(not expanded and self.result_summary.isHidden())
         viewing = False
@@ -279,8 +305,6 @@ class AnalysisWorkspace(QWidget):
             self.table.setVisible(viewing and not expanded)
             self.table.show_controls(viewing and not expanded)
             self.save_table.setVisible(viewing and not expanded)
-            self.save_table.setToolTip(t("Save entire selected CSV (all rows)"))
-            self.save_table.setAccessibleName(self.save_table.toolTip())
         self.figure_viewer.setVisible(not expanded and self._has_figure and not viewing)
         self.figure_viewer.tools.setVisible(not expanded and self._has_figure and not viewing)
         if not self.result_summary.isHidden():

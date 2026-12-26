@@ -13,7 +13,7 @@ from scipy.sparse import csr_matrix
 from scatelier.engine.modules.s10_annotation import S10Annotation
 from scatelier.engine.shared.annotation import score_cell_level, score_cluster_level
 from scatelier.engine.shared.reference_labels import (
-    EVIDENCE_COLUMNS, IMMUNE_MODELS, cluster_summary, predict,
+    EVIDENCE_COLUMNS, IMMUNE_MODELS, cluster_summary, predict, subtype_review,
 )
 
 
@@ -50,6 +50,53 @@ def sample(monkeypatch, tmp_path):
     return data
 
 
+def test_pair_review_is_conservative_and_aligned_by_id():
+    broad = pd.Series(["A"] * 3 + ["B", "Unknown"] + ["A", "A", "B"] + ["A", "B"] * 3 + ["B"])
+    fine = pd.Series(["majority"] * 5 + ["small"] * 3 + ["tie"] * 6 + ["Unknown"])
+    assert subtype_review(broad, fine.iloc[::-1]).to_dict() == {3: "A"}
+    assert subtype_review(broad.astype("category"), fine.astype("category")).to_dict() == {3: "A"}
+    assert subtype_review(broad, fine.replace("majority", "Unknown")).empty
+
+
+def test_review_table_preserves_original_predictions(sample, monkeypatch, tmp_path):
+    import scatelier.engine.modules.s10_annotation as annotation
+
+    def discordant(*args, **kwargs):
+        calls, info = predict(*args, **kwargs)
+        if args[1] == IMMUNE_MODELS[1]:
+            calls.loc["cell9", ["label", "prediction"]] = "Memory"
+        return calls, info
+
+    monkeypatch.setattr(annotation, "predict", discordant)
+    step = S10Annotation().run(sample, {"method": "pbmc_reference"}, str(tmp_path))
+    assert step.success and step.artifacts["atypical_pairs"] == 1
+    assert "atypical_pairs.csv" in step.artifacts["tables"]
+    out = tmp_path / "10-annotation"
+    unusual = pd.read_csv(out / "atypical_pairs.csv", index_col="cell_id")
+    assert unusual.index.tolist() == ["cell9"]
+    assert unusual.usual_broad_label.tolist() == ["B"]
+    assert unusual.cell_type.tolist() == ["Plasma"]
+    assert sample.obs.loc["cell9", "cell_type"] == "Plasma"
+    assert unusual.celltypist_subtype.tolist() == ["Memory"]
+    assert len(pd.read_csv(out / "celltypist_evidence.csv")) == 10
+
+
+def test_lineage_warning_does_not_reclassify_predictions(sample, monkeypatch, tmp_path):
+    import scatelier.engine.modules.s10_annotation as annotation
+
+    def lineage(*args, **kwargs):
+        calls, info = predict(*args, **kwargs)
+        if args[1] == IMMUNE_MODELS[0]:
+            calls.loc["cell9", ["label", "prediction"]] = "B-cell lineage"
+        return calls, info
+
+    monkeypatch.setattr(annotation, "predict", lineage)
+    result = S10Annotation().run(sample, {"method": "pbmc_reference"}, str(tmp_path))
+    assert result.success and result.artifacts["b_lineage_cells"] == 1
+    assert sample.obs.loc["cell9", "cell_type"] == "B-cell lineage"
+    assert result.warnings
+
+
 def test_blocks_match_whole_and_leave_source_unchanged(sample):
     before = sample.layers["counts"].copy()
     calls, meta = predict(sample, IMMUNE_MODELS[0], .5, block_size=3)
@@ -71,6 +118,8 @@ def test_mixed_clusters_keep_minorities_and_remove_obsolete_evidence(sample, tmp
     assert step.artifacts["mapping"] == {"5": "B"}
     assert step.artifacts["n_cell_types"] == 2
     assert step.artifacts["unassigned_subtypes"] == 1
+    assert step.artifacts["atypical_pairs"] == 0
+    assert "atypical_pairs.csv" not in step.artifacts["tables"]
     assert sample.obs.cell_type.tolist() == ["Unknown"] + ["B"] * 6 + ["Plasma"] * 3
     assert sample.obs.celltypist_subtype.tolist() == ["Unknown"] + ["Memory"] * 6 + ["IgG"] * 3
     out = tmp_path / "10-annotation"

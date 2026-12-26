@@ -25,6 +25,7 @@ from scatelier.engine.shared.annotation_state import cluster_basis
 from scatelier.engine.shared.gene_sets import resolve_gene_sets
 from scatelier.engine.shared.i18n import t
 from scatelier.engine.shared.markers import canonical_markers, sc_subtype_markers, t_cell_markers, myeloid_markers, resource_provenance
+from scatelier.engine.shared.scanpy_inputs import compute_neighbors
 
 
 SUBCLUSTERS_UNS = "scatelier_subclusters"
@@ -84,7 +85,7 @@ def run_subcluster_pipeline(
     if not np.isfinite(work.uns["pca"]["variance_ratio"]).all() or np.sum(work.uns["pca"]["variance"]) <= 0:
         raise ValueError("The selected population has no usable expression variation for PCA.")
     ad_sub.obsm["X_pca"] = work.obsm["X_pca"]
-    sc.pp.neighbors(ad_sub, n_neighbors=min(n_neighbors, ad_sub.n_obs - 1), n_pcs=n_comps,
+    compute_neighbors(ad_sub, n_neighbors=min(n_neighbors, ad_sub.n_obs - 1), n_pcs=n_comps,
                     use_rep="X_pca", random_state=random_seed)
     sc.tl.leiden(ad_sub, resolution=leiden_resolution, flavor="igraph", n_iterations=2,
                  directed=False, random_state=random_seed, key_added=cluster_key)

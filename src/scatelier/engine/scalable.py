@@ -15,6 +15,8 @@ import scanpy as sc
 from numba import get_num_threads
 
 from scatelier.engine.base import StepResult
+from scatelier.engine.shared.scanpy_inputs import compute_neighbors
+from scatelier.engine.shared.i18n import t
 
 
 def normalized(block, totals):
@@ -101,7 +103,7 @@ def run_scalable(data, params, output_dir, progress=None):
         model = TruncatedSVD(n_components=dimensions, random_state=seed, n_iter=3)
         coordinates = model.fit_transform(reference.X[:, hvg]).astype(np.float32)
         reference.obsm["X_svd"] = coordinates
-        sc.pp.neighbors(reference, n_neighbors=min(int(params.get("n_neighbors", 15)), reference.n_obs - 1),
+        compute_neighbors(reference, n_neighbors=min(int(params.get("n_neighbors", 15)), reference.n_obs - 1),
                         use_rep="X_svd", random_state=seed)
         sc.tl.leiden(reference, flavor="igraph", directed=False, n_iterations=2,
                      resolution=float(params.get("leiden_resolution", .5)), random_state=seed)
@@ -109,7 +111,7 @@ def run_scalable(data, params, output_dir, progress=None):
                    spread=float(params.get("umap_spread", 1)), random_state=seed)
         from pynndescent import NNDescent
         report(55, "Preparing approximate reference-neighbor index")
-        index = NNDescent(coordinates, n_neighbors=min(20, reference.n_obs - 1), random_state=seed, n_jobs=jobs)
+        index = NNDescent(coordinates, n_neighbors=min(20, reference.n_obs - 1), random_state=seed, n_jobs=1)
         index.prepare()
         labels = reference.obs["leiden"].cat.codes.to_numpy()
         names = reference.obs["leiden"].cat.categories.astype(str).to_numpy()
@@ -153,12 +155,13 @@ def run_scalable(data, params, output_dir, progress=None):
     observation = data.obs.copy()
     observation["total_counts"] = totals
     observation["n_genes_by_counts"] = detected
-    observation["pct_counts_mt"] = pct_mt
+    observation["pct_counts_mt"] = pct_mt if mt.any() else np.nan
     observation["reference_qc_pass"] = passed
     observation["leiden_reference"] = pd.Categorical(projected_labels)
     observation["reference_agreement"] = confidence
     observation["reference_distance"] = distance
     metrics = {"input_cells": n_cells, "input_genes": n_genes, "qc_pass_cells": int(passed.sum()),
+               "mt_available": bool(mt.any()),
                "reference_cells": len(fit_indices), "reference_hvgs": len(hvg), "svd_dimensions": dimensions,
                "reference_clusters": len(names), "total_umis": int(totals.sum()),
                "marker_vectors_warmed": len(marker_indices),
@@ -181,7 +184,10 @@ def run_scalable(data, params, output_dir, progress=None):
                                       "reference_cells": len(fit_indices), "reference_hvgs": len(hvg)}
     data._needs_overlay = True
     report(100, "All-cell processing and reference projection saved")
+    warnings = ["Exploratory reference projection, not all-cell Leiden/UMAP. Agreement is not calibrated annotation accuracy; rare or novel populations may be missed."]
+    if not mt.any():
+        warnings.append(t("No mitochondrial genes matched. MT% is unavailable and was not used for filtering."))
     return StepResult.ok(adata=data, metrics=metrics,
                          artifacts={"summary": str(summary), "cell_analysis": str(output / "cell_analysis.csv.gz"),
                                     "reference_model": str(output / "reference_model.npz"), "gene_counts": str(output / "gene_counts.csv")},
-                         messages=[method["scope"]], warnings=["Exploratory reference projection, not all-cell Leiden/UMAP. Agreement is not calibrated annotation accuracy; rare or novel populations may be missed."])
+                         messages=[method["scope"]], warnings=warnings)

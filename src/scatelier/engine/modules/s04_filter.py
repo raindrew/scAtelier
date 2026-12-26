@@ -11,6 +11,7 @@ from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
 from scatelier.engine.shared.qc import count_source, gene_symbols
+from scatelier.engine.shared.i18n import t
 from scatelier.engine.shared.utils import ensure_dir
 
 
@@ -42,6 +43,7 @@ class S04FilterCells(BaseModule):
         if mode not in {"qc_recommendations", "manual"}:
             return StepResult.fail([f"Unknown filtering method: {mode}"])
         warnings = []
+        mt_available = adata.uns.get("scatelier_qc", {}).get("mt_available", True)
         if progress:
             progress.step_start(100, "Applying reviewed cell filters...")
         if mode == "qc_recommendations" and "qc_pass" in adata.obs:
@@ -60,8 +62,10 @@ class S04FilterCells(BaseModule):
                 (adata.obs["n_genes_by_counts"] >= params.get("min_genes", 500))
                 & (adata.obs["total_counts"] >= low)
                 & (adata.obs["total_counts"] <= high)
-                & (adata.obs["pct_counts_mt"] <= params.get("max_pct_mt", 10.0))
+                & ((adata.obs["pct_counts_mt"] <= params.get("max_pct_mt", 10.0)) if mt_available else True)
             ).to_numpy(dtype=bool)
+            if not mt_available:
+                warnings.append(t("No mitochondrial genes matched. MT% is unavailable and was not used for filtering."))
             reasons = np.where(keep, "", "manual_qc").astype(object)
 
         excluded_qc = int((~keep).sum())

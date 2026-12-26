@@ -65,6 +65,8 @@ def recommend_qc(adata, params):
         if batch_key in adata.obs else np.repeat("all_cells", adata.n_obs)
     )
     reason_bits = [[] for _ in range(adata.n_obs)]
+    mt_available = "mt" not in adata.var or bool(adata.var["mt"].any())
+    fixed_pass = adata.obs["total_counts"].to_numpy(dtype=float) > 0
     thresholds = []
     small_samples = []
     for sample in pd.unique(batches):
@@ -83,6 +85,9 @@ def recommend_qc(adata, params):
         for metric, (low, high) in sample_limits.items():
             values = adata.obs[metric].to_numpy(dtype=float)[indices]
             is_log = metric != "pct_counts_mt"
+            available = is_log or mt_available
+            if available:
+                fixed_pass[indices] &= np.isfinite(values) & (values >= low) & (values <= high)
             if adaptive:
                 transformed = np.log1p(values) if is_log else values
                 finite = transformed[np.isfinite(transformed)]
@@ -94,18 +99,27 @@ def recommend_qc(adata, params):
                     if is_log:
                         low = max(low, float(inv(max(0, center - n_mads * mad))))
                     high = min(high, float(inv(center + n_mads * mad)))
-            thresholds.append({"sample": str(sample), "metric": metric, "lower": low, "upper": high})
             invalid = ~np.isfinite(values)
-            failed = invalid | (values < low) | (values > high)
+            below = ~invalid & (values < low)
+            above = ~invalid & (values > high)
+            thresholds.append({"sample": str(sample), "metric": metric, "lower": low, "upper": high,
+                               "available": available, "below_lower": int(below.sum()) if available else 0,
+                               "above_upper": int(above.sum()) if available else 0,
+                               "nonfinite": int(invalid.sum()) if available else 0})
+            if not available:
+                continue
+            failed = invalid | below | above
             for local in np.flatnonzero(failed):
                 reason_bits[indices[local]].append(metric)
         for index in indices:
             if adata.obs["total_counts"].iloc[index] <= 0:
                 reason_bits[index].append("empty_cell")
     adata.obs["qc_pass"] = [not reasons for reasons in reason_bits]
+    adata.obs["qc_adaptive_only"] = fixed_pass & ~adata.obs["qc_pass"].to_numpy()
     adata.obs["qc_reason"] = [";".join(reasons) for reasons in reason_bits]
     adata.uns["scatelier_qc"] = {
         "method": method,
+        "mt_available": mt_available,
         "batch_key": batch_key,
         "n_mads": n_mads,
         "thresholds": pd.DataFrame(thresholds),
@@ -113,7 +127,7 @@ def recommend_qc(adata, params):
         "remove_mt_genes": bool(params.get("remove_mt_genes", False)),
     }
     summary = adata.obs.assign(_qc_sample=batches).groupby("_qc_sample", observed=True).agg(
-        cells=("qc_pass", "size"), retained=("qc_pass", "sum")
+        cells=("qc_pass", "size"), retained=("qc_pass", "sum"), adaptive_only=("qc_adaptive_only", "sum")
     ).reset_index(names="sample")
     summary["flagged"] = summary["cells"] - summary["retained"]
     warnings = []

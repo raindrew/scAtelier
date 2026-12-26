@@ -69,7 +69,9 @@ tested HVG/candidate universe, not the full transcriptome.
 - A one-cluster rerun clears prior rankings and replaces all owned marker tables and
   provenance with an explicit untestable result, rather than leaving old CSV evidence.
 - `ranked_markers.csv` retains the complete tested ranking, `all_markers.csv` the
-  filtered results, and `top_markers.csv` the per-group shortlist.
+  filtered results, and `top_markers.csv` the per-group shortlist. The two score
+  tables sort within group by descending score (absolute for two-sided ranking);
+  all three CSVs break ties by ascending feature ID. Compare by group and feature ID.
   `marker_provenance.json` records the grouping identity, tested gene identity/count,
   backend version, expression layer, method, correction and thresholds.
 
@@ -85,5 +87,52 @@ older gene request cannot overwrite the status of a subsequent invalid search.
 Current marker display names are escaped before rich-text display.
 
 ## Interpretation And Checks
+
+Assess retention by sample and, when independent labels exist, by cell type.
+`qc_adaptive_only` marks cells passing fixed limits but failing adaptive QC,
+before doublet removal. Check `below_lower`, `above_upper` and `nonfinite` in
+`qc_thresholds.csv` per sample and metric before changing cutoffs. One cell can
+fail several metrics. Ignore rows marked unavailable: an unavailable mitochondrial
+fraction is missing, not zero.
+Report accuracy on retained labeled cells separately from correct calls per original
+labeled cell. Atypical pairs are a review aid, not a comprehensive error detector.
+The PBMC reference keeps B-cell lineage separate from B cells, including in marrow.
+Do not merge these labels after viewing benchmark results to improve a primary score.
+
+In-memory clustering fits uncorrected PCA on selected features in float64. Where
+the current expression matches the saved count normalization, the input is rebuilt
+from full-library totals to reduce rounding sensitivity. Regressed values, external
+expression, Harmony coordinates and BBKNN graphs are not replaced by raw counts.
+New S08 graphs use one search job and exact Euclidean neighbors through 20,000
+cells; above that Scanpy selects the scalable backend. Backed reference projection
+is a different workflow. A change in precision or neighbor method can change clusters
+and markers, so retain the old branch and review downstream results after rerunning.
+
+Compare `clustering_provenance.json` in the portable export: first check ordered
+cell and feature digests, then coordinates, edge topology, weights and partition.
+The partition digest ignores cluster numbering but requires the same cell order.
+Coordinate signs or rounding may differ without changing memberships. Compare
+aligned partitions by cell ID separately from cell-type predictions. Fixed seeds
+and scoped worker counts do not guarantee identical clusters across platforms.
+
+## Cross-platform check
+
+On the recorded Apple Silicon and Linux x86_64 runs (content baseline
+`62d724b2`), the two Hao RNA libraries (L1 and E2L1, each with adaptive
+and fixed QC) and a 10x Next GEM PBMC fixed-QC control had identical ordered
+RNA inputs, selected feature IDs, graph topology and Leiden labels. All five
+adjusted Rand indices were 1.0. The 53,716 retained rows include repeated
+QC arms. The exact PCA coordinate and edge-weight digests differed; numerical
+error for those arrays cannot be inferred from hashes. This is an endpoint
+regression check, not a guarantee of bitwise identity or biological validity.
+
+Against the ADTnorm protein-gating reference, averaging over the eight Hao
+day-zero donors, adaptive versus fixed QC gave 96.51% versus 96.20% correct
+among retained labeled cells, but 93.99% versus 95.99% per original labeled
+cell. The pooled dendritic-cell recall after adaptive QC was 120/172.
+Inspect both lower and upper thresholds before changing them. The grouping
+was five broad classes, not subtype validation; later visits were not counted
+as additional donors. The model training and runtime library versions differ.
+These observations do not validate use in a new tissue or a clinical setting.
 
 Marker ranking and cluster-label review are exploratory. Comparisons with the same backend are not independent estimates of annotation accuracy. See [public PBMC workflow checks](PROJECT_USERFLOW_VALIDATION.md).

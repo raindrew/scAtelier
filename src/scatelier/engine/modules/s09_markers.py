@@ -19,10 +19,11 @@ from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
 from scatelier.engine.shared.scanpy_inputs import expression_input
 from scatelier.engine.shared.annotation_state import cluster_basis
+from scatelier.engine.shared.expression import normalized_subset
 
 
 def _marker_order(table, column, absolute):
-    """Break ties in the filtered reports independently of backend/CPU sort order."""
+    """Break ties in all exports independently of backend/CPU sort order."""
     score = table[column].abs() if absolute else table[column]
     return (table.assign(_rank_value=score, _feature_id=table["names"].astype(str))
             .sort_values(["group", "_rank_value", "_feature_id"], ascending=[True, False, True])
@@ -174,6 +175,7 @@ class S09MarkerGenes(BaseModule):
             return StepResult.fail(["The marker backend did not return adjusted p-values; significance cannot be established."])
         ranked_csv = f"{output_dir}/09-markers/ranked_markers.csv"
         Path(ranked_csv).parent.mkdir(parents=True, exist_ok=True)
+        marker_df = _marker_order(marker_df, "scores", not only_pos)
         marker_df.to_csv(ranked_csv, index=False)
         marker_df = marker_df[pd.to_numeric(marker_df["pvals_adj"], errors="coerce").between(0, padj_threshold)]
 
@@ -190,7 +192,6 @@ class S09MarkerGenes(BaseModule):
             marker_df = marker_df[(changes if only_pos else changes.abs()) >= logfc_threshold]
 
         # Save
-        marker_df = _marker_order(marker_df, "scores", not only_pos)
         marker_csv = f"{output_dir}/09-markers/all_markers.csv"
         import os
         os.makedirs(f"{output_dir}/09-markers", exist_ok=True)
@@ -214,8 +215,10 @@ class S09MarkerGenes(BaseModule):
         settings = {"cluster_key": cluster_key, "method": "wilcoxon", "corr_method": "benjamini-hochberg",
                     "all_markers_order": "score_desc" if only_pos else "absolute_score_desc",
                     "top_markers_order": "absolute_log2fc_desc", "top_per_group": 10,
-                    "report_tie_break": "feature_id_asc", "ranked_markers_order": "scanpy_native",
+                    "report_tie_break": "feature_id_asc",
+                    "ranked_markers_order": "score_desc" if only_pos else "absolute_score_desc",
                     "backend": "scanpy", "backend_version": version("scanpy"),
+                    "ranking_input": rank_adata.uns["scatelier_ranking_input"],
                     "tested_gene_sha256": hashlib.sha256(json.dumps(rank_adata.var_names.tolist()).encode("utf-8")).hexdigest(),
                     "expression_layer": expression_layer or "X", "gene_scope": selected_scope,
                     "tested_genes": int(selected_gene_count), "padj_threshold": padj_threshold,
@@ -286,12 +289,9 @@ class S09MarkerGenes(BaseModule):
 
     @staticmethod
     def _working_data(adata, columns):
-        # Wilcoxon does not use raw/count layers; avoid copying full raw matrices.
-        matrix = (adata.layers["lognorm"] if "lognorm" in adata.layers else adata.X)[:, columns]
-        if sparse.issparse(matrix):
-            matrix.sum_duplicates()
-            matrix.eliminate_zeros()
+        matrix, mode = normalized_subset(adata, columns)
         work = anndata.AnnData(X=matrix, obs=adata.obs.copy(), var=adata.var.iloc[columns].copy())
+        work.uns["scatelier_ranking_input"] = mode
         if "lognorm" in adata.layers:
             work.layers["lognorm"] = matrix
         if "log1p" in adata.uns:

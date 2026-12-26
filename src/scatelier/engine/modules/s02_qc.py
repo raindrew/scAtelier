@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import gzip
 import os
 import re
@@ -24,6 +25,7 @@ from scatelier.engine.registry import register
 from scatelier.engine.shared.scanpy_inputs import expression_input, io as scanpy_io
 from scatelier.engine.shared.utils import ensure_dir
 from scatelier.engine.shared.plot_text import localize_figure
+from scatelier.engine.shared.i18n import t
 
 
 # ===================================================================
@@ -491,6 +493,11 @@ class S02QC(BaseModule):
                 ad, qc_vars=["mt", "ribo", "hb"], percent_top=None,
                 log1p=True, **expression_input(sc.pp.calculate_qc_metrics, layer, qc=True),
             )
+            mt_available = bool(ad.var["mt"].any())
+            if not mt_available:
+                for key in ("pct_counts_mt", "total_counts_mt", "log1p_total_counts_mt"):
+                    if key in ad.obs:
+                        ad.obs[key] = np.nan
             qc_params = dict(params)
             qc_params["_sample_qc_params"] = {
                 sample.get("name", f"sample_{i}"): sample.get("qc_params", {})
@@ -503,9 +510,13 @@ class S02QC(BaseModule):
         except (ValueError, TypeError, KeyError, OSError) as exc:
             return StepResult.fail([str(exc)])
 
-        if not ad.var["mt"].any():
-            warnings.append("No mitochondrial gene symbols were found; review gene annotations before relying on MT%.")
+        if not mt_available:
+            warnings.append(t("No mitochondrial genes matched. MT% is unavailable and was not used for filtering."))
         n_flagged = int((~ad.obs["qc_pass"]).sum())
+        # A cell may breach several limits. Count each reason, never sum them as cells.
+        reasons = Counter(reason for item in ad.obs["qc_reason"] if item for reason in item.split(";"))
+        thresholds = ad.uns["scatelier_qc"]["thresholds"]
+        mt_limits = thresholds.loc[thresholds.metric == "pct_counts_mt", "upper"]
         if n_flagged == ad.n_obs:
             warnings.append("Every cell is flagged. Review the thresholds before filtering.")
         qc_dir = ensure_dir(f"{output_dir}/01-qc")
@@ -514,7 +525,7 @@ class S02QC(BaseModule):
         ad.uns["scatelier_qc"]["thresholds"].to_csv(f"{qc_dir}/qc_thresholds.csv", index=False)
         ad.uns["scatelier_qc"]["count_source"] = layer or "X"
 
-        fig, axes = _new_subplots(1, 3, figsize=(13.5, 5))
+        fig, axes = _new_subplots(1, 3 if mt_available else 2, figsize=(13.5 if mt_available else 9, 5))
         batch_key = params.get("qc_batch_key", "sample")
         batches = ad.obs[batch_key].astype("string").fillna("Unknown").astype(str) if batch_key in ad.obs else pd.Series("all_cells", index=ad.obs_names)
         labels = list(pd.unique(batches))
@@ -540,7 +551,7 @@ class S02QC(BaseModule):
             fig.savefig(f"{qc_dir}/loaded_qc_violin.{extension}", bbox_inches="tight")
         _close_figure(fig)
 
-        fig, axes = _new_subplots(1, 2, figsize=(13.5, 5))
+        fig, axes = _new_subplots(1, 2 if mt_available else 1, figsize=(13.5 if mt_available else 7, 5))
         colors = np.where(ad.obs["qc_pass"], "#007aff", "#d63b30")
         for axis, metric, title in zip(axes, ["n_genes_by_counts", "pct_counts_mt"], ["Genes per Cell", "Mitochondrial %"]):
             axis.scatter(ad.obs["total_counts"], ad.obs[metric], c=colors, s=4, alpha=0.5, rasterized=True)
@@ -561,6 +572,10 @@ class S02QC(BaseModule):
                 "n_cells_before": ad.n_obs, "n_cells_after": ad.n_obs,
                 "n_genes_before": ad.n_vars, "n_genes_after": ad.n_vars,
                 "n_flagged": n_flagged, "pct_removed": 0.0,
+                "qc_reason_counts": dict(reasons),
+                "qc_mt_available": mt_available,
+                "qc_mt_upper": float(mt_limits.iloc[0]) if mt_available and mt_limits.nunique() == 1 else None,
+                "qc_adaptive_only": int(ad.obs["qc_adaptive_only"].sum()),
                 "qc_method": params.get("qc_method", "adaptive"),
                 "mt_pattern_used": pattern, "qc_dir": qc_dir,
                 "figures": ["loaded_qc_violin.png", "loaded_qc_scatter.png", "loaded_qc_violin.pdf", "loaded_qc_scatter.pdf"],

@@ -163,6 +163,17 @@ def predict(data, model, threshold, majority_voting=False, block_size=2048):
     return pd.concat(blocks), info
 
 
+def subtype_review(broad, subtype):
+    """Flag unusual label pairs within this run, never infer a biological hierarchy."""
+    pairs = pd.DataFrame({"broad": broad, "subtype": subtype})
+    pairs = pairs.loc[~pairs.isin(["Unknown", ""]).any(axis=1)].dropna()
+    counts = pairs.value_counts(sort=False).rename("cells").reset_index()
+    totals = counts.groupby("subtype", observed=True)["cells"].transform("sum")
+    majority = counts[(counts.cells >= 3) & (2 * counts.cells > totals)]
+    usual = pairs.subtype.map(majority.set_index("subtype").broad)
+    return usual[usual.notna() & usual.astype(str).ne(pairs.broad.astype(str))]
+
+
 def cluster_summary(clusters, labels):
     """Strict majority including abstentions. Minority labels remain in per-cell output."""
     counts = (pd.DataFrame({"cluster": clusters.astype(str), "label": labels.astype(str)})

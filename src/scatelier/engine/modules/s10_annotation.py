@@ -30,7 +30,7 @@ from scatelier.engine.shared.markers import (
     schwannoma_primary_labels,
 )
 from scatelier.engine.shared.reference_labels import (
-    EVIDENCE_COLUMNS, IMMUNE_MODELS, MODEL_NAMES, cluster_summary, predict,
+    EVIDENCE_COLUMNS, IMMUNE_MODELS, MODEL_NAMES, cluster_summary, predict, subtype_review,
 )
 from scatelier.engine.shared.utils import ensure_dir
 from scatelier.engine.shared.i18n import t
@@ -303,6 +303,12 @@ class S10Annotation(BaseModule):
                 subtype.rename_axis("cell_type").to_frame("n_cells").assign(
                     pct=(100 * subtype / adata.n_obs).round(1)).to_csv(f"{ann_dir}/subtype_summary.csv")
                 all_tables.append("subtype_summary.csv")
+                atypical = subtype_review(labels, adata.obs["celltypist_subtype"])
+                review["atypical_pairs"] = len(atypical)
+                lineage_count = int(labels.eq("B-cell lineage").sum())
+                if lineage_count:
+                    review["b_lineage_cells"] = lineage_count
+                    warnings.append(t("{n:,} cells were labeled B-cell lineage, not B cells. Check subtypes and tissue-specific markers before combining labels.").format(n=lineage_count))
             frequencies = labels.astype(str).value_counts()
             review["rare_labels"] = {str(k): int(n) for k, n in frequencies.items() if k != "Unknown" and 0 < n <= 3}
             breakdown.to_csv(f"{ann_dir}/cluster_composition.csv", index=False)
@@ -315,6 +321,13 @@ class S10Annotation(BaseModule):
                 warnings.append(t("Model trained with scikit-learn {trained}; runtime {runtime}. Review predictions.").format(
                     trained=review["sklearn_training"], runtime=review["sklearn_runtime"]))
             info["rare_labels"] = review["rare_labels"]
+            if method == "pbmc_reference":
+                info["atypical_pairs"] = review["atypical_pairs"]
+                info["b_lineage_cells"] = review.get("b_lineage_cells", 0)
+                info["pair_review_rule"] = (
+                    "Among known calls of the same subtype, a different broad label has >50% "
+                    "support and at least 3 cells. Review only; no labels changed."
+                )
             info["mixed_rule"] = "At least two known labels with >=3 cells and >=5% of the cluster each."
             (Path(ann_dir) / "reference_model.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
             all_tables.extend(["cluster_composition.csv", "reference_model.json"])
@@ -331,8 +344,13 @@ class S10Annotation(BaseModule):
         adata.obs["celltype_curated"] = adata.obs["cell_type"]
         if reference:
             columns = [cluster_key, *[k for k in EVIDENCE_COLUMNS if k in adata.obs], "cell_type"]
-            adata.obs[list(dict.fromkeys(columns))].to_csv(f"{ann_dir}/celltypist_evidence.csv", index_label="cell_id")
+            evidence = adata.obs[list(dict.fromkeys(columns))]
+            evidence.to_csv(f"{ann_dir}/celltypist_evidence.csv", index_label="cell_id")
             all_tables.append("celltypist_evidence.csv")
+            if method == "pbmc_reference" and not atypical.empty:
+                evidence.loc[atypical.index].assign(usual_broad_label=atypical).to_csv(
+                    f"{ann_dir}/atypical_pairs.csv", index_label="cell_id")
+                all_tables.append("atypical_pairs.csv")
 
         cell_types = sorted(adata.obs["cell_type"].unique().tolist())
 
