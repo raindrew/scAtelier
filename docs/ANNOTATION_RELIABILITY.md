@@ -1,6 +1,17 @@
 # Annotation Identity And Marker Evidence
 
-Date: 2026-11-03. Local beta development; no publication, remote repository or signed build.
+Research beta. Not a signed application or a validated cell atlas.
+
+## Cluster marker support
+
+Built-in cluster scoring requires at least two distinct resolved markers per
+candidate, each detected in at least 5% of the cluster. This is a conservative
+exploratory heuristic, not an accuracy guarantee. Custom panels still allow
+one marker. No eligible label, a tie or a nonpositive default score yields
+`Unknown`. Raw scores remain in `cluster_marker_scores.csv`; check
+`eligible` in the support table and `raw_top_label` in the labels table.
+An unsupported raw winner cannot promote the replacement to high confidence.
+This does not change reference-model predictions or per-cell scoring.
 
 ## Problems Fixed
 

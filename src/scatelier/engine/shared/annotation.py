@@ -212,13 +212,14 @@ def score_cluster_level(
     myeloid_threshold: float = 0.0,
     primary_labels: Optional[list[str]] = None,
     return_details: bool = False,
+    min_detected: int = 2,
 ):
     """Cluster-level curated marker scoring.
 
     Scores each marker gene across clusters, z-normalizes the cluster means per
-    gene, then averages the z-scores within each marker set. This mirrors the
-    curated annotation tables used in the schwannoma reference workflow while
-    staying sparse-friendly for large GUI datasets.
+    gene, then averages the z-scores within each marker set. Keep raw scores
+    for audit, but only compare labels with enough markers detected in this
+    cluster. Explicit custom panels may opt in to single-gene support.
     """
     if cluster_key not in adata.obs:
         raise KeyError(f"Cluster key not found: {cluster_key}")
@@ -300,21 +301,29 @@ def score_cluster_level(
     cluster_to_celltype: dict[str, str] = {}
     label_rows: list[dict] = []
     support_df = pd.DataFrame(support_rows)
+    support_df["eligible"] = (support_df["label"].isin(select_columns)
+                              & (support_df["n_marker_genes_detected"] >= min_detected))
 
     for cl in cluster_labels:
-        all_scores = score_matrix.loc[cl].sort_values(ascending=False)
-        primary_scores = score_matrix.loc[cl, select_columns].sort_values(ascending=False)
+        group = support_df.loc[support_df["group"] == cl].set_index("label")
+        raw = score_matrix.loc[cl, select_columns].sort_values(ascending=False, kind="stable")
+        primary_scores = raw[group.loc[raw.index, "eligible"]]
+        if primary_scores.empty:
+            cluster_to_celltype[str(cl)] = "Unknown"
+            label_rows.append({
+                "cluster": str(cl), "raw_top_label": str(raw.index[0]),
+                "best_label": "", "second_label": "", "annotation_label": "Unknown",
+                "best_score": None, "second_score": None, "margin": None,
+                "n_detected_best_markers": 0, "mean_best_marker_pct": 0.0, "confidence": "low",
+            })
+            continue
         best_label = str(primary_scores.index[0])
         best_score = float(primary_scores.iloc[0])
-        second_label = str(all_scores.index[1]) if len(all_scores) > 1 and str(all_scores.index[0]) == best_label else str(all_scores.index[0])
-        if second_label == best_label and len(all_scores) > 1:
-            second_label = str(all_scores.index[1])
-        second_score = float(score_matrix.loc[cl, second_label]) if second_label in score_matrix.columns else 0.0
-        margin = best_score - second_score
-
-        top_support = support_df[(support_df["group"] == cl) & (support_df["label"] == best_label)]
-        detected = int(top_support["n_marker_genes_detected"].iloc[0]) if not top_support.empty else 0
-        mean_pct = float(top_support["mean_marker_pct"].iloc[0]) if not top_support.empty else 0.0
+        second_label = str(primary_scores.index[1]) if len(primary_scores) > 1 else ""
+        second_score = float(primary_scores.iloc[1]) if second_label else None
+        margin = best_score - second_score if second_score is not None else None
+        detected = int(group.at[best_label, "n_marker_genes_detected"])
+        mean_pct = float(group.at[best_label, "mean_marker_pct"])
 
         thresh = myeloid_threshold if any(
             kw in best_label for kw in ["Macrophage", "Myeloid", "DC", "Neutrophil", "TAM", "Mono"]
@@ -325,7 +334,8 @@ def score_cluster_level(
             confidence = "low"
         else:
             annotation_label = best_label
-            if detected >= 2 and mean_pct >= 0.05 and best_score >= 0.35 and margin >= 0.20:
+            if (detected >= 2 and mean_pct >= 0.05 and best_score >= 0.35
+                    and margin is not None and margin >= 0.20 and best_label == raw.index[0]):
                 confidence = "high"
             elif detected >= 1 and mean_pct >= 0.02:
                 confidence = "medium"
@@ -335,6 +345,7 @@ def score_cluster_level(
         cluster_to_celltype[str(cl)] = annotation_label
         label_rows.append({
             "cluster": str(cl),
+            "raw_top_label": str(raw.index[0]),
             "best_label": best_label,
             "second_label": second_label,
             "annotation_label": annotation_label,

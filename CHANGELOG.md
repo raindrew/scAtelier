@@ -17,6 +17,9 @@ baseline, not a published release or a reconstructed release history.
 
 ### Fixed in source
 
+- Built-in cluster labels require two detected markers. Retain raw scores
+  and eligibility for review; custom panels still allow one marker.
+
 - Shared result snapshots keep step and retry diagnostics local, recording
   counts instead of raw messages, warnings and failure details.
 

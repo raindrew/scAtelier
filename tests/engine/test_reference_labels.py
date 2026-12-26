@@ -199,6 +199,24 @@ def test_unknown_counts_in_denominator_and_ties_have_no_winner():
     assert not table.mixed.any()
 
 
+def test_cluster_panels_require_independent_support_without_changing_raw_scores(tmp_path):
+    data = anndata.AnnData(
+        csr_matrix([[10, 6, 5]] * 4 + [[0, 2, 0]] * 4 + [[0, 0, 1]] * 4, dtype=float),
+        obs=pd.DataFrame({"leiden": list("000011112222")}, index=[f"c{i}" for i in range(12)]),
+        var=pd.DataFrame(index=["G1", "G2", "G3"]),
+    )
+    panels = {"sparse": ["G1", "absent"], "supported": ["G2", "G3"]}
+    mapping, scores, labels, support = score_cluster_level(data, panels, return_details=True)
+    assert scores.iloc[0]["sparse"] > scores.iloc[0]["supported"]
+    assert mapping == {"0": "supported", "1": "Unknown", "2": "Unknown"}
+    assert labels.iloc[0]["raw_top_label"] == "sparse"
+    assert labels.iloc[0]["confidence"] != "high"
+    assert support["eligible"].sum() == 1
+    result = S10Annotation().run(data, {"marker_set": "custom", "custom_markers_json": json.dumps(panels)},
+                                 str(tmp_path))
+    assert result.success and data.obs["cell_type"].iloc[0] == "sparse"
+
+
 def test_tied_marker_panels_and_invalid_custom_input_abstain(sample, tmp_path):
     sample.obs["leiden"] = ["0"] * 5 + ["1"] * 5
     sample.X = csr_matrix([[10, 1, 0]] * 5 + [[0, 1, 0]] * 5)

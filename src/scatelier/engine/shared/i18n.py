@@ -214,6 +214,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Reference annotation requires unique feature IDs.": {"zh": "参考注释需要唯一的特征 ID。"},
     "CellTypist requires non-negative finite counts or log1p CP10K.": {"zh": "CellTypist 需要非负、有限的原始计数或 log1p CP10K 表达矩阵。"},
     "For human PBMC use both immune references. CellTypist uses one selected model. Marker scoring is exploratory.": {"zh": "人外周血选项使用两套免疫参考；CellTypist 选项使用一个指定模型；标记评分仅供探索。"},
+    "Cluster scoring requires two markers detected in at least 5% of cells each. Custom panels allow one.": {"zh": "按群评分时，至少两个标记基因须各自在群内不少于 5% 的细胞中检出。自定义组合允许单个标记。"},
     "Cells below the model score for their assigned label remain Unknown; scores are not calibrated certainty.": {"zh": "低于阈值的细胞保留为 Unknown，模型分数不是经过校准的正确率。"},
     "Pre-trained CellTypist model. Immune_All_Low = fine subtypes; Immune_All_High = broad types.": {"zh": "预训练模型。Immune_All_Low 为细分亚型，Immune_All_High 为大类。"},
     "apply": {"en": "Reviewed mapping", "zh": "已复核的群名映射"},

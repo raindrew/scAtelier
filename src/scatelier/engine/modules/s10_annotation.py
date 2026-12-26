@@ -150,6 +150,7 @@ class S10Annotation(BaseModule):
                 "marker_set", "Marker Set",
                 "choice", "canonical",
                 choices=["canonical", "schwannoma_major", "sc_subtype", "immune_focused", "custom"],
+                help="Cluster scoring requires two markers detected in at least 5% of cells each. Custom panels allow one.",
             ),
             "custom_markers_json": ParamDefinition(
                 "custom_markers_json", "Custom Markers (JSON)",
@@ -226,11 +227,15 @@ class S10Annotation(BaseModule):
             return StepResult.fail([t("Choose a supported marker set.")])
 
         annotation_details = None
+        min_detected = 1 if marker_set == "custom" else 2
         warnings = []
         if method in {"score_cell", "score_cluster"}:
             from scatelier.engine.shared.markers import resource_provenance
             resource_name = {"immune_focused": "immune_markers", "sc_subtype": "sc_subtype_markers", "schwannoma_major": "schwannoma_major_markers"}.get(marker_set, "canonical_markers")
             evidence = {"type": "user_markers", "genes": markers_dict, "rights": "not_verified_by_scatelier"} if marker_set == "custom" else resource_provenance(resource_name)
+            if method == "score_cluster":
+                evidence["cluster_support"] = {"minimum_detected_markers": min_detected,
+                                               "minimum_cell_fraction": 0.05}
             (Path(ann_dir) / "marker_resource_provenance.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
             all_tables.append("marker_resource_provenance.json")
             if marker_set != "custom":
@@ -279,6 +284,7 @@ class S10Annotation(BaseModule):
                 cluster_key,
                 primary_labels=primary_labels,
                 return_details=True,
+                min_detected=min_detected,
             )
             annotation_details = {
                 "score_matrix": score_matrix,
