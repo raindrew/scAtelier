@@ -135,6 +135,8 @@ class S12DEG(BaseModule):
             ])
 
         deg_dir = ensure_dir(f"{output_dir}/13-deg/run-{identifier}")
+        from scatelier.engine.shared.qc import gene_symbols
+        symbols = pd.Series(gene_symbols(adata), index=adata.var_names)
         all_figures = []
         all_tables = []
 
@@ -207,11 +209,7 @@ class S12DEG(BaseModule):
                 fc_col = fc_col[0] if fc_col else None
 
             deg_result["gene"] = deg_result["names"] if "names" in deg_result.columns else deg_result.index
-            for symbol_col in ("gene_symbols", "gene_symbol", "gene_names", "symbol"):
-                if symbol_col in adata.var:
-                    symbols = adata.var[symbol_col].astype("string")
-                    deg_result["gene_symbol"] = deg_result["gene"].map(symbols).fillna(deg_result["gene"])
-                    break
+            deg_result["gene_symbol"] = deg_result["gene"].map(symbols).fillna(deg_result["gene"])
 
             # Classify
             deg_result["status"] = "Not sig"

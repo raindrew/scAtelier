@@ -52,6 +52,14 @@ was internal, not a prospective external benchmark.
   barcodes repeat. No batch correction because condition coincides with library.
   Exclude non-singlets and six unlabeled singlets from evaluation only. All
   eight donor-level agreements improved, but ranged from 64.6% to 94.0%.
+  As a separate downstream check after annotation, join singlet donor and
+  condition metadata by ID. Composition used 16 donor-condition groups.
+  Paired PyDESeq2 (stim versus ctrl, predicted monocytes, 6,487 cells,
+  eight donors) gave 10,293 features. Passing symbols alongside stable IDs
+  left the statistics unchanged and restored preranked enrichment: four
+  rows with duplicate symbols excluded, three of six illustrative sets
+  eligible at the default size limits. This tests data flow; library and
+  condition remain confounded, so it cannot isolate a treatment effect.
 - [Wu, GSE176078](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE176078):
   first two sorted sample prefixes, CID3586 and CID3838, not the full 100,064.
   Verified all count totals against metadata. No batch correction across

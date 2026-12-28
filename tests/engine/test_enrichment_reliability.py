@@ -174,6 +174,22 @@ def test_rank_chooses_gene_ids_for_id_gmt_and_symbols_for_symbol_gmt():
     assert rank.gene.tolist() == frame.gene_symbol.tolist() and settings["identifier_column"] == "gene_symbol"
 
 
+def test_deg_passes_feature_names_to_ranking_without_replacing_ids(tmp_path, mini_adata):
+    data = mini_adata
+    data.obs["cell_type"] = ["A"] * 50 + ["B"] * 50
+    data.var = pd.DataFrame({"feature_name": [f"Gene{i}" for i in range(data.n_vars)]},
+                            index=[f"ENSG{i}" for i in range(data.n_vars)])
+    params = dict(test_method="wilcoxon", comparison_mode="cross_celltype", celltype_1="A", celltype_2="B")
+    result = S12DEG().run(data, params, str(tmp_path))
+    assert result.success, result.errors
+    table = pd.read_csv(next(tmp_path.rglob("deg_*.csv")))
+    assert table.gene_symbol.tolist() == data.var.loc[table.gene].feature_name.tolist()
+    for name in ("gene_symbol", "feature_name"):
+        frame = table.rename(columns={"gene_symbol": name})
+        _, _, audit = prepare_ranking(frame, {"symbols": table.gene_symbol.tolist()}, metric="log2FC")
+        assert audit["identifier_column"] == name
+
+
 def test_rank_excludes_duplicates_nonfinite_and_untestable_but_not_only_padj_na():
     frame = pd.DataFrame({"gene": ["A", "A", "B", "C", "D", "E", "F", "G"],
         "stat": [9, -9, np.inf, 4, 3, 2, -1, 0], "pvals": [.1, .2, .3, .5, .3, .9, .1, np.nan],

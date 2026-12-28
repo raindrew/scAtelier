@@ -289,8 +289,8 @@ class S18Trajectory(BaseModule):
         matrix = expression.X[:, indices]
         matrix = matrix.toarray() if sparse.issparse(matrix) else np.asarray(matrix)
         labels = expression.var_names[indices].astype(str)
-        symbol_column = next((key for key in ("gene_symbol", "gene_symbols", "gene_names", "symbol") if key in expression.var), None)
-        symbols = expression.var.iloc[indices][symbol_column].astype("string").fillna("").tolist() if symbol_column else [""] * len(indices)
+        from scatelier.engine.shared.qc import gene_symbols
+        symbols = gene_symbols(expression)[indices].tolist()
         pd.DataFrame(matrix, columns=labels, index=expression.obs_names).assign(pseudotime=time).to_csv(directory / "trend_expression.csv.gz", index_label="cell_id")
         pd.DataFrame({"feature_id": labels, "gene_symbol": symbols, "rank": np.arange(len(indices)) + 1}).to_csv(directory / "trend_genes.csv", index=False)
         order = np.lexsort((expression.obs_names.astype(str), time))

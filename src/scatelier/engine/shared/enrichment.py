@@ -28,7 +28,7 @@ def prepare_ranking(table, gene_sets, metric="Z"):
     queries = {str(gene) for genes in gene_sets.values() for gene in genes}
     query_keys = {gene.casefold() for gene in queries}
     alternatives = {gene_column: original}
-    for column in ("gene_symbol", "gene_symbols", "gene_names", "symbol"):
+    for column in ("gene_symbol", "gene_symbols", "gene_names", "feature_name", "symbol"):
         if column in table:
             symbols = table[column].astype("string").fillna("").str.strip()
             alternatives[column] = symbols.where(symbols.ne(""), original)

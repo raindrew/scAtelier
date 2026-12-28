@@ -205,15 +205,11 @@ class S36ScTenifoldKnk(BaseModule):
         selection.to_csv(folder / "cell_selection.csv", index_label="cell_id")
         pd.DataFrame(mappings).to_csv(folder / "target_mapping.csv", index=False)
         expr.to_csv(folder / "input_counts.csv.gz", compression="gzip", index_label="feature_id")
-        labels = {str(gene): str(gene) for gene in expr.index}
-        for column in ("gene_symbol", "gene_symbols", "gene_names", "symbol"):
-            if column in adata.var:
-                symbols = adata.var.loc[expr.index, column].astype("string")
-                duplicates = symbols.duplicated(keep=False)
-                for gene, symbol in symbols.items():
-                    if pd.notna(symbol) and str(symbol).strip():
-                        labels[str(gene)] = f"{symbol} ({gene})" if duplicates.loc[gene] else str(symbol)
-                break
+        from scatelier.engine.shared.qc import gene_symbols
+        symbols = pd.Series(gene_symbols(adata), index=adata.var_names)
+        duplicates = symbols.duplicated(keep=False)
+        labels = {gene: f"{symbol} ({gene})" if duplicates.loc[gene] else symbol
+                  for gene, symbol in symbols.loc[expr.index].items()}
         pd.DataFrame({"feature_id": expr.index, "display_label": [labels[gene] for gene in expr.index],
             "target": expr.index.isin(target_ids)}).to_csv(folder / "selected_features.csv", index=False)
         details = {"input": settings, "targets_requested": targets, "target_mapping": mappings,
