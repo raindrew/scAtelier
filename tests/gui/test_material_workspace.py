@@ -248,6 +248,32 @@ def test_home_starts_with_project_actions_not_provider_settings(material_window)
     assert home._ui_lang.isVisible() and home._llm_provider.isVisible()
 
 
+def test_broad_evidence_and_stable_marker_ids(material_window, tmp_path):
+    material_window._navigate_to_page("s10_annotation")
+    page = material_window._pages["s10_annotation"]
+    page._param_editor.set_values({"method": "score_cluster", "marker_set": "multi_tissue"})
+    assert page._reference_note.isVisible()
+    ws = page._workspace
+    summary = tmp_path / "outputs/cell_type_summary.csv"
+    labels = tmp_path / "outputs/cluster_annotation_labels.csv"
+    summary.write_text("cell_type,n_cells,pct\nUnknown,5,100\n")
+    labels.write_text("cluster,annotation_label,best_label,second_label,best_score,margin\n0,Unknown,T Cells,NK Cells,0.5,0.01\n")
+    ws.set_results(StepResult.ok(artifacts={"tables": [str(summary), str(labels)]}))
+    assert ws.table.choice.currentData() == summary.name
+    idx = ws.table.choice.findData(labels.name)
+    assert idx >= 0
+    ws.table.choice.activated.emit(idx)
+    model = ws.table.model()
+    assert model.index(0, 1).data() == "Unknown" and model.index(0, 3).data() == "NK Cells"
+    material_window._navigate_to_page("s09_markers")
+    ws = material_window._pages["s09_markers"]._workspace
+    path = tmp_path / "outputs/all_markers.csv"
+    path.write_text("group,names,display_name\n0,ENSG123,CD3D\n")
+    ws.set_results(StepResult.ok(artifacts={"marker_csv": str(path)}))
+    gene = ws.table.model().index(0, 1)
+    assert gene.data() == "CD3D" and gene.data(Qt.ToolTipRole) == "ENSG123"
+
+
 def test_marker_underflow_display_keeps_original_csv(material_window, tmp_path):
     material_window._navigate_to_page("s09_markers")
     ws = material_window._pages["s09_markers"]._workspace

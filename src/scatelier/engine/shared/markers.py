@@ -42,6 +42,33 @@ immune_markers = {
     "Platelets": ["PPBP", "PF4", "GP9", "ITGA2B", "TUBB1"],
 }
 
+# Broad, exploratory candidates, not an exhaustive atlas or orthology map.
+multi_tissue_markers = {
+    **immune_markers,
+    **{k: canonical_markers[k] for k in ("Mast Cells", "Endothelial Cells", "Fibroblasts", "Pericytes SMC")},
+    "Neutrophils": ["CSF3R", "FCGR3B", "CEACAM8", "CXCR2", "MPO", "ELANE", "LTF"],
+    "Macrophages": ["C1QA", "C1QB", "C1QC", "APOE", "CSF1R", "MRC1", "CD68", "ADGRE1"],
+    "Erythroid": ["HBA1", "HBA2", "HBB", "HBA-A1", "HBA-A2", "HBB-BT", "ALAS2", "GYPA"],
+    "Epithelial Cells": ["EPCAM", "KRT8", "KRT18", "KRT19", "CDH1", "KRT7"],
+    "Ciliated Cells": ["FOXJ1", "TPPP3", "CAPS", "PIFO", "RSPH1", "DNAH5"],
+    "Club Cells": ["SCGB1A1", "SCGB3A1", "SCGB3A2", "CYP2F1", "CYP2F2"],
+    "Alveolar Type 1": ["AGER", "PDPN", "CAV1", "AQP5", "HOPX", "CLIC5"],
+    "Alveolar Type 2": ["SFTPA1", "SFTPA2", "SFTPB", "SFTPC", "SFTPD", "ABCA3", "NAPSA"],
+    "Acinar Cells": ["PRSS1", "PRSS2", "CPA1", "CPB1", "CTRB1", "PNLIP", "REG1A", "AMY2A", "CELA3A"],
+    "Ductal Cells": ["KRT19", "KRT7", "CFTR", "SPP1", "MUC1", "SOX9"],
+    "Alpha Cells": ["GCG", "TTR", "LOXL4", "ARX", "MAFB", "IRX2"],
+    "Beta Cells": ["INS", "INS1", "INS2", "IAPP", "G6PC2", "PCSK1", "PDX1", "SLC30A8", "MAFA"],
+    "Delta Cells": ["SST", "HHEX", "RBP4", "GHSR"],
+    "PP Cells": ["PPY", "PYY", "CARTPT", "TSPAN8"],
+    "Excitatory Neurons": ["SLC17A7", "SLC17A6", "CAMK2A", "SATB2", "CUX1", "TBR1", "NEUROD6"],
+    "Inhibitory Neurons": ["GAD1", "GAD2", "SLC32A1", "DLX1", "DLX2", "SLC6A1"],
+    "Astrocytes": ["AQP4", "GJA1", "ALDH1L1", "SLC1A3", "SLC1A2", "GFAP"],
+    "Oligodendrocytes": ["MOG", "MBP", "MOBP", "CNP", "PLP1", "CLDN11"],
+    "Oligodendrocyte Precursors": ["PDGFRA", "CSPG4", "OLIG1", "OLIG2", "VCAN"],
+    "Schwann Cells": ["MPZ", "PRX", "PMP22", "EGR2", "SOX10"],
+    "Microglia": ["P2RY12", "TMEM119", "HEXB", "CX3CR1", "SALL1"],
+}
+
 # Schwannoma major lineage markers (curated from project plan)
 # ============================================================
 schwannoma_primary_labels = [
@@ -176,6 +203,7 @@ def resource_provenance(*names):
     import json
 
     collections = {
+        "multi_tissue_markers": multi_tissue_markers,
         "immune_markers": immune_markers,
         "canonical_markers": canonical_markers, "schwannoma_major_markers": schwannoma_major_markers,
         "sc_subtype_markers": sc_subtype_markers, "module_sets": module_sets,
@@ -192,4 +220,10 @@ def resource_provenance(*names):
             "references": ["https://doi.org/10.1126/science.aad0501",
                            "https://scanpy.readthedocs.io/en/stable/how-to/cell-cycle.html"] if name == "cell_cycle" else [],
             "limitations": "Static symbols may include historical aliases. Exact derivation and any modifications to published tables have not been verified."}
+    if "multi_tissue_markers" in result:
+        result["multi_tissue_markers"]["background"] = [
+            "https://azimuth.hubmapconsortium.org/references/human_pancreas/",
+            "https://azimuth.hubmapconsortium.org/references/mouse_motorcortex/",
+            "https://azimuth.hubmapconsortium.org/references/human_lung_v2/",
+        ]
     return result

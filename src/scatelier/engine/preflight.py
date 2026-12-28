@@ -303,6 +303,18 @@ def check_module_ready(
             validate_sample_column(context.adata, params)
         except ValueError as exc:
             result.add_error(str(exc))
+    if module_id == "s10_annotation":
+        from scatelier.engine.shared.input_profile import reference_error
+        error = reference_error(context.adata, (params or {}).get("method"))
+        if error:
+            result.add_error(error)
+    if module_id in {"s02_qc", "s03_doublets"}:
+        load = getattr(context, "step_results", {}).get("s01_load", {})
+        profile = load.get("artifacts", {}).get("input_profile", {})
+        if profile.get("counts") in {"non_counts", "unavailable"}:
+            result.add_error(t("QC needs raw counts in X or layers['counts']."))
+        if module_id == "s03_doublets" and profile.get("assay") == "plate":
+            result.add_warning(t("Plate assay: review whether doublet filtering applies."))
     if module_id == "s07_assess" and not (params or {}).get("label_key"):
         result.add_error(t("Select a reviewed cell-type column before assessing integration."))
     if getattr(context.adata, "isbacked", False) and module_id not in {"s19_export", "s20_llm", "s08_clustering", "s07_assess", "s14_gsea"}:

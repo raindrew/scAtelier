@@ -89,6 +89,10 @@ data checkpoint and the pre-filter input. Historical run records may refer
 to older checkpoints that have been removed. Create a branch before
 trying alternative parameters if you need to retain a particular state.
 
+The exploratory [multi-tissue panel](docs/GENERALIZATION.md) shows competing
+cluster labels and leaves weak calls unassigned. Check candidates against
+tissue markers, especially T versus NK and DC versus monocyte.
+
 With both PBMC reference models, switch between broad types, subtypes
 and individual cells. The score limit filters the view, not the CSV download.
 For human immune subsets, optional [rare cell review](docs/RARE_IMMUNE.md)

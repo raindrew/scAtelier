@@ -11,7 +11,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 from matplotlib import cm, colormaps
 from matplotlib.colors import Normalize
-from matplotlib.font_manager import fontManager
+from scatelier.engine.shared.plot_text import plot_fonts
 from matplotlib.text import Text
 
 from PySide6.QtCore import Qt, Signal, QTimer, QObject, QRunnable, QThreadPool
@@ -127,8 +127,7 @@ class CellExplorer(QWidget):
         self._data_generation = 0
         self._has_plot_view = False
         self._fit_limits = None
-        available_fonts = {font.name for font in fontManager.ttflist}
-        self._plot_fonts = ["DejaVu Sans", *[name for name in ("PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Arial Unicode MS") if name in available_fonts]]
+        self._plot_fonts = plot_fonts()
 
         self._setup_ui()
 

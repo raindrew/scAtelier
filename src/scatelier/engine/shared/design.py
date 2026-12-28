@@ -43,11 +43,10 @@ def prepare_pseudobulk(adata, cells_1, cells_2, params=None):
     cells = list(cells_1) + list(cells_2)
     observations = adata.obs.loc[cells].copy()
     observations["_condition"] = ["Set1"] * len(cells_1) + ["Set2"] * len(cells_2)
-    if observations[[replicate, *covariates]].isna().any().any():
+    from .samples import missing_labels
+    if any(missing_labels(observations[key]).any() for key in [replicate, *covariates]):
         raise ValueError("Replicate IDs and covariates must be complete; missing metadata cannot be inferred.")
     observations["_replicate"] = observations[replicate].astype(str)
-    if observations["_replicate"].str.strip().eq("").any():
-        raise ValueError("Biological replicate IDs cannot be empty.")
     sample_sizes = observations.groupby(["_replicate", "_condition"], observed=True).size()
     if sample_sizes.max() == 1:
         raise ValueError("Each replicate has one cell. Select biological donors rather than cell barcodes.")

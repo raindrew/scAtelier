@@ -304,17 +304,10 @@ class S09MarkerGenes(BaseModule):
         """Attach human-readable gene symbols when var metadata provides them."""
         if "gene_symbol" in marker_df.columns:
             return marker_df
-        for column in ("gene_symbols", "gene_symbol", "gene_names", "name", "symbol"):
-            if column not in adata.var.columns:
-                continue
-            mapping = adata.var[column].astype(str).to_dict()
-            marker_df["gene_symbol"] = marker_df["names"].astype(str).map(mapping)
-            marker_df["display_name"] = marker_df["gene_symbol"].where(
-                marker_df["gene_symbol"].notna() & (marker_df["gene_symbol"] != "nan"),
-                marker_df["names"],
-            )
-            return marker_df
-        marker_df["display_name"] = marker_df["names"]
+        from scatelier.engine.shared.qc import gene_symbols
+        symbols = pd.Series(gene_symbols(adata), index=adata.var_names)
+        marker_df["gene_symbol"] = marker_df["names"].astype(str).map(symbols)
+        marker_df["display_name"] = marker_df["gene_symbol"].fillna(marker_df["names"])
         return marker_df
 
     def _fraction_expressing(self, adata: anndata.AnnData, marker_df: pd.DataFrame, cluster_key: str, layer: str | None = None) -> pd.Series:

@@ -213,6 +213,7 @@ def score_cluster_level(
     primary_labels: Optional[list[str]] = None,
     return_details: bool = False,
     min_detected: int = 2,
+    require_enrichment: bool = False,
 ):
     """Cluster-level curated marker scoring.
 
@@ -220,6 +221,8 @@ def score_cluster_level(
     gene, then averages the z-scores within each marker set. Keep raw scores
     for audit, but only compare labels with enough markers detected in this
     cluster. Explicit custom panels may opt in to single-gene support.
+    For broad panels damp rare signals and poorly covered marker lists;
+    abstain when the two strongest positive scores differ by under 10%.
     """
     if cluster_key not in adata.obs:
         raise KeyError(f"Cluster key not found: {cluster_key}")
@@ -257,6 +260,9 @@ def score_cluster_level(
                     "label": ct,
                     "n_marker_genes_present": 0,
                     "n_marker_genes_detected": 0,
+                    "n_enriched_markers": 0,
+                    "panel_coverage": 0.0,
+                    "mean_cluster_z": None,
                     "mean_marker_pct": 0.0,
                     "mean_marker_expr": 0.0,
                 })
@@ -285,6 +291,9 @@ def score_cluster_level(
         gene_sd[gene_sd < 1e-8] = 1.0
         z = (means - means.mean(axis=0)) / gene_sd
         scores = z.mean(axis=1)
+        coverage = (pcts >= 0.05).sum(axis=1) / max(1, len(set(markers_dict[ct])))
+        if require_enrichment:
+            scores = scores * np.sqrt(pcts.mean(axis=1)) * coverage
         score_matrix.loc[:, ct] = scores
 
         for row_idx, cl in enumerate(cluster_labels):
@@ -293,6 +302,9 @@ def score_cluster_level(
                 "label": ct,
                 "n_marker_genes_present": int(len(genes_present)),
                 "n_marker_genes_detected": int((pcts[row_idx] >= 0.05).sum()),
+                "n_enriched_markers": int(((pcts[row_idx] >= 0.05) & (z[row_idx] >= 0.25)).sum()),
+                "mean_cluster_z": float(z[row_idx].mean()),
+                "panel_coverage": float(coverage[row_idx]),
                 "mean_marker_pct": float(pcts[row_idx].mean()) if pcts.shape[1] else 0.0,
                 "mean_marker_expr": float(means[row_idx].mean()) if means.shape[1] else 0.0,
             })
@@ -301,8 +313,8 @@ def score_cluster_level(
     cluster_to_celltype: dict[str, str] = {}
     label_rows: list[dict] = []
     support_df = pd.DataFrame(support_rows)
-    support_df["eligible"] = (support_df["label"].isin(select_columns)
-                              & (support_df["n_marker_genes_detected"] >= min_detected))
+    evidence = "n_enriched_markers" if require_enrichment else "n_marker_genes_detected"
+    support_df["eligible"] = support_df["label"].isin(select_columns) & (support_df[evidence] >= min_detected)
 
     for cl in cluster_labels:
         group = support_df.loc[support_df["group"] == cl].set_index("label")
@@ -328,7 +340,8 @@ def score_cluster_level(
         thresh = myeloid_threshold if any(
             kw in best_label for kw in ["Macrophage", "Myeloid", "DC", "Neutrophil", "TAM", "Mono"]
         ) else threshold
-        if best_score <= thresh or detected == 0 or (len(primary_scores) > 1 and
+        uncertain = require_enrichment and margin is not None and margin < 0.10 * best_score
+        if uncertain or best_score <= thresh or detected == 0 or (len(primary_scores) > 1 and
                                                       np.isclose(best_score, primary_scores.iloc[1])):
             annotation_label = "Unknown"
             confidence = "low"

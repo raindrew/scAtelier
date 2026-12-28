@@ -648,15 +648,15 @@ class SetupPage(BasePage):
         samples = list(getattr(self, "_pending_samples", []) or [])
         self._load_status.setStyleSheet("color: #248a3d; font-size: 13px; padding: 8px 0;")
         self._load_status.setText(
-            t("Loaded {cells} cells, {genes} genes in {samples} sample(s).").format(
-                cells=f"{n_cells:,}", genes=f"{n_genes:,}", samples=len(samples))
+            t("Data loaded: {cells} cells, {genes} genes.").format(
+                cells=f"{n_cells:,}", genes=f"{n_genes:,}")
             + self._load_time(getattr(result, "metrics", {}))
             + self._mt_hint(getattr(result, "artifacts", {}))
             + ("\n" + t("On-demand browsing; keep the source file available.") if getattr(result.adata, "isbacked", False) else "")
         )
         sample_names = [sample.get("name", "?") for sample in samples]
         self._sample_summary.setText(
-            t("{count} sample(s): {names}").format(count=len(samples), names=", ".join(sample_names))
+            t("Inputs: {n}").format(n=len(samples)) + " · " + ", ".join(sample_names)
             + "\n" + t("Data loaded: {cells} cells, {genes} genes.").format(
                 cells=f"{n_cells:,}", genes=f"{n_genes:,}")
         )
@@ -667,9 +667,12 @@ class SetupPage(BasePage):
 
     @staticmethod
     def _mt_hint(artifacts):
-        if artifacts.get("standard_mt_found") is False:
-            return "\n" + t("No MT-/mt- symbols found. Check gene names and the MT pattern in QC.")
-        return ""
+        from scatelier.engine.shared.input_profile import profile_hint
+        profile = artifacts.get("input_profile", {})
+        hint = profile_hint(profile)
+        if artifacts.get("standard_mt_found") is False and profile.get("counts") not in {"non_counts", "unavailable"}:
+            hint = "\n".join(filter(None, [hint, t("No MT-/mt- symbols found. Check gene names and the MT pattern in QC.")]))
+        return "\n" + hint if hint else ""
 
     def _on_load_error(self, error: str):
         from PySide6.QtWidgets import QMessageBox
@@ -1036,8 +1039,10 @@ class AnnotationPage(AnalysisPage):
         self._param_editor.set_field_visible("marker_set", scoring)
         self._param_editor.set_field_visible("custom_markers_json", scoring and params.get("marker_set") == "custom")
         self._param_editor.set_field_visible("cluster_mapping_json", method == "apply")
-        self._reference_note.setVisible(method in {"pbmc_reference", "celltypist", "rare_immune"})
+        broad = method == "score_cluster" and params.get("marker_set") == "multi_tissue"
+        self._reference_note.setVisible(broad or method in {"pbmc_reference", "celltypist", "rare_immune"})
         note = {
+            "score_cluster": "Exploratory labels. Weak or conflicting evidence stays Unknown.",
             "pbmc_reference": "Human immune cells only. Main labels and subtypes are scored separately, without cluster voting.",
             "rare_immune": "Human immune cells only. Experimental: checks DC, mast and plasma cells. Review changes and conflicts.",
         }.get(method, "Each cell keeps its own prediction.")

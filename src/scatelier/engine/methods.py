@@ -60,6 +60,11 @@ def render_methods(snapshot, installed, *, lang):
         lines.append(tr(f"scAtelier loaded {cells} cells and {genes} features ({samples} inputs; {donors} distinct donor labels).",
                         f"scAtelier 载入 {cells} 个细胞和 {genes} 个特征（{samples} 份输入，{donors} 个不同的供体标签）。"))
 
+        profile = _record(source.get("input_profile"))
+        if profile.get("libraries") is not None:
+            groups = _number(profile["libraries"])
+            lines.append(tr(f"Distinct sample labels: {groups}. These need not represent independent donors.",
+                            f"样本分组数：{groups}。样本分组不一定代表独立供体。"))
     ambient = result("s02_ambient")
     if "ambient_removed_counts" in ambient:
         libs, removed = nums(ambient, "ambient_libraries", "ambient_removed_counts")
@@ -201,6 +206,14 @@ def render_methods(snapshot, installed, *, lang):
         label = names.get(method, "?")
         lines.append(tr(f"Annotation: {label}. Unassigned cells: {unknown}. Verify predicted labels independently.",
                         f"细胞注释：{label}。未分配细胞：{unknown}。预测标签需独立复核。"))
+        if method in {"score_cell", "score_cluster"}:
+            preset = _choice(ann.get("marker_set"), ("multi_tissue", "canonical", "sc_subtype", "schwannoma_major", "immune_focused", "custom"))
+            if preset != "?":
+                lines.append(tr(f"Marker panel: {preset}.", f"标记集：{preset}。"))
+                fingerprint("Marker panel", ann.get("marker_sha256"))
+            if preset == "multi_tissue" and method == "score_cluster":
+                lines.append(tr("Exploratory calls required two markers each detected in at least 5% of cells with cluster z ≥ 0.25. Mean z was weighted by the square root of mean detection and the fraction of requested markers detected. Relative margins below 10% were left unassigned.",
+                                "探索性注释要求至少两个标记各自在簇内检出率达 5% 且簇均值 z 分数 ≥ 0.25。平均 z 分数按平均检出率的平方根和标记集检出覆盖率加权，前两名相对差距不足 10% 时不分配。"))
         if method == "pbmc_reference":
             lines.append(tr("Models scored cells independently. Subtype calls were withheld for unassigned broad labels. Observed pairs were not used to relabel cells.",
                             "两套模型分别逐细胞打分。未获大类标签的细胞不报告亚型，未用观察到的组合改写标签。"))

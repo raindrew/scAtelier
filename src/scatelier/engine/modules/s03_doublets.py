@@ -51,7 +51,8 @@ class S03DoubletDetection(BaseModule):
         batch_key = params.get("batch_key", "sample")
         if batch_key not in adata.obs:
             return StepResult.fail([f"Library column '{batch_key}' was not found. Select the column identifying capture libraries."])
-        if adata.obs[batch_key].isna().any():
+        from scatelier.engine.shared.samples import missing_labels
+        if missing_labels(adata.obs[batch_key]).any():
             return StepResult.fail([f"Library column '{batch_key}' contains missing values. Assign every cell to a library first."])
         expected_rate = float(params.get("expected_doublet_rate", 0.05))
         min_cells = int(params.get("min_cells", 50))

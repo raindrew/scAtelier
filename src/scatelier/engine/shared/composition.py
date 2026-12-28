@@ -47,7 +47,8 @@ def prepare_composition(obs, params):
     if not obs.index.is_unique:
         raise ValueError("Cell identifiers must be unique; duplicate observations cannot be counted twice.")
     selected = obs.loc[obs[condition].astype(str).isin([g1, g2]), [donor, condition, celltype]].copy()
-    if selected.empty or selected.isna().any().any():
+    from .samples import missing_labels
+    if selected.empty or selected.isna().any().any() or missing_labels(selected[donor]).any():
         raise ValueError("Selected cells require complete donor, condition and cell-type labels.")
     selected.columns = ["donor", "condition", "cell_type"]
     selected = selected.astype(str)

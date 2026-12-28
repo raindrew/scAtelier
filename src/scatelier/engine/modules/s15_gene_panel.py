@@ -89,9 +89,13 @@ class S15GenePanel(BaseModule):
             celltype_col = "leiden"
 
         requested_genes = list(dict.fromkeys(parse_gene_input(genes_text)))
-        missing_genes = [gene for gene in requested_genes if gene not in adata.var_names]
-        genes = [gene for gene in requested_genes if gene in adata.var_names]
+        from scatelier.engine.shared.gene_sets import resolve_gene_sets
+        resolved, records = resolve_gene_sets(adata.var, {"panel": requested_genes}, minimum=1)
+        genes = resolved.get("panel", [])
+        missing_genes = records[0]["missing_symbols"]
         warnings = []
+        if records[0]["ambiguous_symbols"]:
+            warnings.append("Ambiguous gene symbols skipped; use feature IDs: " + ", ".join(records[0]["ambiguous_symbols"][:10]))
 
         if len(genes) > 100:
             warnings.append("Only the first 100 valid genes were plotted to keep the result responsive.")
@@ -102,11 +106,15 @@ class S15GenePanel(BaseModule):
             warnings.append(f"Genes not found and skipped ({len(missing_genes)}): {preview}{suffix}")
 
         if not genes:
+            if records[0]["ambiguous_symbols"]:
+                return StepResult.fail(warnings)
             return StepResult.fail(["No valid genes found in dataset"])
 
         panel_dir = ensure_dir(f"{output_dir}/15-gene-panel")
         all_figures = []
         expression_layer = "lognorm" if "lognorm" in adata.layers else None
+        from scatelier.engine.shared.qc import gene_symbols
+        display = dict(zip(adata.var_names, gene_symbols(adata)))
 
         if progress:
             progress.step_start(len(genes), f"Generating {output_type}...")
@@ -116,7 +124,7 @@ class S15GenePanel(BaseModule):
         # ================================================================
         if "umap" in output_type:
             for i, gene in enumerate(genes):
-                sc.pl.umap(adata, color=gene, title=gene, color_map='Reds',
+                sc.pl.umap(adata, color=gene, title=display[gene], color_map='Reds',
                           layer=expression_layer, use_raw=False, show=False)
                 fig = plt.gcf()
                 gene_file = _safe_slug(gene, "gene")
@@ -190,7 +198,9 @@ class S15GenePanel(BaseModule):
                 if not isinstance(panel_genes, list):
                     warnings.append(f"Panel '{panel_name}' was skipped because its value is not a gene list.")
                     continue
-                panel_genes = [g for g in panel_genes if g in adata.var_names]
+                panel_genes = [g for g in panel_genes if isinstance(g, str)]
+                mapped, _ = resolve_gene_sets(adata.var, {"panel": panel_genes}, minimum=1)
+                panel_genes = mapped.get("panel", [])
                 if not panel_genes:
                     warnings.append(f"Panel '{panel_name}' contained no genes present in the dataset.")
                     continue
@@ -218,6 +228,7 @@ class S15GenePanel(BaseModule):
             warnings=warnings,
             artifacts={
                 "n_genes": len(genes),
+                "feature_ids": genes,
                 "n_figures": len(all_figures),
                 "group_column": celltype_col if output_type != "umap" else "",
                 "figures": all_figures,

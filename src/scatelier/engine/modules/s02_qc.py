@@ -438,7 +438,7 @@ class S02QC(BaseModule):
     def parameters(self) -> dict[str, ParamDefinition]:
         return {
             "qc_method": ParamDefinition("qc_method", "QC Method", "choice", "adaptive", choices=["adaptive", "manual"]),
-            "species": ParamDefinition("species", "Species", "choice", "human", choices=["human", "mouse", "rat", ""]),
+            "species": ParamDefinition("species", "Species", "choice", "auto", choices=["auto", "human", "mouse", "rat", ""]),
             "max_mt_percent": ParamDefinition("max_mt_percent", "Max MT%", "float", 22.0, 0.1, 100.0),
             "cap_high_rna": ParamDefinition("cap_high_rna", "RNA upper limits", "bool", True),
             "n_mads": ParamDefinition("n_mads", "MAD Distance", "float", 5.0, 2.0, 10.0, advanced=True),
@@ -483,8 +483,12 @@ class S02QC(BaseModule):
                 ad.X = ad.layers["counts"].copy()
             discard_derived_state(ad, self.module_id, {"s03_doublets", "s04_filter", "s05_normalize"})
             symbols = gene_symbols(ad)
+            from scatelier.engine.shared.input_profile import infer_species
+            species = params.get("species", "auto")
+            if species in {"auto", ""}:
+                species = infer_species(ad)
             pattern = detect_mt_pattern(
-                list(symbols), params.get("mt_pattern", r"^[mM][tT]-"), params.get("species", "human")
+                list(symbols), params.get("mt_pattern", r"^[mM][tT]-"), species
             )
             ad.var["mt"] = [bool(re.search(pattern, gene)) for gene in symbols]
             ad.var["ribo"] = [bool(re.match(r"(?i)^RP[SL]", gene)) for gene in symbols]
@@ -600,7 +604,7 @@ class S02QC(BaseModule):
                 "qc_mt_upper": float(mt_limits.iloc[0]) if mt_available and mt_limits.nunique() == 1 else None,
                 "qc_adaptive_only": int(ad.obs["qc_adaptive_only"].sum()),
                 "qc_method": params.get("qc_method", "adaptive"),
-                "mt_pattern_used": pattern, "qc_dir": qc_dir,
+                "mt_pattern_used": pattern, "species": species, "qc_dir": qc_dir,
                 "figures": ["loaded_qc_violin.png", "loaded_qc_scatter.png", "loaded_qc_violin.pdf", "loaded_qc_scatter.pdf"],
                 "tables": ["qc_cell_metrics.csv", "qc_sample_summary.csv", "qc_thresholds.csv"],
             },

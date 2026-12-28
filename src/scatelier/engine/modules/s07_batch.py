@@ -155,6 +155,9 @@ class S07BatchCorrection(BaseModule):
         if batch_method not in {"Harmony", "BBKNN"}:
             return StepResult.fail([f"Unknown batch method: {batch_method}"])
 
+        from scatelier.engine.shared.samples import missing_labels
+        if batch_enabled and batch_key in adata.obs and missing_labels(adata.obs[batch_key]).any():
+            return StepResult.fail([t("Missing library IDs in {column}. Choose a complete column.").format(column=batch_key)])
         n_batches = adata.obs[batch_key].nunique() if batch_key in adata.obs.columns else 1
         if not batch_enabled:
             status = "skipped"

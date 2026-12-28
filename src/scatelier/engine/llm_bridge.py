@@ -119,6 +119,8 @@ class AgentContext:
     obs_columns: list[str] = field(default_factory=list)
     step_results: dict[str, str] = field(default_factory=dict)
     quality_notes: list[str] = field(default_factory=list)
+    input_profile: dict = field(default_factory=dict)
+    skipped_steps: list[str] = field(default_factory=list)
     messages: list[ConversationTurn] = field(default_factory=list)
 
     def to_summary(self) -> str:
@@ -203,6 +205,13 @@ class LLMBridge:
             self.ctx.obs_columns = []
             self.ctx.available_embeddings = []
             self.ctx.quality_notes = []
+            from scatelier.engine.shared.input_profile import profile_hint
+            load = analysis_context.step_results.get("s01_load", {})
+            self.ctx.input_profile = load.get("artifacts", {}).get("input_profile", {})
+            self.ctx.skipped_steps = [key for key in analysis_context.step_results if analysis_context.step_status(key) == "skipped"]
+            hint = profile_hint(self.ctx.input_profile)
+            if hint:
+                self.ctx.quality_notes.append(hint)
             self.ctx.project_name = getattr(analysis_context, "project_name", "")
             self.ctx.completed_steps = sorted(analysis_context.completed_steps)
             self.ctx.failed_steps = sorted(

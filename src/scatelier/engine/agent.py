@@ -477,6 +477,11 @@ def validate_agent_plan(action: AgentAction, context: Any) -> PlanValidation:
             continue
         if step.module_id == "s13_deg":
             latest_comparison = step.params.get("test_method", "pseudobulk")
+        if has_loaded_data and not will_load_data and step.module_id == "s10_annotation":
+            from scatelier.engine.shared.input_profile import reference_error
+            error = reference_error(context.adata, step.params.get("method"))
+            if error:
+                errors.append(error)
         if step.module_id == "s14_gsea" and latest_comparison == "cell_proportions":
             errors.append(t("GSEA requires gene-expression results, not cell-proportion results."))
         if getattr(getattr(context, "adata", None), "isbacked", False) and not will_load_data:
@@ -560,7 +565,9 @@ def run_agent_skill(action: AgentAction, agent_context: Any = None) -> str:
             args.setdefault("last_result", getattr(agent_context, "last_result", ""))
             args.setdefault("cell_types", getattr(agent_context, "cell_types", []))
         elif action.skill == "suggest_next":
-            args.setdefault("completed_steps", getattr(agent_context, "completed_steps", []))
+            args["completed_steps"] = getattr(agent_context, "completed_steps", [])
+            args["input_profile"] = getattr(agent_context, "input_profile", {})
+            args["skipped_steps"] = getattr(agent_context, "skipped_steps", [])
         elif action.skill == "project_status":
             args.setdefault("project_name", getattr(agent_context, "project_name", ""))
             args.setdefault("completed_steps", getattr(agent_context, "completed_steps", []))

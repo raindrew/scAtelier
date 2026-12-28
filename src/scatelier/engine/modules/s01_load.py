@@ -16,9 +16,12 @@ from scatelier.engine.shared.scanpy_inputs import io
 
 
 def _input_overview(data):
+    from scatelier.engine.shared.input_profile import input_profile
+    from scatelier.engine.shared.samples import missing_labels
     return {
+        "input_profile": input_profile(data),
         "n_cells": data.n_obs, "n_genes": data.n_vars,
-        "n_donors": int(data.obs["donor"].nunique()) if "donor" in data.obs else None,
+        "n_donors": int(data.obs["donor"].nunique()) if "donor" in data.obs and not missing_labels(data.obs["donor"]).any() else None,
         "standard_mt_found": any(symbol.lower().startswith("mt-") for symbol in gene_symbols(data)),
     }
 
@@ -112,6 +115,7 @@ class S01LoadData(BaseModule):
             progress.step_start(len(samples), "Loading samples...")
 
         adatas = []
+        libraries = set()
         for i, sample in enumerate(samples):
             name = sample.get("name", f"sample_{i}")
             data_path = sample.get("data_path", sample.get("path", ""))
@@ -147,7 +151,13 @@ class S01LoadData(BaseModule):
             if "source_barcode" not in ad.obs:
                 ad.obs["source_barcode"] = ad.obs_names.astype(str)
             apply_sample_defaults(ad, {"name": name, **sample}, params.get("raw_data_path"))
+            if not ad.obs_names.is_unique or (ad.obs_names.str.strip() == "").any():
+                return StepResult.fail(["Cell IDs must be nonempty and unique within each input. Include library prefixes."])
             if len(samples) > 1:
+                captures = set(ad.obs["sample"].dropna().astype(str))
+                if libraries.intersection(captures):
+                    return StepResult.fail(["Library IDs overlap between inputs. Supply unique sample labels before combining files."])
+                libraries.update(captures)
                 ad.obs_names = [f"{name}_{bc}" for bc in ad.obs_names]
             ad.var_names_make_unique()
             adatas.append(ad)
@@ -171,6 +181,8 @@ class S01LoadData(BaseModule):
 
         # Loading should preserve the source matrix. Optional coarse filtering is
         # available for CLI/batch imports but disabled by default in the GUI.
+        if not merged.obs_names.is_unique:
+            return StepResult.fail(["Cell IDs collide after combining inputs. Choose distinct library prefixes."])
         min_cells = int(params.get("min_cells", 0) or 0)
         if params.get("cell_metadata"):
             from scatelier.engine.shared.samples import apply_cell_metadata

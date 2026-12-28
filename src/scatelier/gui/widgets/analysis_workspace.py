@@ -176,6 +176,9 @@ def _analysis_notes(module, info):
         lines.append(t("Absolute score order · Top 10 by |log2 FC| per cluster." if info.get("absolute_rank")
                        else "Score order · Top 10 by |log2 FC| per cluster."))
     if module == "s10_annotation" and "unassigned_cells" in info:
+        if info.get("competing_clusters"):
+            lines.append(t("Review competing immune labels in Cluster evidence: {ids}.").format(
+                ids=", ".join(map(str, info["competing_clusters"][:12]))))
         if info.get("lineage_review_pct", 0) >= 5:
             lines.append(t("Lineage, precursor or ILC labels: {pct:g}%. Check tissue markers and subtype pairs; labels are not merged.").format(
                 pct=info["lineage_review_pct"]))

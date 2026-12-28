@@ -14,6 +14,11 @@ def _font():
                  if name in available), None)
 
 
+def plot_fonts():
+    fallback = _font()
+    return ["DejaVu Sans", fallback] if fallback else ["DejaVu Sans"]
+
+
 def localize_figure(figure, *, legends=False, titles=True):
     if get_language() != "zh" or not _font():
         return

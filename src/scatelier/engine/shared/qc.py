@@ -29,18 +29,24 @@ def count_source(adata):
 
 def gene_symbols(adata):
     """Prefer feature symbols when var_names contains stable gene identifiers."""
-    for column in ("gene_symbols", "gene_symbol", "gene_names", "feature_name", "symbol"):
-        if column in adata.var and adata.var[column].notna().any():
-            return adata.var[column].astype("string").fillna("").astype(str).to_numpy()
-    return adata.var_names.astype(str).to_numpy()
+    names = adata.var_names.astype(str).to_numpy(dtype=object, copy=True)
+    for column in ("name", "symbol", "feature_name", "gene_names", "gene_symbol", "gene_symbols"):
+        if column in adata.var:
+            values = adata.var[column].astype("string").fillna("").str.strip()
+            valid = ~values.str.lower().isin(["", "nan", "none", "<na>"])
+            names[valid.to_numpy()] = values[valid].to_numpy()
+    return names.astype(str)
 
 
 def validate_sample_column(adata, params):
     from scatelier.engine.shared.i18n import t
+    from scatelier.engine.shared.samples import missing_labels
 
     key = str(params.get("qc_batch_key", "sample"))
     if "qc_batch_key" in params and key not in adata.obs:
         raise ValueError(t("QC sample column not found: {column}. Select an existing column.").format(column=key))
+    if key in adata.obs and missing_labels(adata.obs[key]).any():
+        raise ValueError(t("Missing library IDs in {column}. Choose a complete column.").format(column=key))
     return key
 
 

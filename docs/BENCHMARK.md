@@ -1,5 +1,8 @@
 # scAtelier benchmarks · 真实数据基准
 
+[Cross-input workflow and annotation](GENERALIZATION.md) compares the new and
+legacy panels, including donor-level variation and a separate on-demand run.
+
 See also [rare immune review](RARE_IMMUNE.md) for paired, per-cell checks of
 the optional human immune annotation mode. Those cohorts test S10 only.
 The [myeloid benchmark](MYELOID.md) separates held-out RNA labels, paired

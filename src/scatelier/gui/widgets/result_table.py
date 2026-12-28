@@ -15,6 +15,7 @@ from scatelier.gui.widgets.controls import NoWheelComboBox, NoWheelDoubleSpinBox
 
 ANNOTATION_TABLES = {
     "cell_type_summary.csv": "Broad types",
+    "cluster_annotation_labels.csv": "Cluster evidence",
     "rare_review.csv": "Rare cell review",
     "subtype_summary.csv": "Reference subtypes",
     "celltypist_evidence.csv": "Individual cells",
@@ -68,6 +69,8 @@ class ResultModel(QAbstractTableModel):
             return None
         key = self.fields[index.column()][0]
         value = self.rows[index.row()].get(key) or ""
+        if key == "names" and role == Qt.DisplayRole:
+            return self.rows[index.row()].get("display_name") or value
         if key == "rare_rule" and value == "monocyte":
             return t("DC / monocyte conflict")
         if key == "rare_rule" and value.startswith("tissue:"):
@@ -76,7 +79,7 @@ class ResultModel(QAbstractTableModel):
             return t("Original call kept")
         if key in {"rare_markers", "resident_markers"}:
             return value.replace(";", ", ")
-        if role == Qt.DisplayRole and key in {"logfoldchanges", "pvals_adj", "scores",
+        if role == Qt.DisplayRole and key in {"logfoldchanges", "pvals_adj", "scores", "best_score", "margin",
                                                "celltypist_confidence", "celltypist_subtype_score", "myeloid_score"}:
             try:
                 number = float(value)
@@ -226,6 +229,10 @@ class ResultTable(QTableView):
                 fields.insert(2, ("celltypist_prediction", "Raw prediction"))
                 fields.insert(-2, ("celltypist_subtype_prediction", "Original subtype"))
             fields.insert(2, ("myeloid_label", "Myeloid detail"))
+        elif filename == "cluster_annotation_labels.csv":
+            fields = [("cluster", "Cluster"), ("annotation_label", "Cell Types"),
+                      ("best_label", "Top candidate"), ("second_label", "Alternative"),
+                      ("best_score", "Score"), ("margin", "Score gap")]
         elif filename == "subtype_pairs.csv":
             fields = [("subtype", "Reference subtypes"), ("broad", "Broad types"),
                       ("cells", "Cells"), ("pct", "Within subtype (%)")]

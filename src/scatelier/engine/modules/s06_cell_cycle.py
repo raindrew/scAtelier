@@ -49,8 +49,10 @@ class S06CellCycle(BaseModule):
         regress_mt = params.get("regress_mt", False)
 
         # Validate requested regressors before discarding any previous result.
-        s_present = [g for g in S_GENES if g in adata.var_names]
-        g2m_present = [g for g in G2M_GENES if g in adata.var_names]
+        from scatelier.engine.shared.gene_sets import resolve_gene_sets
+        matched, _ = resolve_gene_sets(adata.var, {"S": S_GENES, "G2M": G2M_GENES}, minimum=1)
+        s_present = matched.get("S", [])
+        g2m_present = matched.get("G2M", [])
         cc_ok = len(s_present) >= 5 and len(g2m_present) >= 5
         if regress_cc and not cc_ok:
             return StepResult.fail([t("Cell-cycle regression requires at least five markers in each of S and G2M.")])
@@ -69,7 +71,7 @@ class S06CellCycle(BaseModule):
 
         if cc_ok:
             sc.tl.score_genes_cell_cycle(
-                adata, s_genes=s_present, g2m_genes=g2m_present
+                adata, s_genes=s_present, g2m_genes=g2m_present, use_raw=False, random_state=0
             )
             phase_counts = {str(k): int(v) for k, v in adata.obs["phase"].value_counts().items()}
         else:

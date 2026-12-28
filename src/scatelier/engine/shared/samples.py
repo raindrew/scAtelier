@@ -5,6 +5,13 @@ from pathlib import Path
 import pandas as pd
 
 
+def missing_labels(values):
+    """Keep placeholder strings from becoming artificial libraries or replicates."""
+    return values.astype("string").fillna("").str.strip().str.casefold().isin(
+        {"", "nan", "<na>", "none", "null", "n/a", "na", "unknown", "unassigned"}
+    )
+
+
 def read_sample_table(filename):
     path = Path(filename).resolve()
     table = pd.read_csv(path, dtype={"sample": str, "path": str, "group": str, "donor": str, "raw_data_path": str})
@@ -15,6 +22,8 @@ def read_sample_table(filename):
         raise ValueError("Every sample row requires a capture name, data path, condition, and biological donor.")
     if any(table[column].str.strip().eq("").any() for column in ("sample", "path", "group", "donor")):
         raise ValueError("Sample names, paths, conditions, and donor IDs cannot be blank.")
+    if missing_labels(table["donor"]).any() or missing_labels(table["sample"]).any():
+        raise ValueError("Use known sample names and donor IDs, not missing-value placeholders.")
     if table["sample"].duplicated().any():
         raise ValueError("Sample/capture names must be unique. A donor may have several captures.")
     samples = []
@@ -52,8 +61,10 @@ def apply_sample_defaults(data, sample, raw_path=""):
 def apply_cell_metadata(data, filename):
     """Join reviewed per-cell metadata by exact cell ID; never by row position."""
     identifier = pd.read_csv(filename, nrows=0).columns[0]
-    table = pd.read_csv(filename, index_col=0, dtype={identifier: str})
-    table.index = table.index.astype(str)
+    table = pd.read_csv(filename, dtype={identifier: str}, keep_default_na=False).set_index(identifier)
+    table = table.replace(r"^\s*$", pd.NA, regex=True)
+    if not data.obs_names.is_unique or (table.index.str.strip() == "").any():
+        raise ValueError("Cell IDs must be nonempty and unique in both the matrix and the metadata.")
     if not table.index.is_unique:
         raise ValueError("Cell metadata contains duplicate cell IDs.")
     missing = data.obs_names.difference(table.index)

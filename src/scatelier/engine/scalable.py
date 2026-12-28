@@ -51,7 +51,8 @@ def run_scalable(data, params, output_dir, progress=None):
     detected = np.zeros(n_cells, dtype=np.int32)
     mitochondrial = np.zeros(n_cells, dtype=np.int64)
     gene_totals = np.zeros(n_genes, dtype=np.int64)
-    symbols = data.var.get("gene_symbols", pd.Series(data.var_names, index=data.var_names)).astype(str)
+    from scatelier.engine.shared.qc import gene_symbols
+    symbols = pd.Series(gene_symbols(data), index=data.var_names)
     mt = symbols.str.upper().str.startswith("MT-").to_numpy()
     common_markers = {"GAD1", "GAD2", "SLC17A7", "SLC17A6", "NEUROD6", "AQP4", "PDGFRA", "MBP",
                       "PTPRC", "CD3D", "MS4A1", "LYZ", "COL1A1", "SOX10"}

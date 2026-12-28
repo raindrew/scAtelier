@@ -93,7 +93,7 @@ in CellTypist training or atlas integration cannot be excluded.
 | Evaluation subset | Scored / input | DC2 | Monocytes | Macrophages |
 | --- | ---: | ---: | ---: | ---: |
 | HLCA Misharin_2021, 2 held-out donors | 35,116 / 35,116 | 9.41 to 51.11 | 85.41 to 86.44 | 95.03 to 95.05 |
-| Gut First trim, 3 sample groups | 2,845 / 2,845 | 57.69 to 61.89 | 62.50 to 73.79 | 53.02 to 67.09 |
+| Gut First trim, 11 sample labels | 2,845 / 2,845 | 57.69 to 61.89 | 62.50 to 73.79 | 53.02 to 67.09 |
 | Gut Second trim, 5 sample groups | 9,529 / 9,529 | 50.04 to 56.11 | 53.28 to 73.65 | 79.42 to 80.87 |
 | Hao E2L2, four separate donors, selective ADT proxies | 6,262 / 12,084 | 96.70 to 97.27 | 99.73 to 99.75 | not tested |
 
@@ -105,7 +105,10 @@ in CellTypist training or atlas integration cannot be excluded.
   declined. Equal-donor macrophage F1 fell slightly (93.400 to 93.387).
   Of 382 DC2 calls flagged for resident markers, 206 matched DC2 and 175
   matched macrophages. The post-audit flag does not change predictions.
-- Gut sample prefixes are not verified donor IDs. First-trimester monocyte
+- First trimester uses the complete `Sample name` field; lower-case
+  `sample name` contains 1,871 literal missing values. Regrouping did not
+  change the pooled cell counts. Sample labels are not verified donor IDs.
+  First-trimester monocyte
   precision fell 86.67% to 76.31%. In post-audit reruns, three second-trimester
   and one sorted cell no longer inherited an incompatible DC2 subtype after
   a cDC1 or migratory reassignment. RNA atlas labels are comparator labels,

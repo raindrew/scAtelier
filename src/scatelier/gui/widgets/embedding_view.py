@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from scatelier.engine.shared.i18n import t
+from scatelier.engine.shared.plot_text import plot_fonts
 from scatelier.gui.pages.cell_explorer import CLUSTER_COLUMNS, GeneReadTask, gene_index, label_counts, read_expression
 from scatelier.gui.widgets.chrome import tool
 from scatelier.gui.widgets.controls import NoWheelSlider, NoWheelComboBox
@@ -362,6 +363,6 @@ class EmbeddingView(QWidget):
                     # Leave tiny populations visible underneath their label.
                     offset = (0, 12) if len(points) < 25 or self.gene else (0, 0)
                     ax.annotate(name, points.mean(axis=0), xytext=offset, textcoords="offset points",
-                                ha="center", va="center", fontsize=8,
+                                ha="center", va="center", fontsize=8, fontfamily=plot_fonts(),
                                 bbox=dict(boxstyle="round,pad=.22", fc="white", ec=self.color(i), lw=.9))
         self.canvas.draw_idle()

@@ -233,9 +233,19 @@ def explain_results(
 # Skill: Suggest Next Step
 # ===================================================================
 
-def suggest_next(completed_steps: list[str] = None) -> str:
+def suggest_next(completed_steps: list[str] = None, input_profile=None, skipped_steps=None) -> str:
     """Suggest the next logical analysis step based on completed steps."""
-    completed = set(completed_steps or [])
+    from scatelier.engine.shared.i18n import t
+    completed = set(completed_steps or []) | set(skipped_steps or [])
+    profile = input_profile or {}
+    if profile.get("counts") == "on_demand":
+        return t("On-demand browsing: project a subset in s08_clustering or reload in memory for preprocessing.")
+    if profile.get("counts") in {"non_counts", "unavailable"} and "s02_qc" not in completed:
+        return t("QC needs raw counts in X or layers['counts'].")
+    if "s04_filter" in completed:
+        completed.add("s03_doublets")
+    if "s02_qc" in completed and "s03_doublets" not in completed and profile.get("assay") == "plate":
+        return t("Plate assay: review whether doublet filtering applies.") + " " + t("If not, turn off doublet filtering in s04_filter.")
 
     workflow = [
         ("s01_load", "Load your single-cell data (10X, h5ad, or expression matrix)."),
@@ -243,8 +253,9 @@ def suggest_next(completed_steps: list[str] = None) -> str:
         ("s03_doublets", "Detect doublets per capture library and review detection coverage."),
         ("s04_filter", "Apply reviewed QC recommendations and valid doublet predictions; record every exclusion."),
         ("s05_normalize", "Normalize data and select highly variable genes."),
-        ("s06_cell_cycle", "Score and regress out cell cycle effects."),
-        ("s07_batch", "Apply batch correction if you have multiple samples."),
+        ("s06_cell_cycle", "Review cell cycle scores before deciding on regression."),
+        ("s07_batch", t("One library: no batch correction needed.") if profile.get("libraries") == 1
+         else t("Check whether library and condition are confounded before batch correction.")),
         ("s08_clustering", "Cluster cells with Leiden algorithm and visualize with UMAP."),
         ("s09_markers", "Find marker genes for each cluster."),
         ("s10_annotation", "Annotate cell types using marker genes or reference models."),

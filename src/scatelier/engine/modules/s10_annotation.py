@@ -24,6 +24,7 @@ from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
 from scatelier.engine.shared.markers import (
     canonical_markers,
+    multi_tissue_markers,
     immune_markers,
     sc_subtype_markers,
     schwannoma_major_markers,
@@ -171,8 +172,8 @@ class S10Annotation(BaseModule):
             "cluster_key": ParamDefinition("cluster_key", "Cluster Key", "str", "leiden"),
             "marker_set": ParamDefinition(
                 "marker_set", "Marker Set",
-                "choice", "canonical",
-                choices=["canonical", "schwannoma_major", "sc_subtype", "immune_focused", "custom"],
+                "choice", "multi_tissue",
+                choices=["multi_tissue", "canonical", "schwannoma_major", "sc_subtype", "immune_focused", "custom"],
                 help="Cluster scoring requires two markers detected in at least 5% of cells each. Custom panels allow one.",
             ),
             "custom_markers_json": ParamDefinition(
@@ -212,10 +213,14 @@ class S10Annotation(BaseModule):
         dual = method in {"pbmc_reference", "rare_immune"}
         rare = method == "rare_immune"
         reference = dual or method == "celltypist"
+        from scatelier.engine.shared.input_profile import reference_error
+        error = reference_error(adata, method)
+        if error:
+            return StepResult.fail([error])
         if not reference and method not in {"score_cluster", "score_cell", "apply"}:
             return StepResult.fail(["Choose marker scoring, CellTypist or a reviewed mapping. Unsupported methods are not replaced by another algorithm."])
         cluster_key = params.get("cluster_key", "leiden")
-        marker_set = params.get("marker_set", "canonical")
+        marker_set = params.get("marker_set", "multi_tissue")
 
         # Review evidence is replaced by this step; it cannot define its input clusters.
         if cluster_key in EVIDENCE_COLUMNS or cluster_key not in adata.obs or adata.obs[cluster_key].isna().any():
@@ -241,6 +246,8 @@ class S10Annotation(BaseModule):
                 for name, genes in markers_dict.items()
             ):
                 return StepResult.fail([t("Use a nonempty list of gene names for each cell type.")])
+        elif marker_set == "multi_tissue":
+            markers_dict = multi_tissue_markers
         elif marker_set == "sc_subtype":
             markers_dict = sc_subtype_markers
         elif marker_set == "schwannoma_major":
@@ -254,17 +261,26 @@ class S10Annotation(BaseModule):
 
         annotation_details = None
         min_detected = 1 if marker_set == "custom" else 2
+        marker_digest = None
         warnings = []
         if method in {"score_cell", "score_cluster"}:
             from scatelier.engine.shared.markers import resource_provenance
-            resource_name = {"immune_focused": "immune_markers", "sc_subtype": "sc_subtype_markers", "schwannoma_major": "schwannoma_major_markers"}.get(marker_set, "canonical_markers")
+            resource_name = {
+                "multi_tissue": "multi_tissue_markers", "immune_focused": "immune_markers",
+                "sc_subtype": "sc_subtype_markers", "schwannoma_major": "schwannoma_major_markers",
+            }.get(marker_set, "canonical_markers")
             evidence = {"type": "user_markers", "genes": markers_dict, "rights": "not_verified_by_scatelier"} if marker_set == "custom" else resource_provenance(resource_name)
             if method == "score_cluster":
                 evidence["cluster_support"] = {"minimum_detected_markers": min_detected,
                                                "minimum_cell_fraction": 0.05}
+                if marker_set == "multi_tissue":
+                    evidence["cluster_support"].update(minimum_cluster_z=0.25, minimum_relative_margin=0.10,
+                                                       score="mean_cluster_z * sqrt(mean_marker_pct) * panel_coverage",
+                                                       panel_coverage="detected genes / distinct requested genes")
             (Path(ann_dir) / "marker_resource_provenance.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
             all_tables.append("marker_resource_provenance.json")
             if marker_set != "custom":
+                marker_digest = evidence[resource_name]["sha256"]
                 warnings.append(t("Built-in marker presets are exploratory, not validated reference labels; review marker evidence before scientific use."))
 
         # ---- Run annotation ----
@@ -313,6 +329,7 @@ class S10Annotation(BaseModule):
                 primary_labels=primary_labels,
                 return_details=True,
                 min_detected=min_detected,
+                require_enrichment=marker_set == "multi_tissue",
             )
             annotation_details = {
                 "score_matrix": score_matrix,
@@ -435,6 +452,14 @@ class S10Annotation(BaseModule):
             annotation_details["score_matrix"].to_csv(f"{ann_dir}/cluster_marker_scores.csv", index=False)
             annotation_details["cluster_labels"].to_csv(f"{ann_dir}/cluster_annotation_labels.csv", index=False)
             annotation_details["marker_support"].to_csv(f"{ann_dir}/cluster_marker_support.csv", index=False)
+            if marker_set == "multi_tissue":
+                competing = annotation_details["cluster_labels"]
+                pairs = ({"T Cells", "NK Cells"}, {"Dendritic Cells", "Monocytes"},
+                         {"Monocytes", "Macrophages"}, {"Dendritic Cells", "Macrophages"})
+                review["competing_clusters"] = [
+                    str(row.cluster) for row in competing.itertuples()
+                    if {row.best_label, row.second_label} in pairs
+                ]
             all_tables.extend([
                 "cluster_marker_scores.csv",
                 "cluster_annotation_labels.csv",
@@ -539,6 +564,8 @@ class S10Annotation(BaseModule):
                 "mapping": cluster_mapping,
                 "composition": {str(k): int(v) for k, v in comp.items()},
                 "marker_set": marker_set,
+                "unassigned_cells": int(comp.get("Unknown", 0)),
+                "marker_sha256": marker_digest,
                 "figures": all_figures,
                 "tables": all_tables,
             },
