@@ -7,9 +7,12 @@ baseline, not a published release or a reconstructed release history.
 
 ### Included
 
+- [Sensitivity checks](docs/SENSITIVITY.md): guarded QC for single-floor
+  losses and skewed MT distributions, tissue consensus for human DC2,
+  and bounded joint doublet calls. These calls now count toward default
+  exclusions; primary calls, candidates and watch flags remain separate.
 - [Independent checks](docs/CROSS_CHECKS.md): normal-scaled adaptive QC
-  with raw-MAD replay, a review-only synthetic-pair detector with opt-in
-  removal, and a sorted-profile comparison within tissue-specific DC2 review.
+  with raw-MAD replay, a synthetic-pair detector, and sorted-profile review.
 
 - Optional [tissue-specific myeloid review](docs/MYELOID.md), including
   DC2/macrophage overlap flags, a local refit script and paired regression checks.

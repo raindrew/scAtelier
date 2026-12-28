@@ -5,6 +5,7 @@
 在“髓系细分”中查看 DC2，在“稀有细胞复核”表核对原标签和标记。
 加入[分选参考](CROSS_CHECKS.md#dc2)后，一组肺数据中 534 个 DC2 预测只有 313 个与图谱一致。巨噬细胞标记共表达仅提示复核，不能直接否定 DC2。
 该选项为实验性研究工具，不是诊断或自动判定真值的方法。
+没有匹配组织的人免疫细胞可选[跨组织复核](SENSITIVITY.md)，仅补充 DC2。下列组织模型直接判定规则与历史结果不含新增一致性复核。
 
 In **Cell Types > Human immune · Rare review**, General keeps the
 [original behavior](RARE_IMMUNE.md). Select the matching tissue only for
@@ -21,7 +22,9 @@ Our panels, thresholds and coefficients are project choices, not published cutof
   except for DC2 within DC. Use the latter for the embedding and subclustering.
   A pre-existing broad DC with a DC2 subtype or a cDC2 review call already
   counts as DC2 in **both** arms. No cluster majority voting.
-- `myeloid_prediction` and `myeloid_score` are the candidate class and
+- See [consensus](SENSITIVITY.md) for supplementary calls. In cross-tissue
+  mode the score is median DC2 support (zero for dissenting models).
+  For a matched tissue, `myeloid_prediction` and `myeloid_score` are the candidate class and
   maximum softmax score on eligible cells, **not** a calibrated probability
   or the confidence of the final label. Other is never applied.
   `myeloid_applied` indicates a change from general review. First-stage

@@ -169,6 +169,14 @@ def _analysis_notes(module, info):
         lines.extend(_qc_preview(info))
     if module == "s02_qc" and info.get("qc_boundary_review"):
         lines.append(t("{n:,} borderline cells retained. Check depth and MT%.").format(n=info["qc_boundary_review"]))
+    if module == "s02_qc" and info.get("qc_low_rna_kept"):
+        lines.append(t("Low RNA: {n:,} retained for review.").format(n=info["qc_low_rna_kept"]))
+    if module == "s02_qc" and info.get("qc_mt_kept"):
+        lines.append(t("Skewed MT%: {n:,} retained for review.").format(n=info["qc_mt_kept"]))
+    if module == "s03_doublets" and info.get("doublet_recovered"):
+        lines.append(t("{n:,} joint calls included in doublet filtering.").format(n=info["doublet_recovered"]))
+    if module == "s03_doublets" and info.get("doublet_watch"):
+        lines.append(t("{n:,} watch only, kept.").format(n=info["doublet_watch"]))
     if module == "s03_doublets" and info.get("doublet_candidates"):
         lines.append(t("{n:,} additional candidates in Table. Kept by default.").format(n=info["doublet_candidates"]))
     if module == "s04_filter" and info.get("excluded_candidates"):
@@ -449,11 +457,13 @@ class AnalysisWorkspace(QWidget):
         elif "rare_adjusted" in info:
             lines.insert(1, t("Marker review: {changed:,} reassigned, {conflicts:,} conflicts kept. Scores refer to original predictions.").format(
                 changed=info["rare_adjusted"], conflicts=info["rare_conflicts"]))
-            if info.get("immune_tissue") in ("blood", "lung", "gut"):
+            if info.get("immune_tissue") in ("blood", "lung", "gut", "cross_tissue"):
                 lines.insert(1, t("{tissue}: {count:,} DC2 calls, {updates:,} tissue refinements.").format(
                     tissue=t(info["immune_tissue"]), count=info["dc2_calls"], updates=info["tissue_updates"]))
                 if info.get("sorted_skipped"):
                     lines.insert(2, t("Insufficient markers for sorted reference."))
+                if info.get("dc2_consensus_updates"):
+                    lines.append(t("DC2 added by consensus: {n:,}.").format(n=info["dc2_consensus_updates"]))
                 if info.get("sorted_updates") or info.get("sorted_conflicts"):
                     lines.insert(2, t("Sorted reference: {n:,} revised · {k:,} conflicts kept.").format(
                         n=info["sorted_updates"], k=info["sorted_conflicts"]))

@@ -76,16 +76,26 @@ def render_methods(snapshot, installed, *, lang):
         total, flagged, groups, mads, high = nums(qc, "n_cells_before", "n_flagged", "qc_groups", "qc_n_mads", "qc_high_rna_only")
         lines.append(tr(f"QC preview flagged {flagged} of {total} cells in {groups} groups without removing cells.",
                         f"在 {groups} 个分组中预览质控，{total} 个细胞中有 {flagged} 个被标记，此步未剔除细胞。"))
-        if qc.get("qc_method") in {"adaptive", "adaptive_raw", "strict_adaptive"}:
+        if qc.get("qc_method") in {"low_rna", "adaptive", "adaptive_raw", "strict_adaptive"}:
             lines.append(tr(f"Groups of at least 20 cells used {mads} median absolute deviations from the median (log1p counts and gene counts, upper tail of mitochondrial percentage; fixed bounds for zero dispersion).",
                             f"不少于 20 个细胞的组以中位数为中心、{mads} 倍中位绝对偏差识别离群值（总计数和基因数取 log1p，线粒体比例只看上侧；离散度为零时沿用固定界限）。"))
         elif qc.get("qc_method") == "manual":
             lines.append(tr("QC used fixed thresholds.", "质控使用固定阈值。"))
-        if qc.get("qc_method") == "adaptive" and "qc_mad_scale" in qc:
+        if qc.get("qc_method") in {"low_rna", "adaptive"} and "qc_mad_scale" in qc:
             n = _number(qc.get("qc_boundary_review"))
             lines.append(tr(f"Exclusion used normal-consistent MAD (1.4826 times raw MAD) within fixed limits. Compared with raw MAD, {n} borderline cells passed QC. High-RNA review used raw MAD.",
                             f"在固定界限内按正态尺度缩放 MAD（原始值的 1.4826 倍）筛查。相比原始 MAD，另有 {n} 个边界细胞通过质控。高 RNA 提示仍用原始 MAD。"))
-        if qc.get("qc_method") in {"adaptive", "adaptive_raw"} and "qc_rna_review" in qc and qc.get("cap_high_rna"):
+        if qc.get("qc_method") == "low_rna":
+            n = _number(qc.get("qc_low_rna_kept"))
+            if qc.get("qc_mt_kept"):
+                mt = _number(qc["qc_mt_kept"])
+                lines.append(tr(
+                    f"For skewed MT% (≥25% zeros, upper-half deviation >2 times MAD), {mt} additional cells passed complexity checks and an upper-half MAD bound capped at 10% and the user limit.",
+                    f"MT 分布偏斜时（零值 ≥25%、上半侧偏差大于两倍 MAD），另有 {mt} 个细胞通过复杂度及上半侧 MAD 检查，未超过 10% 及用户上限。"))
+            lines.append(tr(
+                f"After thresholding, low-RNA review retained {n} cells missing only the default counts (300–499) or gene (150–199) floor in groups of 100+ cells. Both adaptive lower bounds, genes/counts ≥ 0.12, MT ≤ 10% and HB ≤ 20% when measured were required.",
+                f"初筛后，低 RNA 保护保留 {n} 个仅低于一项默认下限的细胞（总计数 300–499 或基因数 150–199）。分组至少 100 个细胞，满足两项自适应下限、基因数/总计数 ≥ 0.12、MT ≤ 10%，有 HB 数据时须 ≤ 20%。"))
+        if qc.get("qc_method") in {"low_rna", "adaptive", "adaptive_raw"} and "qc_rna_review" in qc and qc.get("cap_high_rna"):
             n = _number(qc["qc_rna_review"])
             lines.append(tr(f"Adaptive RNA upper outliers were reviewed separately; {n} passed QC pending review. Only explicit RNA ceilings excluded high values. Reported bounds are exclusion limits.",
                             f"自适应 RNA 上侧离群值单独标记，{n} 个通过质控、待复核。仅显式 RNA 上限排除高值。下列界限为实际排除阈值。"))
@@ -115,16 +125,31 @@ def render_methods(snapshot, installed, *, lang):
     dbl = result("s03_doublets")
     if dbl and "tested_cells" in dbl:
         tested, predicted, rate = nums(dbl, "tested_cells", "total_doublets", "expected_doublet_rate")
-        lines.append(tr(f"Scrublet tested {tested} cells (expected doublet fraction {rate}) and predicted {predicted} doublets.",
-                        f"Scrublet 对 {tested} 个细胞进行检测（预期双细胞比例 {rate}），预测双细胞 {predicted} 个。"))
+        if dbl.get("review_version") == "joint-v2":
+            raw, recovered, watch = nums(dbl, "scrublet_calls", "doublet_recovered", "doublet_watch")
+            lines.append(tr(
+                f"Scrublet scored {tested} cells (expected doublet fraction {rate}). Of {predicted} doublet calls, {raw} were primary and {recovered} joint (joint-v2). A further {watch} watch-only flags were not filter criteria.",
+                f"Scrublet 对 {tested} 个细胞评分（预期双细胞比例 {rate}）。共判定 {predicted} 个双细胞，含原始判定 {raw} 个、联合判定 {recovered} 个（joint-v2）。另 {watch} 个仅提示，不作为过滤依据。"))
+            if dbl.get("cross_cells"):
+                lines.append(tr(
+                    "With <1% simulations above the automatic cutoff, recovery required ≥1,000 cells, simulation AUC ≥0.75, scores ≥ observed P98 and simulated P75, pair score ≥0.90 and a recovery fraction ≤1%.",
+                    "自动阈值下模拟超阈值不足 1% 时，补检要求文库至少 1,000 个细胞、模拟 AUC ≥0.75、分数不低于实测 P98 和模拟 P75、配对分数 ≥0.90 且补检占比 ≤1%。"))
+            if dbl.get("fallback_libraries"):
+                fallback, cells = nums(dbl, "fallback_calls", "fallback_cells")
+                lines.append(tr(
+                    f"Of these joint calls, {fallback} were in libraries without a Scrublet cutoff ({cells} cells; ≥1,000 observed and simulated scores each, AUC ≥0.80, simulated P75 floor, pair score ≥0.85, ≤5% called).",
+                    f"其中 {fallback} 个来自无 Scrublet 阈值的文库（共 {cells} 个细胞；实测与模拟均至少 1,000 个、AUC ≥0.80、分数不低于模拟 P75、配对分数 ≥0.85、判定占比 ≤5%）。"))
+        else:
+            lines.append(tr(f"Scrublet tested {tested} cells (expected doublet fraction {rate}) and predicted {predicted} doublets.",
+                            f"Scrublet 对 {tested} 个细胞进行检测（预期双细胞比例 {rate}），预测双细胞 {predicted} 个。"))
         if dbl.get("cross_cells"):
             cells, candidates = nums(dbl, "cross_cells", "doublet_candidates")
             lines.append(tr(f"Within-library three-fold synthetic-pair Extra Trees review (pair-trees-v1) covered {cells} cells and flagged {candidates} additional candidates (simulation AUC >= 0.70, Scrublet score at least the simulated median and pair score >= 0.50). These were separate from primary calls.",
                             f"文库内三折留出模拟配对极端随机树复核（pair-trees-v1）覆盖 {cells} 个细胞，另标记 {candidates} 个候选（模拟区分 AUC ≥ 0.70、Scrublet 分数不低于模拟中位数且配对分数 ≥ 0.50），与主判定分开记录。"))
         if dbl.get("threshold_review_libraries"):
             n = _number(dbl["threshold_review_libraries"])
-            lines.append(tr(f"Threshold review flagged {n} libraries (<1% simulated or >30% observed above cutoff); predictions were not changed.",
-                            f"{n} 个文库需复核阈值（模拟分数超过阈值不足 1% 或实测超过 30%）；未据此修改预测。"))
+            lines.append(tr(f"Threshold review flagged {n} libraries (<1% simulated or >30% observed above cutoff).",
+                            f"{n} 个文库需复核阈值（模拟分数超过阈值不足 1% 或实测超过 30%）。"))
 
     filt = result("s04_filter")
     if filt:
@@ -138,6 +163,14 @@ def render_methods(snapshot, installed, *, lang):
             lines.append(tr("Filtering applied the QC recommendations.", "过滤时采用质控建议。"))
         if filt.get("filter_doublets") is False:
             lines.append(tr("Doublet filtering was disabled.", "未按双细胞预测过滤。"))
+        elif filt.get("filter_recovered") is False:
+            extra = _number(filt.get("retained_recovered"))
+            lines.append(tr(f"Only primary calls were removed; {extra} joint calls were retained.",
+                            f"仅按原始双细胞判定过滤，保留了 {extra} 个联合判定。"))
+        if filt.get("excluded_recovered"):
+            extra = _number(filt["excluded_recovered"])
+            lines.append(tr(f"The doublet exclusion total includes {extra} joint calls.",
+                            f"双细胞排除数中包含 {extra} 个联合判定。"))
         if filt.get("filter_candidates"):
             extra = _number(filt.get("excluded_candidates"))
             lines.append(tr(f"The doublet exclusion total includes {extra} additional review candidates removed by choice.",
@@ -247,13 +280,27 @@ def render_methods(snapshot, installed, *, lang):
             lines.append(tr(
                 f"After independent broad and fine predictions, per-cell marker rules ({rule}, log1p CP10K) reassigned {changed} cells. Labels were retained for {conflicts} DC/monocyte conflicts. Subtypes were withheld on changed calls. Scores describe original predictions only. See reference_model.json for gene panels and disabled rules.",
                 f"两套模型分别预测大类与亚型后，用逐细胞标记规则（{rule}，log1p CP10K）调整 {changed} 个细胞。另有 {conflicts} 个 DC 与单核证据冲突，保留原标签。变更后不沿用原亚型，分数仅代表原始预测。标记集和未启用的规则见 reference_model.json。"))
+            if ann.get("dc2_consensus_missing"):
+                lines.append(tr("DC2 consensus was skipped due to missing markers.", "因缺少标记，未进行 DC2 一致性复核。"))
+            elif ann.get("immune_tissue") == "cross_tissue":
+                updates, dc2 = nums(ann, "dc2_consensus_updates", "dc2_calls")
+                lines.append(tr(
+                    f"Cross-tissue review (myeloid-v1, dc2-consensus-v1) added {updates} of {dc2} DC2 labels. This required CD1C, a sorted-v1 cosine margin > 0.05 and at least two of three tissue votes with lineage checks. Median DC2 support (dissent = 0) is not a calibrated probability.",
+                    f"跨组织复核（myeloid-v1、dc2-consensus-v1）在 {dc2} 个 DC2 中补充 {updates} 个。需 CD1C、分选参考 sorted-v1 余弦相似度差 > 0.05、三个组织参考至少两票及谱系检查。DC2 支持分数取中位数（反对票计零），并非校准概率。"))
+                fingerprint("myeloid-v1", ann.get("tissue_sha256"))
+                fingerprint("sorted-v1", ann.get("sorted_sha256"))
             if ann.get("immune_tissue") in ("blood", "lung", "gut"):
                 tissue = ann["immune_tissue"]
                 version_tag = _choice(ann.get("tissue_version"), ("myeloid-v1",))
                 updates, dc2 = nums(ann, "tissue_updates", "dc2_calls")
                 lines.append(tr(
-                    f"The {tissue} reference ({version_tag}, multinomial logistic regression) refined {updates} calls. Minimum scores were 0.85 for DC2 and 0.95 for monocytes or macrophages with marker support. Blood does not predict macrophages. Myeloid detail includes {dc2} DC2 calls within broad DC. Scores are not calibrated probabilities.",
-                    f"使用{dict(blood='外周血', lung='肺与气道', gut='肠道')[tissue]}参考（{version_tag}，多项逻辑回归）细分或调整 {updates} 个标签。需标记支持，DC2 分数至少 0.85，单核或巨噬细胞至少 0.95；血液模型不预测巨噬细胞。DC 大类中共细分出 {dc2} 个 DC2。分数未经概率校准。"))
+                    f"The {tissue} reference ({version_tag}, multinomial logistic regression) refined {updates} calls. Direct calls required 0.85 for DC2 and 0.95 for monocytes or macrophages with marker support. Blood does not predict macrophages. Myeloid detail includes {dc2} DC2 calls within broad DC. Scores are not calibrated probabilities.",
+                    f"使用{dict(blood='外周血', lung='肺与气道', gut='肠道')[tissue]}参考（{version_tag}，多项逻辑回归）细分或调整 {updates} 个标签。直接判定需标记支持，DC2 分数至少 0.85，单核或巨噬细胞至少 0.95；血液模型不预测巨噬细胞。DC 大类中共细分出 {dc2} 个 DC2。分数未经概率校准。"))
+                if ann.get("dc2_consensus_version") == "dc2-consensus-v1" and not ann.get("dc2_consensus_missing"):
+                    n = _number(ann.get("dc2_consensus_updates"))
+                    lines.append(tr(
+                        f"These refinements include {n} additional DC2 labels (dc2-consensus-v1) with lineage checks and ≥2 votes across blood, lung and gut models; scores below 0.85 required unanimity.",
+                        f"上述调整包含 {n} 个补充 DC2（dc2-consensus-v1），需谱系检查及血液、肺、肠道模型至少两票，分数低于 0.85 时需一致通过。"))
                 if tissue == "lung" and "dc2_overlap" in ann:
                     overlap, = nums(ann, "dc2_overlap")
                     lines.append(tr(

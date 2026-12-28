@@ -170,6 +170,14 @@ def review_project(context):
         left = int(filt["n_after"])
         notes.append(_tr(f"Filter retained {left:,} cells. Check the exclusion log.", f"过滤实际保留 {left:,} 个细胞，可核对逐细胞排除记录。"))
     untested = max(0, int(doublets.get("untested_cells", 0)) - int(doublets.get("qc_excluded", 0)))
+    if qc.get("qc_mt_kept"):
+        n = int(qc["qc_mt_kept"])
+        notes.append(_tr(f"Skewed MT%: inspect the {n:,} cells retained by upper-tail review for stress.",
+                         f"线粒体比例分布偏斜，请检查上侧复核保留的 {n:,} 个细胞是否存在应激。"))
+    if qc.get("qc_low_rna_kept"):
+        n = int(qc["qc_low_rna_kept"])
+        notes.append(_tr(f"QC retained {n:,} low-RNA cells below a default floor. Review their markers and complexity.",
+                         f"质控保留了 {n:,} 个低于默认下限的低 RNA 细胞，请核对标记与复杂度。"))
     if doublets.get("threshold_review_libraries"):
         n = int(doublets["threshold_review_libraries"])
         notes.append(_tr(f"Review {n} doublet thresholds: unusually few simulated or many observed scores exceed the cutoff. Inspect per-library distributions before filtering.",
@@ -179,14 +187,23 @@ def review_project(context):
                          "双细胞检测不完整或未启用过滤，保留细胞不等于已证实的单细胞。"))
     elif doublets.get("tested_cells") and "total_doublets" in doublets:
         tested, called = int(doublets["tested_cells"]), int(doublets["total_doublets"])
-        notes.append(_tr(f"Scrublet flagged {called:,}/{tested:,} tested cells. Negative calls do not prove singlets.",
-                         f"Scrublet 在 {tested:,} 个受检细胞中标记 {called:,} 个。阴性不等于确认是单细胞。"))
+        if doublets.get("doublet_recovered"):
+            n = int(doublets["doublet_recovered"])
+            notes.append(_tr(f"Flagged {called:,}/{tested:,}, including {n:,} joint calls. Review these before filtering.",
+                             f"{tested:,} 个受检细胞中标记 {called:,} 个，含 {n:,} 个联合判定，请在过滤前复核。"))
+        else:
+            notes.append(_tr(f"Scrublet flagged {called:,}/{tested:,} tested cells. Negative calls do not prove singlets.",
+                             f"Scrublet 在 {tested:,} 个受检细胞中标记 {called:,} 个。阴性不等于确认是单细胞。"))
     if doublets.get("doublet_candidates"):
         n = int(doublets["doublet_candidates"])
         removed = int(filt.get("excluded_candidates", 0))
         notes.append(_tr(f"Secondary review: {n:,} extra candidates, {removed:,} removed as candidates. Check high-RNA singlets.",
                          f"二次复核另有 {n:,} 个候选，其中按候选规则移除 {removed:,} 个。请核对高 RNA 单细胞。"))
     ann = evidence("s10_annotation")
+    if ann.get("dc2_consensus_updates"):
+        n = int(ann["dc2_consensus_updates"])
+        notes.append(_tr(f"Consensus added {n:,} DC2 labels. Check conflicting myeloid markers by sample.",
+                         f"参考一致性复核补充 {n:,} 个 DC2 标签，请逐样本核对髓系标记冲突。"))
     if ann.get("sorted_conflicts"):
         n = int(ann["sorted_conflicts"])
         notes.append(_tr(f"Sorted reference disagrees on {n:,} DC2 calls. Labels kept. Compare monocyte and macrophage markers by donor.",

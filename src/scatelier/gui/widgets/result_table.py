@@ -82,9 +82,13 @@ class ResultModel(QAbstractTableModel):
                       "cluster_only": "Cluster only", "unchanged": "Not reviewed"}.get(value, value))
         if key == "names" and role == Qt.DisplayRole:
             return self.rows[index.row()].get("display_name") or value
+        if key == "tier":
+            return t({"recovered": "Joint call", "candidate": "Review candidate", "watch": "Watch only"}.get(value, value))
         if key == "sorted_review":
             return t({"revised": "Revised", "discordant": "Conflict: kept", "supported": "Supported",
                       "insufficient_panel": "Insufficient panel"}.get(value, value))
+        if key == "rare_rule" and value == "consensus:DC2":
+            return t("Tissue agreement")
         if key == "rare_rule" and value == "sorted:DC2":
             return t("Sorted reference")
         if key == "rare_rule" and value == "monocyte":
@@ -236,15 +240,17 @@ class ResultTable(QTableView):
         if filename == "qc_reference_retention.csv":
             fields = [("sample", "Sample"), ("reference", "Reference group"), ("cells", "Cells"),
                       ("pass_pct", "Pass (%)"), ("fixed_failed", "Fixed exclusions"),
-                      ("adaptive_only", "Adaptive only"), ("boundary_retained", "Borderline kept")]
+                      ("adaptive_only", "Adaptive only"), ("boundary_retained", "Borderline kept"),
+                      ("low_rna_kept", "Low RNA kept"), ("mt_kept", "MT review kept"), ("above_mt_limit", "Above MT cap")]
         elif filename == "doublet_candidates.csv":
-            fields = [("cell_id", "Cell ID"), ("sample", "Sample"), ("doublet_score", "Scrublet"),
+            fields = [("cell_id", "Cell ID"), ("sample", "Sample"), ("tier", "Decision"), ("doublet_score", "Scrublet"),
                       ("doublet_cross_score", "Pair score")]
         elif filename == "rare_review.csv":
             after = ("myeloid_label", "Myeloid detail") if self._tissue_review else ("cell_type", "After")
             fields = [("celltypist_label", "Before"), after, ("resident_markers", "Macrophage markers"),
                       ("rare_rule", "Evidence"), ("sorted_review", "Sorted reference"),
                       ("rare_markers", "Detected markers"), ("cell_id", "Cell ID"),
+                      ("dc2_votes", "DC2 votes (of 3)"), ("dc2_before_consensus", "Before consensus"),
                       ("myeloid_prediction", "Tissue prediction"), ("myeloid_score", "Tissue score"),
                       ("myeloid_initial", "Before comparison"), ("sorted_prediction", "Closest profile"),
                       ("sorted_margin", "DC2 margin"),

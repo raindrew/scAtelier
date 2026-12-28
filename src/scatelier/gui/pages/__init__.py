@@ -1046,7 +1046,9 @@ class AnnotationPage(AnalysisPage):
             "pbmc_reference": "Human immune cells only. Main labels and subtypes are scored separately, without cluster voting.",
             "rare_immune": "Human immune cells only. Experimental: checks DC, mast and plasma cells. Review changes and conflicts.",
         }.get(method, "Each cell keeps its own prediction.")
-        if method == "rare_immune" and params.get("immune_tissue") != "general":
+        if method == "rare_immune" and params.get("immune_tissue") == "cross_tissue":
+            note = "Experimental. Human immune cells only. Prefer a matching tissue if available."
+        elif method == "rare_immune" and params.get("immune_tissue") != "general":
             note = "Experimental. Select the matching human tissue only. General keeps the original review."
         self._reference_note.setText(t(note))
 

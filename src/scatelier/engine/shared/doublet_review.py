@@ -58,9 +58,46 @@ def joint_candidates(observed, simulated, cross):
     """Require both models and useful simulation separation, never fill a quota."""
     from sklearn.metrics import roc_auc_score
 
-    if len(simulated) < 100:
+    if (len(simulated) < 100 or cross.shape != observed.shape
+            or not all(a.ndim == 1 and np.isfinite(a).all() for a in (observed, simulated, cross))):
         return np.zeros_like(observed, dtype=bool), np.nan
     scores = np.concatenate([observed, simulated])
     auc = roc_auc_score(np.arange(len(scores)) >= len(observed), scores)
     cutoff = float(np.median(simulated))
     return (auc >= .70) & (observed >= cutoff) & (cross >= .5), float(auc)
+
+
+def fallback_calls(observed, simulated, cross):
+    """No primary cutoff: abstain unless both score distributions are usable."""
+    if (cross is None or len(observed) < 1000 or len(simulated) < 1000
+            or np.ptp(observed) == 0 or np.ptp(simulated) == 0 or np.ptp(cross) == 0):
+        return None
+    _, auc = joint_candidates(observed, simulated, cross)
+    if not np.isfinite(auc) or auc < .80:
+        return None
+    hits = (observed >= np.quantile(simulated, .75)) & (cross >= .85)
+    if not hits.any() or hits.mean() > .05:
+        return None
+    return hits
+
+
+def review_tiers(observed, simulated, cross, primary, fraction):
+    """Separate conservative recovery from sensitivity-only evidence."""
+    joint, auc = joint_candidates(observed, simulated, cross)
+    candidate = joint & ~primary
+    rescue = np.zeros_like(primary, dtype=bool)
+    watch = np.zeros_like(primary, dtype=bool)
+    if not np.isfinite(auc) or auc < .70:
+        return rescue, candidate, watch, auc
+    # The weaker band cannot be filtered even by the old candidate option.
+    watch = (~primary & ~candidate & (observed >= np.quantile(simulated, .25))
+             & (cross >= .70) & (observed > np.median(observed)))
+    # Only intervene when the automatic cutoff misses virtually all
+    # simulations. An extended tie at the upper tail is not enough evidence.
+    if (fraction < .01 and auc >= .75 and len(observed) >= 1000
+            and all(np.ptp(a) > 0 for a in (observed, simulated, cross))):
+        strong = (candidate & (cross >= .90) & (observed >= np.quantile(observed, .98))
+                  & (observed >= np.quantile(simulated, .75)))
+        if strong.sum() <= .01 * len(observed):
+            rescue = strong
+    return rescue, candidate & ~rescue, watch, auc

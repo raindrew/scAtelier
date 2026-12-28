@@ -13,7 +13,7 @@ from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
 from scatelier.engine.shared.qc import count_source
-from scatelier.engine.shared.doublet_review import cross_scores, joint_candidates
+from scatelier.engine.shared.doublet_review import cross_scores, fallback_calls, review_tiers
 from scatelier.engine.shared.i18n import t
 from scatelier.engine.shared.utils import ensure_dir
 from scatelier.engine.shared.plot_text import localize_figure
@@ -69,6 +69,9 @@ class S03DoubletDetection(BaseModule):
         scores = np.full(adata.n_obs, np.nan)
         evidence = np.full(adata.n_obs, np.nan)
         candidates = np.zeros(adata.n_obs, dtype=bool)
+        rescued = np.zeros(adata.n_obs, dtype=bool)
+        fallback = np.zeros(adata.n_obs, dtype=bool)
+        watch = np.zeros(adata.n_obs, dtype=bool)
         cross_tested = np.zeros(adata.n_obs, dtype=bool)
         predictions = np.zeros(adata.n_obs, dtype=bool)
         statuses = np.full(adata.n_obs, "not_tested", dtype=object)
@@ -82,6 +85,7 @@ class S03DoubletDetection(BaseModule):
         for i, sample in enumerate(samples):
             indices = np.flatnonzero((batches == sample) & qc_candidates)
             n_cells = len(indices)
+            cross = None
             row = {"sample": str(sample), "n_input_cells": int((batches == sample).sum()), "n_cells": n_cells, "n_doublets": 0, "status": "not_tested", "threshold": np.nan, "neighbor_search": "sklearn_exact", "error": ""}
             if n_cells < min_cells:
                 row["status"] = "too_small"
@@ -102,6 +106,8 @@ class S03DoubletDetection(BaseModule):
                         raise ValueError("Scrublet returned incomplete or invalid scores.")
                     scores[indices] = dscores
                     simulated = np.asarray(getattr(scrub, "doublet_scores_sim_", []))
+                    if simulated.ndim != 1:
+                        raise ValueError("Expected a vector of simulated scores.")
                     distributions.append((str(sample), dscores, simulated))
                     if simulated.size and (not np.isfinite(simulated).all() or
                                            (np.ptp(dscores) == 0 and np.ptp(simulated) == 0)):
@@ -109,11 +115,18 @@ class S03DoubletDetection(BaseModule):
                     if manual_threshold > 0:
                         dpred = scrub.call_doublets(threshold=manual_threshold)
                     threshold = getattr(scrub, "threshold_", None)
+                    if (manual_threshold == 0 and dpred is None and threshold is None
+                            and n_cells >= 1000 and simulated.size >= 1000):
+                        cross = cross_scores(counts[indices, :], adata.obs_names[indices])
+                        dpred = fallback_calls(dscores, simulated, cross)
+                        if dpred is not None:
+                            fallback[indices] = True
+                            threshold = float(np.quantile(simulated, .75))
                     if dpred is None or threshold is None or not np.isfinite(threshold):
                         statuses[indices] = "needs_threshold"
                         raise ValueError("Automatic doublet threshold unavailable. Review the score distributions and set Doublet Score Threshold in Advanced Options, or explicitly disable doublet filtering.")
                     dscores, dpred = np.asarray(dscores), np.asarray(dpred)
-                    if dscores.shape != (n_cells,) or dpred.shape != (n_cells,) or not np.isfinite(dscores).all():
+                    if dpred.shape != (n_cells,) or not np.isin(dpred, [True, False]).all():
                         raise ValueError("Scrublet returned incomplete or invalid predictions.")
                     scores[indices], predictions[indices] = dscores, dpred.astype(bool)
                     statuses[indices] = "tested"
@@ -126,12 +139,16 @@ class S03DoubletDetection(BaseModule):
                     else:
                         row["status"] = "needs_threshold"
                     warnings.append(f"Doublet detection failed for {sample}: {exc}")
-            row.update(cross_status="not_tested", additional_candidates=0,
-                       simulation_auc=np.nan, simulation_median=np.nan)
+            used_fallback = bool(fallback[indices].any())
+            row.update(cross_status="not_tested", additional_candidates=0, n_recovered=0,
+                       call_source="joint_fallback" if used_fallback else "scrublet" if row["status"] == "tested" else "",
+                       n_scrublet=0 if used_fallback else row["n_doublets"], n_watch=0,
+                       simulation_auc=np.nan, simulation_median=np.nan, simulation_q25=np.nan,
+                       simulation_q75=np.nan, observed_q98=np.nan)
             if row["status"] == "tested":
                 # A threshold can be finite yet separate almost no simulated
                 # doublets. Report the diagnostic, never force an expected quota.
-                fraction = float(np.mean(simulated > threshold)) if simulated.size else np.nan
+                fraction = float(np.mean(simulated > threshold)) if simulated.size and not used_fallback else np.nan
                 row["simulated_above_threshold"] = fraction
                 row["threshold_review"] = bool(fraction < .01 or row["n_doublets"] > .30 * n_cells)
                 if manual_threshold > 0:
@@ -140,15 +157,25 @@ class S03DoubletDetection(BaseModule):
                     row["cross_status"] = "insufficient_simulations"
                 else:
                     try:
-                        cross = cross_scores(counts[indices, :], adata.obs_names[indices])
+                        if cross is None:
+                            cross = cross_scores(counts[indices, :], adata.obs_names[indices])
                         if cross is None:
                             row["cross_status"] = "insufficient_panel"
                         else:
-                            joint, auc = joint_candidates(dscores, simulated, cross)
+                            recovery, joint, weak, auc = review_tiers(
+                                dscores, simulated, cross, predictions[indices], fraction)
                             evidence[indices] = cross
                             cross_tested[indices] = auc >= .70
-                            candidates[indices] = joint & ~predictions[indices]
+                            candidates[indices] = joint
+                            rescued[indices] = predictions[indices] if used_fallback else recovery
+                            watch[indices] = weak
+                            predictions[indices] |= recovery
                             row.update(cross_status="tested" if auc >= .70 else "weak_separation",
+                                       n_doublets=int(predictions[indices].sum()),
+                                       n_recovered=int(rescued[indices].sum()), n_watch=int(weak.sum()),
+                                       simulation_q25=float(np.quantile(simulated, .25)),
+                                       simulation_q75=float(np.quantile(simulated, .75)),
+                                       observed_q98=float(np.quantile(dscores, .98)),
                                        simulation_auc=auc, simulation_median=float(np.median(simulated)),
                                        additional_candidates=int(candidates[indices].sum()))
                     except (ValueError, RuntimeError, ArithmeticError, np.linalg.LinAlgError) as exc:
@@ -159,9 +186,12 @@ class S03DoubletDetection(BaseModule):
                 progress.step_progress(int((i + 1) / len(samples) * 100), f"{sample}: {row['status']}")
 
         table = pd.DataFrame(rows)
+        n_fallback = sum(row["call_source"] == "joint_fallback" for row in rows)
+        if n_fallback:
+            warnings.append(t("No Scrublet cutoff in {n} libraries. Joint calls require both scores; review before filtering.").format(n=n_fallback))
         review_count = sum(bool(row.get("threshold_review")) for row in rows)
         if review_count:
-            warnings.append(t("Review doublet thresholds in {n} libraries: <1% of simulated scores or >30% of observed scores above cutoff. Calls unchanged.").format(n=review_count))
+            warnings.append(t("Review doublet thresholds in {n} libraries: <1% of simulated scores or >30% of observed scores above cutoff.").format(n=review_count))
         if "threshold_review" in table:
             table["threshold_review"] = table.threshold_review.eq(True)
         directory = ensure_dir(f"{output_dir}/03-doublets")
@@ -177,7 +207,9 @@ class S03DoubletDetection(BaseModule):
                     axis.hist(simulated[np.isfinite(simulated)], bins=40, alpha=0.4, density=True, label="Simulated doublets", color="#d63b30")
                 threshold = table.loc[table["sample"] == sample, "threshold"].iloc[0]
                 if np.isfinite(threshold):
-                    axis.axvline(threshold, color="#1d1d1f", linestyle="--", label=f"Threshold: {threshold:.3g}")
+                    joint_cut = table.loc[table["sample"] == sample, "call_source"].iloc[0] == "joint_fallback"
+                    label = t("Joint score floor") if joint_cut else "Threshold"
+                    axis.axvline(threshold, color="#1d1d1f", linestyle="--", label=f"{label}: {threshold:.3g}")
                 axis.set_title(sample)
                 axis.set_xlabel("Doublet score")
                 axis.set_ylabel("Density")
@@ -197,15 +229,26 @@ class S03DoubletDetection(BaseModule):
         reviewed[~cross_tested] = pd.NA
         adata.obs["doublet_cross_score"] = evidence
         adata.obs["doublet_candidate"] = reviewed
+        adata.obs["scrublet_call"] = calls & ~rescued
+        adata.obs.loc[fallback, "scrublet_call"] = pd.NA
+        adata.obs["doublet_recovered"] = pd.array(rescued, dtype="boolean")
+        adata.obs["doublet_watch"] = pd.array(watch, dtype="boolean")
+        adata.obs.loc[~cross_tested, ["doublet_recovered", "doublet_watch"]] = pd.NA
         candidate_tables = []
-        if candidates.any():
-            pd.DataFrame({"cell_id": adata.obs_names[candidates], "sample": batches[candidates],
-                          "doublet_score": scores[candidates], "doublet_cross_score": evidence[candidates]}
-                         ).sort_values("doublet_cross_score", ascending=False).to_csv(
-                             f"{directory}/doublet_candidates.csv", index=False)
+        selected = rescued | candidates | watch
+        if selected.any():
+            tier = np.select([rescued[selected], candidates[selected]], ["recovered", "candidate"], "watch")
+            frame = pd.DataFrame({"cell_id": adata.obs_names[selected], "sample": batches[selected],
+                                  "tier": pd.Categorical(tier, ["recovered", "candidate", "watch"], ordered=True),
+                                  "doublet_score": scores[selected], "doublet_cross_score": evidence[selected]})
+            frame.sort_values(["tier", "doublet_cross_score"], ascending=[True, False]).to_csv(
+                f"{directory}/doublet_candidates.csv", index=False)
             candidate_tables.append("doublet_candidates.csv")
         pd.DataFrame({"cell_id": adata.obs_names, "sample": batches, "doublet_score": scores,
                       "doublet_cross_score": evidence, "doublet_candidate": reviewed,
+                      "scrublet_call": adata.obs["scrublet_call"].array,
+                      "doublet_recovered": adata.obs["doublet_recovered"].array,
+                      "doublet_watch": adata.obs["doublet_watch"].array,
                       "predicted_doublet": calls,
                       "doublet_status": statuses}).to_csv(f"{directory}/doublet_cell_scores.csv", index=False)
         if distributions:
@@ -216,6 +259,10 @@ class S03DoubletDetection(BaseModule):
         total_doublets = int(predictions.sum())
         pct = total_doublets / tested * 100 if tested else 0.0
         cross_info = {"cross_model": "pair-trees-v1", "cross_cells": int(cross_tested.sum()),
+                      "review_version": "joint-v2", "scrublet_calls": total_doublets - int(rescued.sum()),
+                      "fallback_libraries": n_fallback, "fallback_cells": int(fallback.sum()),
+                      "fallback_calls": int((fallback & rescued).sum()),
+                      "doublet_recovered": int(rescued.sum()), "doublet_watch": int(watch.sum()),
                       "doublet_candidates": int(candidates.sum())}
         adata.uns["scatelier_doublets"] = {
             **cross_info,

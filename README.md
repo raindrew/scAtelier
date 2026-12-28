@@ -149,7 +149,9 @@ branch without these limits before deciding whether to keep high-RNA cells.
 
 [Independent checks](docs/CROSS_CHECKS.md) compare scaled versus raw MAD,
 separate extra doublet candidates from default exclusions, and document the
-sorted-cell DC2 comparison. Review candidates are retained by default.
+sorted-cell DC2 comparison. [Sensitivity checks](docs/SENSITIVITY.md) cover
+cross-tissue DC2 review, optional guarded QC and automatic joint doublet
+calls. Joint calls are filtered by default; candidates and watch flags are not.
 
 **Export Results** includes `Methods.en.md` and `Methods.zh-CN.md` with the
 parameter snapshot by default. These drafts describe recorded steps through

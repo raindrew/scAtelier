@@ -13,8 +13,13 @@ from scatelier.engine.shared.i18n import t
 
 VERSION = "myeloid-v1"
 TISSUES = ("general", "blood", "lung", "gut")
+REVIEW_MODES = (*TISSUES, "cross_tissue")
 COLUMNS = ("myeloid_label", "myeloid_prediction", "myeloid_score", "myeloid_applied",
-           "resident_markers", "myeloid_initial", "sorted_prediction", "sorted_margin", "sorted_review")
+           "resident_markers", "myeloid_initial", "sorted_prediction", "sorted_margin", "sorted_review",
+           "dc2_votes", "dc2_before_consensus", "dc2_consensus")
+CONSENSUS = "dc2-consensus-v1"
+COMPETING = "CLEC9A XCR1 LAMP3 LILRA4 CLEC4C TPSAB1 MS4A1 CD79A NKG7 MZB1".split()
+EXCLUSION = "LAMP3 XCR1 CLEC9A CLEC4C S100A8 S100A9 C5AR1 VCAN FCGR1A".split()
 SORTED_VERSION = "sorted-v1"
 PANELS = {
     "DC2": "CD1C CD1E CLEC10A FCER1A FCGR2B CD1A FLT3 IRF4 CD5 CD1B",
@@ -29,6 +34,7 @@ SINGLE = "CD1C CD1E CLEC10A FCER1A CD14 FCGR3A FCN1 C5AR1 C1QA APOE CD163 MRC1 F
 MIN_SCORE = {"DC2": .85, "Macrophages": .95, "Monocytes": .95}
 DC_CORE = ("CD1C", "CLEC10A", "CD1E", "FCER1A")
 RESIDENT = ("C1QA", "C1QB", "C1QC", "FOLR2", "LYVE1", "MARCO", "FABP4", "MERTK")
+CONSENSUS_REQUIRED = frozenset((*DC_CORE, *RESIDENT, *COMPETING, *PANELS["Monocytes"].split(), "FLT3"))
 
 
 @lru_cache(maxsize=1)
@@ -44,12 +50,14 @@ def _sorted_model():
 
 
 def describe(tissue, missing):
-    if tissue not in TISSUES[1:]:
+    if tissue not in REVIEW_MODES[1:]:
         raise ValueError(t("Choose a supported tissue reference."))
     if any(len(set(panel.split()).intersection(missing)) > len(panel.split()) * .25
            for panel in PANELS.values()) or len(set(SINGLE).intersection(missing)) > 2:
         raise ValueError(t("Insufficient tissue markers. Use general review or check the gene symbols."))
     return {"tissue": tissue, "version": VERSION, "sha256": _models()[1],
+            "consensus": CONSENSUS, "consensus_references": " ".join(TISSUES[1:]),
+            "consensus_missing": " ".join(sorted(CONSENSUS_REQUIRED.intersection(missing))),
             "sorted_version": SORTED_VERSION, "sorted_sha256": _sorted_model()[1],
             "sorted_min_margin": .05, "sorted_min_coverage": .9,
             "panels": dict(PANELS), "single_genes": " ".join(SINGLE),
@@ -107,6 +115,8 @@ def _compare_sorted(x, result, eligible, tissue, missing):
     if tissue == "lung":
         support &= x[list(RESIDENT)].gt(0).sum(axis=1).lt(3) | core.ge(3)
     revise = detected & ~prior & ~result.myeloid_applied & gap.gt(.05) & agree & support
+    if tissue == "cross_tissue":
+        return  # No matching primary tissue: sorted similarity is audit-only.
     result.loc[revise, "sorted_review"] = "revised"
     result.loc[revise, "myeloid_label"] = "DC2"
     result.loc[revise, "cell_type"] = "DC"
@@ -116,10 +126,65 @@ def _compare_sorted(x, result, eligible, tissue, missing):
     result.loc[revise, "rare_markers"] = [";".join(markers.columns[row]) for row in markers.to_numpy() > 0]
 
 
+def _consensus(x, f, result, fine, tissue, missing):
+    """Use the other tissue fits only as corroboration, never as replacement labels."""
+    result["dc2_before_consensus"] = result.myeloid_label.copy()
+    if tissue != "cross_tissue":
+        result["dc2_votes"] = np.nan
+    result["dc2_consensus"] = False
+    if not CONSENSUS_REQUIRED.isdisjoint(missing):
+        return
+    eligible = (result.myeloid_prediction.eq("DC2") & ~result.myeloid_applied
+                & result.myeloid_label.isin(["DC", "Unknown", "MNP", "Mono-mac", "DC precursor"])
+                & f.APC_hits.ge(2) & f.myeloid_hits.ge(2) & f.Monocytes_hits.lt(4)
+                & x[list(RESIDENT)].gt(0).sum(axis=1).lt(3)
+                & x[COMPETING].gt(0).sum(axis=1).lt(2)
+                & ~x[EXCLUSION].gt(0).any(axis=1))
+    if not eligible.any():
+        return
+    if tissue != "cross_tissue":
+        votes = pd.Series(1, index=x.index[eligible])
+        for other in TISSUES[1:]:
+            if other != tissue:
+                votes += classify(f.loc[eligible], other)[0].eq("DC2").astype(int)
+        result.loc[eligible, "dc2_votes"] = votes
+    core = x[list(DC_CORE)].gt(0).any(axis=1)
+    strong = result.myeloid_score.ge(MIN_SCORE["DC2"])
+    unanimous = result.dc2_votes.eq(3)
+    anchor = core | x.FLT3.gt(0)
+    supported = ((anchor & (strong | unanimous) & (fine.prediction.eq("DC2") | (strong & core)))
+                 | (strong & unanimous))
+    if tissue == "cross_tissue":
+        supported = (x.CD1C.gt(0) & result.sorted_margin.gt(.05)
+                     & (strong | unanimous) & (fine.prediction.eq("DC2") | unanimous))
+    revise = eligible & result.dc2_votes.ge(2) & supported
+    if not revise.any():
+        return
+    result.loc[revise, "dc2_consensus"] = True
+    result.loc[revise, "myeloid_label"] = "DC2"
+    result.loc[revise, "myeloid_applied"] = True
+    result.loc[revise, "cell_type"] = "DC"
+    result.loc[revise, "rare_rule"] = "consensus:DC2"
+    result.loc[revise & result.sorted_margin.lt(-.05), "sorted_review"] = "discordant"
+    markers = x.loc[revise, (PANELS["DC2"] + " " + PANELS["APC"] + " " + PANELS["myeloid"]).split()]
+    result.loc[revise, "rare_markers"] = [";".join(markers.columns[row]) for row in markers.to_numpy() > 0]
+
+
 def apply_review(x, result, fine, tissue, *, missing=()):
     """Narrow broad calls without recycling a model score as a subtype score."""
     f = features(x)
-    pred, score = classify(f, tissue)
+    if tissue == "cross_tissue":
+        # Median of three DC2 supports; a dissenting model contributes zero.
+        supports = []
+        for name in TISSUES[1:]:
+            label, score = classify(f, name)
+            supports.append(score.where(label.eq("DC2"), 0.))
+        votes = pd.concat(supports, axis=1)
+        result["dc2_votes"] = votes.gt(0).sum(axis=1).astype(float)
+        score = votes.median(axis=1)
+        pred = pd.Series(np.where(score.gt(0), "DC2", "Other"), index=x.index)
+    else:
+        pred, score = classify(f, tissue)
     base = result["cell_type"]
     # A general reassignment clears the old subtype. Only an unchanged
     # broad DC may inherit DC2 from the original fine model.
@@ -148,6 +213,9 @@ def apply_review(x, result, fine, tissue, *, missing=()):
     result["myeloid_prediction"] = pred.where(eligible, "")
     result["myeloid_score"] = score.where(eligible)
     result["myeloid_applied"] = False
+    if tissue == "cross_tissue":
+        support.clear()
+        result["dc2_votes"] = result.dc2_votes.where(eligible)
     for label, evidence in support.items():
         mask = eligible & pred.eq(label) & score.ge(MIN_SCORE[label]) & evidence & detail.ne(label)
         if not mask.any():
@@ -160,6 +228,7 @@ def apply_review(x, result, fine, tissue, *, missing=()):
         genes = markers.columns.to_numpy()
         result.loc[mask, "rare_markers"] = [";".join(genes[row]) for row in markers.to_numpy() > 0]
     _compare_sorted(x, result, eligible, tissue, missing)
+    _consensus(x, f, result, fine, tissue, missing)
     if tissue == "lung":
         # Co-expression is common even in reference DC2. Flag, never veto.
         overlap = result.myeloid_label.eq("DC2") & resident.ge(3)

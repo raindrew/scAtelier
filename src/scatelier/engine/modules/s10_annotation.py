@@ -93,7 +93,7 @@ def run_celltypist_annotation(
     """Use the installed reference, preserving individual labels and optional subtypes."""
     if cluster_key not in adata.obs:
         raise RuntimeError(f"Cluster key not found for CellTypist: {cluster_key}")
-    if tissue not in myeloid.TISSUES or (tissue != "general" and not rare_immune):
+    if tissue not in myeloid.REVIEW_MODES or (tissue != "general" and not rare_immune):
         raise ValueError(t("Choose a supported tissue reference."))
     if rare_immune and (not include_subtypes or majority_voting or model != IMMUNE_MODELS[0] or min_confidence != 0.5):
         raise ValueError(t("Rare immune review requires both immune models, no voting and the 0.5 reference cutoff."))
@@ -168,7 +168,7 @@ class S10Annotation(BaseModule):
                 help="For human PBMC use both immune references. CellTypist uses one selected model. Marker scoring is exploratory.",
             ),
             "immune_tissue": ParamDefinition("immune_tissue", "Tissue reference", "choice", "general",
-                                            choices=list(myeloid.TISSUES)),
+                                            choices=list(myeloid.REVIEW_MODES)),
             "cluster_key": ParamDefinition("cluster_key", "Cluster Key", "str", "leiden"),
             "marker_set": ParamDefinition(
                 "marker_set", "Marker Set",
@@ -353,9 +353,15 @@ class S10Annotation(BaseModule):
                 rules = adata.uns["scatelier_annotation"]["rare_review"]
                 if "myeloid" in rules:
                     model_info = rules["myeloid"]
+                    if model_info["consensus_missing"]:
+                        warnings.append(t("DC2 consensus skipped. Missing markers: {genes}.").format(
+                            genes=model_info["consensus_missing"]))
                     review.update(immune_tissue=model_info["tissue"], tissue_version=model_info["version"],
                                   tissue_sha256=model_info["sha256"],
                                   sorted_version=model_info["sorted_version"],
+                                  dc2_consensus_version=model_info["consensus"],
+                                  dc2_consensus_missing=model_info["consensus_missing"],
+                                  dc2_consensus_updates=int(adata.obs.dc2_consensus.sum()),
                                   sorted_sha256=model_info["sorted_sha256"],
                                   sorted_updates=int(adata.obs.sorted_review.eq("revised").sum()),
                                   sorted_conflicts=int(adata.obs.sorted_review.eq("discordant").sum()),

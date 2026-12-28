@@ -437,7 +437,7 @@ class S02QC(BaseModule):
 
     def parameters(self) -> dict[str, ParamDefinition]:
         return {
-            "qc_method": ParamDefinition("qc_method", "QC Method", "choice", "adaptive", choices=["adaptive", "manual", "strict_adaptive", "adaptive_raw"]),
+            "qc_method": ParamDefinition("qc_method", "QC Method", "choice", "adaptive", choices=["adaptive", "manual", "low_rna", "strict_adaptive", "adaptive_raw"]),
             "species": ParamDefinition("species", "Species", "choice", "auto", choices=["auto", "human", "mouse", "rat", ""]),
             "max_mt_percent": ParamDefinition("max_mt_percent", "Max MT%", "float", 22.0, 0.1, 100.0),
             "cap_high_rna": ParamDefinition("cap_high_rna", "RNA upper limits", "bool", True),
@@ -606,6 +606,8 @@ class S02QC(BaseModule):
                 "qc_high_rna_only": int(ad.obs["qc_high_rna_only"].sum()),
                 "qc_rna_review": int(ad.obs["qc_rna_review"].sum()),
                 "qc_boundary_review": int(ad.obs["qc_boundary_review"].sum()),
+                "qc_low_rna_kept": int(ad.obs["qc_low_rna_kept"].sum()),
+                "qc_mt_kept": int(ad.obs["qc_mt_kept"].sum()),
                 "qc_mad_scale": ad.uns["scatelier_qc"]["mad_scale"],
                 "cap_high_rna": ad.uns["scatelier_qc"]["cap_high_rna"],
                 "qc_n_mads": ad.uns["scatelier_qc"]["n_mads"],

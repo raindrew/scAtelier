@@ -1,6 +1,9 @@
 # Cross-checking results · 独立参考与交叉验证
 
-质控先看分类型通过率，再看是固定门槛还是自适应规则造成损失。双细胞页的表格只列新增候选，默认不删；先在分析分支核对。DC2 分选参考仅在人免疫细胞的匹配组织模式启用。近似分选群、图谱注释与抗体分组都不是逐细胞绝对真值。
+以下为早期对照。当前版本见[灵敏度复核](SENSITIVITY.md)。双细胞表区分联合判定、候选及仅提示，默认仅第一类随原始阳性一起排除。分选群、图谱注释与抗体分组都不是逐细胞绝对真值。
+
+Historical baseline before joint-v2 and DC2 consensus. See [current rules and
+paired checks](SENSITIVITY.md) for changes to default doublet filtering.
 
 These are paired local checks, not general accuracy estimates. No sample labels
 are used to set QC limits or train a per-capture doublet detector. Pre-QC
