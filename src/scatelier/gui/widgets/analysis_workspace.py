@@ -429,6 +429,11 @@ class AnalysisWorkspace(QWidget):
         elif "rare_adjusted" in info:
             lines.insert(1, t("Marker review: {changed:,} reassigned, {conflicts:,} conflicts kept. Scores refer to original predictions.").format(
                 changed=info["rare_adjusted"], conflicts=info["rare_conflicts"]))
+            if info.get("immune_tissue") in ("blood", "lung", "gut"):
+                lines.insert(1, t("{tissue}: {count:,} DC2 calls, {updates:,} tissue refinements.").format(
+                    tissue=t(info["immune_tissue"]), count=info["dc2_calls"], updates=info["tissue_updates"]))
+                if info.get("dc2_overlap"):
+                    lines.insert(2, t("Review {n:,} DC2 calls with macrophage markers.").format(n=info["dc2_overlap"]))
         if self.module_id == "s03_doublets" and artifacts.get("qc_excluded"):
             lines.append(t("{count:,} untested cells were flagged by QC. Apply exclusions in Filter Cells.").format(
                 count=artifacts["qc_excluded"]))

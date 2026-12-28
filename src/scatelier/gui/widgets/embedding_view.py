@@ -35,7 +35,8 @@ def embedding_key(data):
 class EmbeddingView(QWidget):
     """The view holds coordinates, codes and at most one gene vector, never a matrix copy."""
 
-    _annotations = (("cell_type", "Cell Types"), ("celltypist_subtype", "Reference subtypes"))
+    _annotations = (("cell_type", "Cell Types"), ("myeloid_label", "Myeloid detail"),
+                    ("celltypist_subtype", "Reference subtypes"))
 
     def matches(self, data):
         return self.data is data and self._fields == tuple(key for key, _ in self._annotations if key in data.obs)

@@ -29,6 +29,13 @@
       "references": ["https://developer.apple.com/design/human-interface-guidelines/materials", "https://github.com/lucide-icons/lucide"]
     },
     {
+      "id": "myeloid_v1",
+      "status": "documented_reference",
+      "paths": ["src/scatelier/engine/shared/myeloid.py", "src/scatelier/engine/shared/myeloid_v1.json", "scripts/fit_myeloid.py", "docs/MYELOID.md"],
+      "origin": "Project-fitted logistic coefficients from selected human immune profiles, not imported CellTypist weights. See MYELOID.md for train/test separation and data attribution. No cells, donor records or reference matrices bundled.",
+      "references": ["https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE164378", "https://doi.org/10.1038/s41591-023-02327-2", "https://doi.org/10.1038/s41586-021-03852-1"]
+    },
+    {
       "id": "dependency_calls",
       "status": "documented_reference",
       "paths": ["THIRD_PARTY_NOTICES.md", "r_scripts/soupx.R", "r_scripts/cellchat_v2.R"],

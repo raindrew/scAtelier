@@ -13,6 +13,10 @@ DC 和单核细胞证据冲突时保留原判；若大类变更则清空旧亚�
 
 ## What changes
 
+This page describes **General**, the default. For blood, lung/airway or
+intestine, see [experimental myeloid detail](MYELOID.md). Its predictions
+and evidence are separate from the original subtype.
+
 - `celltypist_label`: broad call at 0.5. Both immune models run per cell,
   with no voting. Scores, raw predictions and the runner-up remain available.
 - `cell_type`: final broad call. A reassignment sets the reported subtype

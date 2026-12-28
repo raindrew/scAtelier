@@ -210,6 +210,19 @@ def render_methods(snapshot, installed, *, lang):
             lines.append(tr(
                 f"After independent broad and fine predictions, per-cell marker rules ({rule}, log1p CP10K) reassigned {changed} cells. Labels were retained for {conflicts} DC/monocyte conflicts. Subtypes were withheld on changed calls. Scores describe original predictions only. See reference_model.json for gene panels and disabled rules.",
                 f"两套模型分别预测大类与亚型后，用逐细胞标记规则（{rule}，log1p CP10K）调整 {changed} 个细胞。另有 {conflicts} 个 DC 与单核证据冲突，保留原标签。变更后不沿用原亚型，分数仅代表原始预测。标记集和未启用的规则见 reference_model.json。"))
+            if ann.get("immune_tissue") in ("blood", "lung", "gut"):
+                tissue = ann["immune_tissue"]
+                version_tag = _choice(ann.get("tissue_version"), ("myeloid-v1",))
+                updates, dc2 = nums(ann, "tissue_updates", "dc2_calls")
+                lines.append(tr(
+                    f"The {tissue} reference ({version_tag}, multinomial logistic regression) refined {updates} calls. Minimum scores were 0.85 for DC2 and 0.95 for monocytes or macrophages with marker support. Blood does not predict macrophages. Myeloid detail includes {dc2} DC2 calls within broad DC. Scores are not calibrated probabilities.",
+                    f"使用{dict(blood='外周血', lung='肺与气道', gut='肠道')[tissue]}参考（{version_tag}，多项逻辑回归）细分或调整 {updates} 个标签。需标记支持，DC2 分数至少 0.85，单核或巨噬细胞至少 0.95；血液模型不预测巨噬细胞。DC 大类中共细分出 {dc2} 个 DC2。分数未经概率校准。"))
+                if tissue == "lung" and "dc2_overlap" in ann:
+                    overlap, = nums(ann, "dc2_overlap")
+                    lines.append(tr(
+                        f"At least three resident macrophage markers were detected in {overlap} DC2 calls. This flag alone did not change labels.",
+                        f"其中 {overlap} 个 DC2 检出至少三种驻留巨噬细胞标记，仅提示复核，不据此改判。"))
+                fingerprint(version_tag, ann.get("tissue_sha256"))
         models = ann.get("reference_models")
         for item in models[:2] if isinstance(models, list) else []:
             model = _record(item)

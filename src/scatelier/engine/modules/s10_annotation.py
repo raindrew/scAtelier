@@ -29,6 +29,7 @@ from scatelier.engine.shared.markers import (
     schwannoma_major_markers,
     schwannoma_primary_labels,
 )
+from scatelier.engine.shared import myeloid
 from scatelier.engine.shared.rare_immune import REVIEW_COLUMNS, refine
 from scatelier.engine.shared.reference_labels import (
     EVIDENCE_COLUMNS, IMMUNE_MODELS, MODEL_NAMES, _symbols, cluster_summary, predict, subtype_review,
@@ -86,10 +87,13 @@ def run_celltypist_annotation(
     min_confidence: float = 0.5,
     include_subtypes: bool = False,
     rare_immune: bool = False,
+    tissue: str = "general",
 ) -> dict[str, str]:
     """Use the installed reference, preserving individual labels and optional subtypes."""
     if cluster_key not in adata.obs:
         raise RuntimeError(f"Cluster key not found for CellTypist: {cluster_key}")
+    if tissue not in myeloid.TISSUES or (tissue != "general" and not rare_immune):
+        raise ValueError(t("Choose a supported tissue reference."))
     if rare_immune and (not include_subtypes or majority_voting or model != IMMUNE_MODELS[0] or min_confidence != 0.5):
         raise ValueError(t("Rare immune review requires both immune models, no voting and the 0.5 reference cutoff."))
     try:
@@ -102,18 +106,20 @@ def run_celltypist_annotation(
             calls["subtype"] = fine.label.where(calls.label.ne("Unknown"), "Unknown")
             info["subtype_model"] = subtype_info
             if rare_immune:
-                reviewed, info["rare_review"] = refine(adata, _symbols(adata.var), info["input"], calls, fine)
+                reviewed, info["rare_review"] = refine(adata, _symbols(adata.var), info["input"], calls, fine, tissue=tissue)
                 final = reviewed["cell_type"]
                 # Keep original scores for audit, but not the superseded subtype.
-                calls.loc[final.ne(calls.label), "subtype"] = "Unknown"
+                changed = final.ne(calls.label)
+                if tissue != "general":
+                    changed |= reviewed.myeloid_applied
+                calls.loc[changed, "subtype"] = "Unknown"
     except Exception as exc:
         raise RuntimeError(t("CellTypist could not annotate this data: {reason}").format(reason=exc)) from exc
     mapping, agreement, _ = cluster_summary(adata.obs[cluster_key], final)
     calls["cluster_agreement"] = agreement
-    adata.obs.drop(columns=list(REVIEW_COLUMNS), errors="ignore", inplace=True)
+    adata.obs.drop(columns=[*REVIEW_COLUMNS, *myeloid.COLUMNS], errors="ignore", inplace=True)
     if rare_immune:
-        adata.obs[list(REVIEW_COLUMNS)] = reviewed[list(REVIEW_COLUMNS)]
-        adata.obs["cell_type"] = final
+        adata.obs[reviewed.columns] = reviewed
     for col in calls:
         adata.obs["celltypist_" + col] = calls[col]
     adata.uns["scatelier_annotation"] = {
@@ -160,6 +166,8 @@ class S10Annotation(BaseModule):
                 choices=["score_cluster", "pbmc_reference", "rare_immune", "celltypist", "score_cell", "apply"],
                 help="For human PBMC use both immune references. CellTypist uses one selected model. Marker scoring is exploratory.",
             ),
+            "immune_tissue": ParamDefinition("immune_tissue", "Tissue reference", "choice", "general",
+                                            choices=list(myeloid.TISSUES)),
             "cluster_key": ParamDefinition("cluster_key", "Cluster Key", "str", "leiden"),
             "marker_set": ParamDefinition(
                 "marker_set", "Marker Set",
@@ -209,7 +217,8 @@ class S10Annotation(BaseModule):
         cluster_key = params.get("cluster_key", "leiden")
         marker_set = params.get("marker_set", "canonical")
 
-        if cluster_key not in adata.obs or adata.obs[cluster_key].isna().any():
+        # Review evidence is replaced by this step; it cannot define its input clusters.
+        if cluster_key in EVIDENCE_COLUMNS or cluster_key not in adata.obs or adata.obs[cluster_key].isna().any():
             return StepResult.fail([t("Choose a complete cluster column before annotating.")])
         if reference or method == "apply":
             marker_set = "none"
@@ -281,6 +290,7 @@ class S10Annotation(BaseModule):
                     majority_voting=False,
                     include_subtypes=dual,
                     rare_immune=rare,
+                    tissue=params.get("immune_tissue", "general") if rare else "general",
                     cluster_key=cluster_key,
                     min_confidence=float(params.get("min_confidence", 0.5)),
                 )
@@ -324,6 +334,14 @@ class S10Annotation(BaseModule):
             if rare:
                 conflicts = int(adata.obs["rare_rule"].eq("monocyte").sum())
                 rules = adata.uns["scatelier_annotation"]["rare_review"]
+                if "myeloid" in rules:
+                    model_info = rules["myeloid"]
+                    review.update(immune_tissue=model_info["tissue"], tissue_version=model_info["version"],
+                                  tissue_sha256=model_info["sha256"],
+                                  tissue_updates=int(adata.obs.myeloid_applied.sum()),
+                                  dc2_calls=int(adata.obs.myeloid_label.eq("DC2").sum()))
+                    if "resident_markers" in adata.obs:
+                        review["dc2_overlap"] = int(adata.obs.resident_markers.ne("").sum())
                 if rules["disabled_rules"]:
                     warnings.append(t("Missing markers; review skipped for: {rules}.").format(rules=rules["disabled_rules"]))
                 review.update(rare_conflicts=conflicts, rare_adjusted=int(labels.ne(adata.obs["celltypist_label"]).sum()),
@@ -391,7 +409,10 @@ class S10Annotation(BaseModule):
             evidence.to_csv(f"{ann_dir}/celltypist_evidence.csv", index_label="cell_id")
             all_tables.append("celltypist_evidence.csv")
             if rare:
-                reviewed = evidence.loc[evidence.rare_rule.ne("")]
+                flagged = evidence.rare_rule.ne("")
+                if "resident_markers" in evidence:
+                    flagged |= evidence.resident_markers.ne("")
+                reviewed = evidence.loc[flagged]
                 if not reviewed.empty:
                     reviewed.to_csv(f"{ann_dir}/rare_review.csv", index_label="cell_id")
                     all_tables.append("rare_review.csv")
@@ -429,6 +450,14 @@ class S10Annotation(BaseModule):
             fig.savefig(f"{ann_dir}/{basis.upper()}_CellTypes.pdf", bbox_inches="tight")
             plt.close()
             all_figures.append(f"{basis.upper()}_CellTypes.pdf")
+            if "immune_tissue" in review:
+                sc.pl.embedding(adata, basis=basis, color="myeloid_label", title="Myeloid detail",
+                                legend_loc="right margin", show=False)
+                filename = f"{basis.upper()}_Myeloid.pdf"
+                localize_figure(plt.gcf())
+                plt.gcf().savefig(Path(ann_dir) / filename, bbox_inches="tight")
+                plt.close()
+                all_figures.append(filename)
             if dual:
                 sc.pl.embedding(adata, basis=basis, color="celltypist_subtype", title="CellTypist subtypes",
                                 legend_loc="right margin", show=False)

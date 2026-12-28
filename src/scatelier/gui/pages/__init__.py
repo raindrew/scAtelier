@@ -1011,6 +1011,7 @@ class AnnotationPage(AnalysisPage):
         super().__init__("s10_annotation", parent)
         self._add_interactive_annotation_tools("Interactive Cell Type Annotation")
         self._param_editor.set_choices("cluster_key", [])
+        self._param_editor._widgets["immune_tissue"].currentIndexChanged.connect(self.refresh_method)
         self._param_editor._widgets["method"].currentIndexChanged.connect(self.refresh_method)
         self._param_editor._widgets["marker_set"].currentIndexChanged.connect(self.refresh_method)
         self._reference_note = QLabel()
@@ -1029,6 +1030,7 @@ class AnnotationPage(AnalysisPage):
         params = super().get_params()
         method = params.get("method", "score_cluster")
         self._param_editor.set_field_visible("celltypist_model", method == "celltypist")
+        self._param_editor.set_field_visible("immune_tissue", method == "rare_immune")
         self._param_editor.set_field_visible("min_confidence", method in {"celltypist", "pbmc_reference"})
         scoring = method in {"score_cluster", "score_cell"}
         self._param_editor.set_field_visible("marker_set", scoring)
@@ -1039,6 +1041,8 @@ class AnnotationPage(AnalysisPage):
             "pbmc_reference": "Human immune cells only. Main labels and subtypes are scored separately, without cluster voting.",
             "rare_immune": "Human immune cells only. Experimental: checks DC, mast and plasma cells. Review changes and conflicts.",
         }.get(method, "Each cell keeps its own prediction.")
+        if method == "rare_immune" and params.get("immune_tissue") != "general":
+            note = "Experimental. Select the matching human tissue only. General keeps the original review."
         self._reference_note.setText(t(note))
 
     def refresh_data(self):
@@ -1047,7 +1051,8 @@ class AnnotationPage(AnalysisPage):
         from scatelier.gui.pages.cell_explorer import CLUSTER_COLUMNS
         columns = [str(key) for key in self.context.adata.obs if str(key) in CLUSTER_COLUMNS or str(key).startswith("leiden_sub_")]
         saved = self.context.params.get(self._module_id, {})
-        self._param_editor.set_choices("cluster_key", columns, saved.get("cluster_key", "leiden"))
+        preferred = saved.get("cluster_key") or "leiden"
+        self._param_editor.set_choices("cluster_key", columns, preferred)
         embedded = any(key in self.context.adata.obsm for key in ("X_umap", "X_tsne"))
         self._cell_explorer_btn.setEnabled(embedded and bool(columns))
         self._cell_explorer_status.setVisible(not embedded)
@@ -1069,7 +1074,7 @@ class SubclusterPage(AnalysisPage):
     def refresh_data(self):
         if self.context is None or self.context.adata is None:
             return
-        columns = [column for column in ("cell_type", "scatelier_cell_type", "lineage_final", "annotation", "cell_type_fine")
+        columns = [column for column in ("cell_type", "myeloid_label", "scatelier_cell_type", "lineage_final", "annotation", "cell_type_fine")
                    if column in self.context.adata.obs]
         saved = self.context.params.get(self._module_id, {})
         self._param_editor.set_choices("annotation_col", columns, saved.get("annotation_col", columns[0] if columns else ""))

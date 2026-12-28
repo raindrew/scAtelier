@@ -29,6 +29,11 @@ itself permission to redistribute another project's code, data or model weights.
 
 ## Design References
 
+The optional myeloid JSON contains scAtelier-fitted logistic coefficients,
+not copied CellTypist weights or reference matrices. See the
+[training sources, validation cohorts and limitations](docs/MYELOID.md)
+for attribution. Data and separately obtained models retain their own terms.
+
 The control-layer hierarchy is informed by Apple's published
 [materials guidance](https://developer.apple.com/design/human-interface-guidelines/materials).
 The Qt implementation is glass-inspired, not Apple's native Liquid Glass renderer.

@@ -70,16 +70,20 @@ class ResultModel(QAbstractTableModel):
         value = self.rows[index.row()].get(key) or ""
         if key == "rare_rule" and value == "monocyte":
             return t("DC / monocyte conflict")
-        if key == "rare_markers":
+        if key == "rare_rule" and value.startswith("tissue:"):
+            return t("Tissue reference")
+        if key == "rare_rule" and not value and self.rows[index.row()].get("resident_markers"):
+            return t("Original call kept")
+        if key in {"rare_markers", "resident_markers"}:
             return value.replace(";", ", ")
         if role == Qt.DisplayRole and key in {"logfoldchanges", "pvals_adj", "scores",
-                                               "celltypist_confidence", "celltypist_subtype_score"}:
+                                               "celltypist_confidence", "celltypist_subtype_score", "myeloid_score"}:
             try:
                 number = float(value)
                 rounded = f"{number:.4g}"
                 if key == "pvals_adj" and number == 0:
                     return t("Underflow")
-                if key.startswith("celltypist_") and number < 1 and rounded == "1":
+                if (key.startswith("celltypist_") or key == "myeloid_score") and number < 1 and rounded == "1":
                     return ">0.9999"
                 return rounded
             except ValueError:
@@ -171,6 +175,7 @@ class ResultTable(QTableView):
         elif module == "s10_annotation":
             files = artifacts.get("tables") or []
             allowed = ANNOTATION_TABLES
+            self._tissue_review = "immune_tissue" in artifacts
         else:
             return False
         for source in files:
@@ -203,8 +208,11 @@ class ResultTable(QTableView):
         path = self.sources[filename]
         detail = filename in {"celltypist_evidence.csv", "atypical_pairs.csv", "rare_review.csv"}
         if filename == "rare_review.csv":
-            fields = [("celltypist_label", "Before"), ("cell_type", "After"), ("rare_rule", "Evidence"),
+            after = ("myeloid_label", "Myeloid detail") if self._tissue_review else ("cell_type", "After")
+            fields = [("celltypist_label", "Before"), after, ("resident_markers", "Macrophage markers"),
+                      ("rare_rule", "Evidence"),
                       ("rare_markers", "Detected markers"), ("cell_id", "Cell ID"),
+                      ("myeloid_prediction", "Tissue prediction"), ("myeloid_score", "Tissue score"),
                       ("celltypist_prediction", "Raw prediction"), ("celltypist_confidence", "Original score"),
                       ("celltypist_runner_up", "Runner-up")]
         elif detail:
@@ -217,6 +225,7 @@ class ResultTable(QTableView):
                 fields = [(k, "Original score" if k == "celltypist_confidence" else title) for k, title in fields]
                 fields.insert(2, ("celltypist_prediction", "Raw prediction"))
                 fields.insert(-2, ("celltypist_subtype_prediction", "Original subtype"))
+            fields.insert(2, ("myeloid_label", "Myeloid detail"))
         elif filename == "subtype_pairs.csv":
             fields = [("subtype", "Reference subtypes"), ("broad", "Broad types"),
                       ("cells", "Cells"), ("pct", "Within subtype (%)")]

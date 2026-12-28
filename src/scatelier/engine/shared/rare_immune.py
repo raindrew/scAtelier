@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 from scipy.sparse import issparse
 
+from scatelier.engine.shared import myeloid
 from scatelier.engine.shared.i18n import t
 
 RULESET = "immune-review-v1"
@@ -78,11 +79,16 @@ def _decide(x, broad, fine, absent, disabled):
     return result
 
 
-def refine(data, symbols, source, broad, fine, block_size=4096):
+def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="general"):
     if not (data.obs_names.is_unique and broad.index.equals(data.obs_names) and fine.index.equals(data.obs_names)):
         raise ValueError(t("Model output does not match the cell IDs. No labels applied."))
-    indices = symbols.get_indexer(GENES)
-    missing = [name for name, i in zip(GENES, indices) if i < 0]
+    genes = GENES if tissue == "general" else tuple(dict.fromkeys(GENES + myeloid.GENES))
+    indices = symbols.get_indexer(genes)
+    absent_genes = {name for name, i in zip(genes, indices) if i < 0}
+    missing = [name for name in GENES if name in absent_genes]
+    info = {"ruleset": RULESET, "panels": dict(PANELS), "missing_markers": " ".join(missing)}
+    if tissue != "general":
+        info["myeloid"] = myeloid.describe(tissue, [g for g in myeloid.GENES if g in absent_genes])
     # Filtering can remove an entire lineage's markers. Disable only rules
     # depending on that panel, including those using it as negative evidence.
     absent = {key: len(set(panel.split()).intersection(missing)) for key, panel in PANELS.items()}
@@ -100,12 +106,15 @@ def refine(data, symbols, source, broad, fine, block_size=4096):
         sl = slice(start, start + block_size)
         block = matrix[sl]
         subset = block[:, indices[indices >= 0]]
-        x = np.zeros((block.shape[0], len(GENES)), dtype=np.float64)
+        x = np.zeros((block.shape[0], len(genes)), dtype=np.float64)
         x[:, indices >= 0] = subset.toarray() if issparse(subset) else subset
         if source == "counts_to_log1p_cp10k":
             totals = np.asarray(block.sum(axis=1, dtype=np.float64)).ravel()
             x = np.log1p(x * (1e4 / np.maximum(totals, 1))[:, None])
-        frame = pd.DataFrame(x, index=broad.index[sl], columns=GENES)
-        blocks.append(_decide(frame, broad.iloc[sl], fine.iloc[sl], absent, disabled))
-    return pd.concat(blocks), {"ruleset": RULESET, "panels": dict(PANELS), "missing_markers": " ".join(missing),
-                               "disabled_rules": " ".join(sorted(disabled))}
+        frame = pd.DataFrame(x, index=broad.index[sl], columns=genes)
+        result = _decide(frame, broad.iloc[sl], fine.iloc[sl], absent, disabled)
+        if tissue != "general":
+            myeloid.apply_review(frame, result, fine.iloc[sl], tissue)
+        blocks.append(result)
+    info["disabled_rules"] = " ".join(sorted(disabled))
+    return pd.concat(blocks), info

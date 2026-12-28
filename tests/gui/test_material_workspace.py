@@ -407,10 +407,17 @@ def test_cell_review_filters_view_but_exports_whole_selected_file(material_windo
 
 def test_rare_review_keeps_evidence_and_hides_irrelevant_fields(material_window, tmp_path, monkeypatch):
     monkeypatch.setattr(i18n, "_current_language", "zh")
+    material_window.context.adata.obs["leiden"] = "1"
+    material_window.context.params["s10_annotation"] = {"cluster_key": ""}
     material_window._navigate_to_page("s10_annotation")
     page = material_window._pages["s10_annotation"]
     page._param_editor.set_values({"method": "rare_immune", "min_confidence": .3})
-    assert set(page.get_params()) == {"method", "cluster_key"}
+    assert set(page.get_params()) == {"method", "cluster_key", "immune_tissue"}
+    assert page.get_params()["immune_tissue"] == "general"
+    assert page.get_params()["cluster_key"] == "leiden"
+    page._param_editor.set_values({"immune_tissue": "lung"})
+    assert page.get_params()["immune_tissue"] == "lung"
+    assert page.get_params()["cluster_key"] == "leiden"
     assert "实验性" in page._reference_note.text()
     ws = page._workspace
     detail = tmp_path / "outputs/celltypist_evidence.csv"
@@ -428,6 +435,19 @@ def test_rare_review_keeps_evidence_and_hides_irrelevant_fields(material_window,
     assert ws.table.limit.isHidden() and ws.table.model().rowCount() == 1
     assert ws.table.model().index(0, 2).data() == "DC 与单核证据冲突"
     assert ws.table.model().index(0, 3).data(Qt.ToolTipRole) == "CD14, FCN1"
+    ws.table.clear()
+    review.write_text("cell_id,celltypist_label,myeloid_label,resident_markers,rare_rule,myeloid_score\n"
+                      "b,DC,DC2,C1QA;C1QB;C1QC,tissue:DC2,0.999999\n"
+                      "c,DC,DC2,C1QA;C1QB;C1QC,,0.7\n")
+    ws.set_results(StepResult.ok(artifacts={"tables": [str(review)], "immune_tissue": "lung",
+                                            "dc2_overlap": 2, "tissue_updates": 1, "dc2_calls": 2,
+                                            "rare_adjusted": 0, "rare_conflicts": 0}))
+    assert "建议复核" in ws.result_summary.toPlainText()
+    model = ws.table.model()
+    assert [model.index(0, i).data() for i in range(4)] == [
+        "DC", "DC2", "C1QA, C1QB, C1QC", "组织参考"]
+    assert model.index(0, 5).data() == ">0.9999"
+    assert model.index(1, 3).data() == "保留原判"
 
 
 def test_unusual_pairs_are_not_hidden_by_score_filter(material_window, tmp_path, monkeypatch):

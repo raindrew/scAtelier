@@ -11,6 +11,7 @@ import pandas as pd
 from scipy.sparse import issparse
 
 from scatelier.engine.shared.i18n import t
+from scatelier.engine.shared.myeloid import COLUMNS as MYELOID_COLUMNS
 from scatelier.engine.shared.rare_immune import REVIEW_COLUMNS
 
 IMMUNE_MODELS = ("Immune_All_High.pkl", "Immune_All_Low.pkl")
@@ -19,7 +20,7 @@ MODEL_NAMES = (*IMMUNE_MODELS, "Developing_Human_Thymus.pkl", "Human_Colon_Atlas
 EVIDENCE_COLUMNS = ("celltypist_prediction", "celltypist_max_score", "celltypist_confidence",
                     "celltypist_label", "celltypist_cluster_agreement", "celltypist_subtype",
                     "celltypist_subtype_score", "celltypist_subtype_prediction",
-                    "celltypist_runner_up", "celltypist_score_gap", *REVIEW_COLUMNS)
+                    "celltypist_runner_up", "celltypist_score_gap", *REVIEW_COLUMNS, *MYELOID_COLUMNS)
 
 
 def missing_models(params):

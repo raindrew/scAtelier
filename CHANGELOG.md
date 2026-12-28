@@ -7,6 +7,10 @@ baseline, not a published release or a reconstructed release history.
 
 ### Included
 
+- Optional [tissue-specific myeloid review](docs/MYELOID.md), including
+  DC2/macrophage overlap flags, a local refit script and paired regression checks.
+  The annotation page now recovers a blank cluster selection on project reload.
+
 - Optional [rare immune review](docs/RARE_IMMUNE.md) with per-cell evidence,
   paired benchmark checks and bilingual Methods. Default labels are unchanged.
 

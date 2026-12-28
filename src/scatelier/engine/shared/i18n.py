@@ -205,6 +205,26 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "celltypist": {"en": "CellTypist model", "zh": "CellTypist 模型"},
     "pbmc_reference": {"en": "Human PBMC · CellTypist", "zh": "人外周血（PBMC）· CellTypist"},
     "rare_immune": {"en": "Human immune · Rare review", "zh": "人免疫细胞 · 稀有类型复核"},
+    "Tissue reference": {"zh": "组织参考"},
+    "general": {"en": "General", "zh": "通用"},
+    "blood": {"en": "Peripheral blood", "zh": "外周血"},
+    "lung": {"en": "Lung and airway", "zh": "肺与气道"},
+    "gut": {"en": "Intestine", "zh": "肠道"},
+    "Myeloid detail": {"zh": "髓系细分"},
+    "myeloid_label": {"en": "Myeloid detail", "zh": "髓系细分"},
+    "Tissue score": {"zh": "组织模型分数"},
+    "Macrophage markers": {"zh": "巨噬细胞标记"},
+    "Original call kept": {"zh": "保留原判"},
+    "Review {n:,} DC2 calls with macrophage markers.": {
+        "zh": "其中 {n:,} 个 DC2 同时检出多种巨噬细胞标记，建议复核。"},
+    "Tissue prediction": {"zh": "组织模型预测"},
+    "Choose a supported tissue reference.": {"zh": "请选择受支持的组织参考。"},
+    "Insufficient tissue markers. Use general review or check the gene symbols.": {
+        "zh": "组织参考所需标记不足。请选择通用复核，或检查基因符号。"},
+    "Experimental. Select the matching human tissue only. General keeps the original review.": {
+        "zh": "实验性复核。仅限匹配的人免疫组织；不确定时选通用。"},
+    "{tissue}: {count:,} DC2 calls, {updates:,} tissue refinements.": {
+        "zh": "{tissue}：识别 DC2 共 {count:,} 个，组织模型细分或调整 {updates:,} 个。"},
     "Human immune cells only. Experimental: checks DC, mast and plasma cells. Review changes and conflicts.": {
         "zh": "仅用于人免疫细胞。实验性复核树突细胞、肥大细胞和浆细胞，请核对变更与冲突。"},
     "Insufficient human marker coverage. Check gene symbols or use the unmodified reference.": {
@@ -212,7 +232,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Rare immune review requires both immune models, no voting and the 0.5 reference cutoff.": {
         "zh": "稀有类型复核需要两套免疫模型、关闭投票，原模型阈值固定为 0.5。"},
     "Marker review: {changed:,} reassigned, {conflicts:,} conflicts kept. Scores refer to original predictions.": {
-        "zh": "调整 {changed:,} 个，另有 {conflicts:,} 个存在冲突，保留原判。分数仅对应原始预测。"},
+        "zh": "大类调整 {changed:,} 个，另有 {conflicts:,} 个冲突保留原判。原始分数仅对应原模型。"},
     "{n} cells remain Unknown after marker review.": {"zh": "{n} 个细胞复核后仍为 Unknown。"},
     "Rare cell review": {"zh": "稀有细胞复核"},
     "Before": {"zh": "原标签"},

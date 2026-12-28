@@ -1,0 +1,116 @@
+"""Frozen tissue-specific RNA classifiers. See docs/MYELOID.md for training and scope."""
+
+from functools import lru_cache
+import hashlib
+from importlib.resources import files
+import json
+
+import numpy as np
+import pandas as pd
+from scipy.special import softmax
+
+from scatelier.engine.shared.i18n import t
+
+VERSION = "myeloid-v1"
+TISSUES = ("general", "blood", "lung", "gut")
+COLUMNS = ("myeloid_label", "myeloid_prediction", "myeloid_score", "myeloid_applied",
+           "resident_markers")
+PANELS = {
+    "DC2": "CD1C CD1E CLEC10A FCER1A FCGR2B CD1A FLT3 IRF4 CD5 CD1B",
+    "Monocytes": "FCN1 VCAN S100A8 S100A9 S100A12 CD14 FCGR3A C5AR1 CCR2 FPR1 SELL LILRB2 LILRA1 CSF3R FCGR1A",
+    "Macrophages": "APOE C1QA C1QB C1QC MARCO MRC1 FABP4 LPL CD163 MSR1 MERTK TREM2 GPNMB FOLR2 LYVE1 SELENOP CTSB CTSD CD68 VSIG4 SPP1 PPARG",
+    "myeloid": "LYZ AIF1 TYROBP CTSS CST3 MS4A7 LST1 LGALS3 CYBB FCER1G CD86 CLEC12A",
+    "APC": "HLA-DRA HLA-DPA1 HLA-DPB1 CD74 HLA-DQA1 HLA-DQB1",
+    "other": "CLEC9A XCR1 LAMP3 CCR7 LILRA4 CLEC4C GZMB TPSAB1 CPA3 MS4A1 CD79A CD79B CD3D NKG7 MZB1",
+}
+GENES = tuple(" ".join(PANELS.values()).split())
+SINGLE = "CD1C CD1E CLEC10A FCER1A CD14 FCGR3A FCN1 C5AR1 C1QA APOE CD163 MRC1 FOLR2 MS4A7 LST1 LAMP3".split()
+MIN_SCORE = {"DC2": .85, "Macrophages": .95, "Monocytes": .95}
+DC_CORE = ("CD1C", "CLEC10A", "CD1E", "FCER1A")
+RESIDENT = ("C1QA", "C1QB", "C1QC", "FOLR2", "LYVE1", "MARCO", "FABP4", "MERTK")
+
+
+@lru_cache(maxsize=1)
+def _models():
+    blob = files(__package__).joinpath("myeloid_v1.json").read_bytes()
+    return json.loads(blob), hashlib.sha256(blob).hexdigest()
+
+
+def describe(tissue, missing):
+    if tissue not in TISSUES[1:]:
+        raise ValueError(t("Choose a supported tissue reference."))
+    if any(len(set(panel.split()).intersection(missing)) > len(panel.split()) * .25
+           for panel in PANELS.values()) or len(set(SINGLE).intersection(missing)) > 2:
+        raise ValueError(t("Insufficient tissue markers. Use general review or check the gene symbols."))
+    return {"tissue": tissue, "version": VERSION, "sha256": _models()[1],
+            "panels": dict(PANELS), "single_genes": " ".join(SINGLE),
+            "min_score": dict(MIN_SCORE), "missing_markers": " ".join(missing),
+            "lung_resident_panel": " ".join(RESIDENT), "lung_resident_min_hits": 3}
+
+
+def features(x):
+    values = {}
+    for name, panel in PANELS.items():
+        group = x[panel.split()]
+        values[name + "_sum"] = group.sum(axis=1)
+        values[name + "_hits"] = group.gt(0).sum(axis=1)
+    return pd.DataFrame(values, index=x.index).join(x[SINGLE])
+
+
+def classify(frame, tissue):
+    model = _models()[0][tissue]
+    weights = np.asarray(model["weights"])
+    logits = frame.to_numpy(dtype=float) @ weights[:, 1:].T + weights[:, 0]
+    scores = softmax(logits, axis=1)
+    labels = np.asarray(model["classes"])[scores.argmax(axis=1)]
+    return pd.Series(labels, index=frame.index), pd.Series(scores.max(axis=1), index=frame.index)
+
+
+def apply_review(x, result, fine, tissue):
+    """Narrow broad calls without recycling a model score as a subtype score."""
+    f = features(x)
+    pred, score = classify(f, tissue)
+    base = result["cell_type"]
+    dc2 = base.eq("DC") & (result.rare_rule.eq("cDC2") | fine.label.eq("DC2"))
+    detail = base.where(~dc2, "DC2")
+    eligible = (base.isin(["DC", "Monocytes", "Macrophages", "MNP", "Mono-mac", "Unknown", "DC precursor"])
+                & ~fine.label.isin(["DC1", "Migratory DCs", "pDC"])
+                & result.rare_rule.isin(["", "cDC2"]))
+    support = {
+        "DC2": (x[list(DC_CORE)].gt(0).any(axis=1)
+                & (f.APC_hits >= 2) & (f.myeloid_hits >= 2)),
+        "Monocytes": f.Monocytes_hits >= 3,
+        "Macrophages": f.Macrophages_hits >= 3,
+    }
+    if tissue == "lung":
+        # A resident macrophage can share a DC marker. Cross-lineage changes
+        # require stronger evidence than refinement of an existing DC call.
+        core = x[list(DC_CORE)].gt(0).sum(axis=1)
+        detected = x[list(RESIDENT)].gt(0)
+        resident = detected.sum(axis=1)
+        support["DC2"] &= base.eq("DC") | core.ge(3) | (
+            core.ge(2) & resident.lt(3) & ~base.eq("Monocytes"))
+        support["Monocytes"] &= ~base.eq("Macrophages")
+    result["myeloid_label"] = detail
+    result["myeloid_prediction"] = pred.where(eligible, "")
+    result["myeloid_score"] = score.where(eligible)
+    result["myeloid_applied"] = False
+    for label, evidence in support.items():
+        mask = eligible & pred.eq(label) & score.ge(MIN_SCORE[label]) & evidence & detail.ne(label)
+        if not mask.any():
+            continue
+        result.loc[mask, "myeloid_label"] = label
+        result.loc[mask, "myeloid_applied"] = True
+        result.loc[mask, "cell_type"] = "DC" if label == "DC2" else label
+        result.loc[mask, "rare_rule"] = "tissue:" + label
+        markers = x.loc[mask, PANELS[label].split()]
+        genes = markers.columns.to_numpy()
+        result.loc[mask, "rare_markers"] = [";".join(genes[row]) for row in markers.to_numpy() > 0]
+    if tissue == "lung":
+        # Co-expression is common even in reference DC2. Flag, never veto.
+        overlap = result.myeloid_label.eq("DC2") & resident.ge(3)
+        result["resident_markers"] = ""
+        if overlap.any():
+            genes = detected.columns.to_numpy()
+            result.loc[overlap, "resident_markers"] = [
+                ";".join(genes[row]) for row in detected.loc[overlap].to_numpy()]
