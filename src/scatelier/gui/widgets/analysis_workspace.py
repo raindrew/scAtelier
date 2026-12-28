@@ -426,6 +426,9 @@ class AnalysisWorkspace(QWidget):
             target.append(_summary_message(self.module_id, message, info))
         if self.module_id != "s10_annotation":
             lines.extend(_analysis_notes(self.module_id, info))
+        elif "rare_adjusted" in info:
+            lines.insert(1, t("Marker review: {changed:,} reassigned, {conflicts:,} conflicts kept. Scores refer to original predictions.").format(
+                changed=info["rare_adjusted"], conflicts=info["rare_conflicts"]))
         if self.module_id == "s03_doublets" and artifacts.get("qc_excluded"):
             lines.append(t("{count:,} untested cells were flagged by QC. Apply exclusions in Filter Cells.").format(
                 count=artifacts["qc_excluded"]))
@@ -443,6 +446,12 @@ class AnalysisWorkspace(QWidget):
             lines.append(t("Earlier analyses to review:") + " " + "; ".join(notes))
         render = _program_text if self.module_id == "s11_modules" else _saved_text
         for warning in warnings:
+            if (self.module_id == "s10_annotation" and info.get("rare_disabled")
+                    and warning.startswith(("Missing markers; review skipped for:", "缺少标记，未执行以下复核："))):
+                warning = t("Missing markers; review skipped for: {rules}.").format(rules=info["rare_disabled"])
+            if (self.module_id == "s10_annotation" and "rare_adjusted" in info
+                    and re.fullmatch(r"\d+ (?:cells remain Unknown after marker review\.|个细胞复核后仍为 Unknown。)", warning)):
+                warning = t("{n} cells remain Unknown after marker review.").format(n=info["unassigned_cells"])
             if (self.module_id == "s10_annotation" and info.get("b_lineage_cells")
                     and re.match(r"^[\d,]+ (cells were labeled B-cell lineage|个细胞只标注到 B 细胞谱系)", warning)):
                 warning = t("{n:,} cells were labeled B-cell lineage, not B cells. Check subtypes and tissue-specific markers before combining labels.").format(

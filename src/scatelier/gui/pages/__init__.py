@@ -1034,9 +1034,12 @@ class AnnotationPage(AnalysisPage):
         self._param_editor.set_field_visible("marker_set", scoring)
         self._param_editor.set_field_visible("custom_markers_json", scoring and params.get("marker_set") == "custom")
         self._param_editor.set_field_visible("cluster_mapping_json", method == "apply")
-        self._reference_note.setVisible(method in {"pbmc_reference", "celltypist"})
-        self._reference_note.setText(t("Human immune cells only. Main labels and subtypes are scored separately, without cluster voting.")
-                                     if method == "pbmc_reference" else t("Each cell keeps its own prediction."))
+        self._reference_note.setVisible(method in {"pbmc_reference", "celltypist", "rare_immune"})
+        note = {
+            "pbmc_reference": "Human immune cells only. Main labels and subtypes are scored separately, without cluster voting.",
+            "rare_immune": "Human immune cells only. Experimental: checks DC, mast and plasma cells. Review changes and conflicts.",
+        }.get(method, "Each cell keeps its own prediction.")
+        self._reference_note.setText(t(note))
 
     def refresh_data(self):
         if self.context is None or self.context.adata is None:

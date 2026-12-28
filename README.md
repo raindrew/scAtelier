@@ -91,6 +91,8 @@ trying alternative parameters if you need to retain a particular state.
 
 With both PBMC reference models, switch between broad types, subtypes
 and individual cells. The score limit filters the view, not the CSV download.
+For human immune subsets, optional [rare cell review](docs/RARE_IMMUNE.md)
+compares DC, mast and plasma cell calls with markers. It can add false positives.
 Model scores are not calibrated probabilities. Check rare calls and model
 version warnings in the project. Old runs need to be repeated on a branch
 to generate new plots or tables. A missing doublet call is not a singlet.

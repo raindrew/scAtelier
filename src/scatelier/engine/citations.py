@@ -59,7 +59,7 @@ def candidate_references(installed, state=None):
             methods = ["soupx"]
         elif step == "s06_cell_cycle":
             methods = ["cell-cycle-genes"]
-        elif step == "s10_annotation" and artifacts.get("method", params.get("method")) in {"celltypist", "pbmc_reference"}:
+        elif step == "s10_annotation" and artifacts.get("method", params.get("method")) in {"celltypist", "pbmc_reference", "rare_immune"}:
             methods = ["celltypist"]
         elif step == "s11_modules" and params.get("score_method", "scanpy") == "aucell":
             methods = ["decoupler", "aucell"]

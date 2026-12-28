@@ -191,11 +191,12 @@ def render_methods(snapshot, installed, *, lang):
 
     ann = result("s10_annotation")
     if ann:
-        method = _choice(ann.get("method"), ("score_cluster", "score_cell", "apply", "celltypist", "pbmc_reference"))
+        method = _choice(ann.get("method"), ("score_cluster", "score_cell", "apply", "celltypist", "pbmc_reference", "rare_immune"))
         names = {"score_cluster": tr("cluster marker scores", "按簇标记评分"),
                  "score_cell": tr("per-cell marker scores with cluster voting", "逐细胞标记评分后按簇投票"),
                  "apply": tr("cluster mapping", "簇映射"), "celltypist": "CellTypist",
-                 "pbmc_reference": tr("CellTypist (PBMC, broad and subtype predictions)", "CellTypist（PBMC 大类及亚型预测）")}
+                 "pbmc_reference": tr("CellTypist (PBMC, broad and subtype predictions)", "CellTypist（PBMC 大类及亚型预测）"),
+                 "rare_immune": tr("CellTypist with experimental human immune review", "CellTypist 联合人免疫细胞标记复核（实验性）")}
         unknown = _number(ann.get("unassigned_cells", _record(ann.get("composition")).get("Unknown")))
         label = names.get(method, "?")
         lines.append(tr(f"Annotation: {label}. Unassigned cells: {unknown}. Verify predicted labels independently.",
@@ -203,6 +204,12 @@ def render_methods(snapshot, installed, *, lang):
         if method == "pbmc_reference":
             lines.append(tr("Models scored cells independently. Subtype calls were withheld for unassigned broad labels. Observed pairs were not used to relabel cells.",
                             "两套模型分别逐细胞打分。未获大类标签的细胞不报告亚型，未用观察到的组合改写标签。"))
+        elif method == "rare_immune":
+            changed, conflicts = nums(ann, "rare_adjusted", "rare_conflicts")
+            rule = _choice(ann.get("rare_ruleset"), ("immune-review-v1",))
+            lines.append(tr(
+                f"After independent broad and fine predictions, per-cell marker rules ({rule}, log1p CP10K) reassigned {changed} cells. Labels were retained for {conflicts} DC/monocyte conflicts. Subtypes were withheld on changed calls. Scores describe original predictions only. See reference_model.json for gene panels and disabled rules.",
+                f"两套模型分别预测大类与亚型后，用逐细胞标记规则（{rule}，log1p CP10K）调整 {changed} 个细胞。另有 {conflicts} 个 DC 与单核证据冲突，保留原标签。变更后不沿用原亚型，分数仅代表原始预测。标记集和未启用的规则见 reference_model.json。"))
         models = ann.get("reference_models")
         for item in models[:2] if isinstance(models, list) else []:
             model = _record(item)

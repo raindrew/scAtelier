@@ -11,6 +11,7 @@ import pandas as pd
 from scipy.sparse import issparse
 
 from scatelier.engine.shared.i18n import t
+from scatelier.engine.shared.rare_immune import REVIEW_COLUMNS
 
 IMMUNE_MODELS = ("Immune_All_High.pkl", "Immune_All_Low.pkl")
 MODEL_NAMES = (*IMMUNE_MODELS, "Developing_Human_Thymus.pkl", "Human_Colon_Atlas.pkl",
@@ -18,14 +19,14 @@ MODEL_NAMES = (*IMMUNE_MODELS, "Developing_Human_Thymus.pkl", "Human_Colon_Atlas
 EVIDENCE_COLUMNS = ("celltypist_prediction", "celltypist_max_score", "celltypist_confidence",
                     "celltypist_label", "celltypist_cluster_agreement", "celltypist_subtype",
                     "celltypist_subtype_score", "celltypist_subtype_prediction",
-                    "celltypist_runner_up", "celltypist_score_gap")
+                    "celltypist_runner_up", "celltypist_score_gap", *REVIEW_COLUMNS)
 
 
 def missing_models(params):
-    if params.get("method") not in {"pbmc_reference", "celltypist"}:
+    if params.get("method") not in {"pbmc_reference", "rare_immune", "celltypist"}:
         return []
     folder = Path(os.environ.get("CELLTYPIST_FOLDER", Path.home() / ".celltypist")) / "data" / "models"
-    names = IMMUNE_MODELS if params["method"] == "pbmc_reference" else [params.get("celltypist_model", IMMUNE_MODELS[1])]
+    names = [params.get("celltypist_model", IMMUNE_MODELS[1])] if params["method"] == "celltypist" else IMMUNE_MODELS
     return [name for name in names if name in MODEL_NAMES and not (folder / name).is_file()]
 
 

@@ -204,6 +204,26 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "score_cell": {"en": "Marker scoring (cells)", "zh": "逐细胞 marker 评分"},
     "celltypist": {"en": "CellTypist model", "zh": "CellTypist 模型"},
     "pbmc_reference": {"en": "Human PBMC · CellTypist", "zh": "人外周血（PBMC）· CellTypist"},
+    "rare_immune": {"en": "Human immune · Rare review", "zh": "人免疫细胞 · 稀有类型复核"},
+    "Human immune cells only. Experimental: checks DC, mast and plasma cells. Review changes and conflicts.": {
+        "zh": "仅用于人免疫细胞。实验性复核树突细胞、肥大细胞和浆细胞，请核对变更与冲突。"},
+    "Insufficient human marker coverage. Check gene symbols or use the unmodified reference.": {
+        "zh": "人类标记基因覆盖不足。请检查基因符号，或选择原始参考模型。"},
+    "Rare immune review requires both immune models, no voting and the 0.5 reference cutoff.": {
+        "zh": "稀有类型复核需要两套免疫模型、关闭投票，原模型阈值固定为 0.5。"},
+    "Marker review: {changed:,} reassigned, {conflicts:,} conflicts kept. Scores refer to original predictions.": {
+        "zh": "调整 {changed:,} 个，另有 {conflicts:,} 个存在冲突，保留原判。分数仅对应原始预测。"},
+    "{n} cells remain Unknown after marker review.": {"zh": "{n} 个细胞复核后仍为 Unknown。"},
+    "Rare cell review": {"zh": "稀有细胞复核"},
+    "Before": {"zh": "原标签"},
+    "After": {"zh": "复核后"},
+    "Evidence": {"zh": "复核依据"},
+    "Original subtype": {"zh": "原始亚型"},
+    "Missing markers; review skipped for: {rules}.": {"zh": "缺少标记，未执行以下复核：{rules}。"},
+    "DC / monocyte conflict": {"zh": "DC 与单核证据冲突"},
+    "Detected markers": {"zh": "检出标记"},
+    "Raw prediction": {"zh": "原始预测"},
+    "Original score": {"zh": "原始分数"},
     "immune_focused": {"en": "Immune markers", "zh": "免疫细胞标记集"},
     "Human immune cells only. Main labels and subtypes are scored separately, without cluster voting.": {"zh": "仅用于人免疫细胞。大类和亚型分别逐细胞预测，不用群投票覆盖个体差异。"},
     "Each cell keeps its own prediction.": {"zh": "保留每个细胞的独立预测。"},

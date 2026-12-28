@@ -1,5 +1,8 @@
 # scAtelier benchmarks · 真实数据基准
 
+See also [rare immune review](RARE_IMMUNE.md) for paired, per-cell checks of
+the optional human immune annotation mode. Those cohorts test S10 only.
+
 [Quick start](../README.md) · [中文入门](README.zh-CN.md) · [Methods](ANNOTATION_RELIABILITY.md) · [Scale](MILLION_CELL_VALIDATION.md)
 
 ## 1. Desktop regression · 桌面流程复现

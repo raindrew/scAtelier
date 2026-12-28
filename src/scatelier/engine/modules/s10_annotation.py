@@ -29,8 +29,9 @@ from scatelier.engine.shared.markers import (
     schwannoma_major_markers,
     schwannoma_primary_labels,
 )
+from scatelier.engine.shared.rare_immune import REVIEW_COLUMNS, refine
 from scatelier.engine.shared.reference_labels import (
-    EVIDENCE_COLUMNS, IMMUNE_MODELS, MODEL_NAMES, cluster_summary, predict, subtype_review,
+    EVIDENCE_COLUMNS, IMMUNE_MODELS, MODEL_NAMES, _symbols, cluster_summary, predict, subtype_review,
 )
 from scatelier.engine.shared.utils import ensure_dir
 from scatelier.engine.shared.i18n import t
@@ -84,26 +85,39 @@ def run_celltypist_annotation(
     cluster_key: str = "leiden",
     min_confidence: float = 0.5,
     include_subtypes: bool = False,
+    rare_immune: bool = False,
 ) -> dict[str, str]:
     """Use the installed reference, preserving individual labels and optional subtypes."""
     if cluster_key not in adata.obs:
         raise RuntimeError(f"Cluster key not found for CellTypist: {cluster_key}")
+    if rare_immune and (not include_subtypes or majority_voting or model != IMMUNE_MODELS[0] or min_confidence != 0.5):
+        raise ValueError(t("Rare immune review requires both immune models, no voting and the 0.5 reference cutoff."))
     try:
         calls, info = predict(adata, model, min_confidence, majority_voting)
+        final = calls.label
         if include_subtypes:
             fine, subtype_info = predict(adata, IMMUNE_MODELS[1], min_confidence)
             calls["subtype_prediction"] = fine.prediction
             calls["subtype_score"] = fine.confidence
             calls["subtype"] = fine.label.where(calls.label.ne("Unknown"), "Unknown")
             info["subtype_model"] = subtype_info
+            if rare_immune:
+                reviewed, info["rare_review"] = refine(adata, _symbols(adata.var), info["input"], calls, fine)
+                final = reviewed["cell_type"]
+                # Keep original scores for audit, but not the superseded subtype.
+                calls.loc[final.ne(calls.label), "subtype"] = "Unknown"
     except Exception as exc:
         raise RuntimeError(t("CellTypist could not annotate this data: {reason}").format(reason=exc)) from exc
-    mapping, agreement, _ = cluster_summary(adata.obs[cluster_key], calls.label)
+    mapping, agreement, _ = cluster_summary(adata.obs[cluster_key], final)
     calls["cluster_agreement"] = agreement
+    adata.obs.drop(columns=list(REVIEW_COLUMNS), errors="ignore", inplace=True)
+    if rare_immune:
+        adata.obs[list(REVIEW_COLUMNS)] = reviewed[list(REVIEW_COLUMNS)]
+        adata.obs["cell_type"] = final
     for col in calls:
         adata.obs["celltypist_" + col] = calls[col]
     adata.uns["scatelier_annotation"] = {
-        "method": "pbmc_reference" if include_subtypes else "celltypist",
+        "method": "rare_immune" if rare_immune else "pbmc_reference" if include_subtypes else "celltypist",
         "cluster_key": cluster_key, **info,
     }
     return mapping
@@ -122,6 +136,7 @@ class S10Annotation(BaseModule):
       - 'score_cell': Per-cell marker scoring followed by cluster voting
       - 'celltypist': One trained classifier, retaining per-cell calls
       - 'pbmc_reference': Human immune broad and fine classifiers
+      - 'rare_immune': Optional per-cell human marker review of both classifiers
       - 'apply': Directly apply user-provided cluster→celltype mapping
 
     Outputs:
@@ -142,7 +157,7 @@ class S10Annotation(BaseModule):
             "method": ParamDefinition(
                 "method", "Annotation Method",
                 "choice", "score_cluster",
-                choices=["score_cluster", "pbmc_reference", "celltypist", "score_cell", "apply"],
+                choices=["score_cluster", "pbmc_reference", "rare_immune", "celltypist", "score_cell", "apply"],
                 help="For human PBMC use both immune references. CellTypist uses one selected model. Marker scoring is exploratory.",
             ),
             "cluster_key": ParamDefinition("cluster_key", "Cluster Key", "str", "leiden"),
@@ -186,7 +201,9 @@ class S10Annotation(BaseModule):
     ) -> StepResult:
         params = params or {}
         method = params.get("method", "score_cluster")
-        reference = method in {"celltypist", "pbmc_reference"}
+        dual = method in {"pbmc_reference", "rare_immune"}
+        rare = method == "rare_immune"
+        reference = dual or method == "celltypist"
         if not reference and method not in {"score_cluster", "score_cell", "apply"}:
             return StepResult.fail(["Choose marker scoring, CellTypist or a reviewed mapping. Unsupported methods are not replaced by another algorithm."])
         cluster_key = params.get("cluster_key", "leiden")
@@ -256,13 +273,14 @@ class S10Annotation(BaseModule):
 
         elif reference:
             # Use the requested trained classifier, not a substitute method.
-            model_name = IMMUNE_MODELS[0] if method == "pbmc_reference" else params.get("celltypist_model", "Immune_All_Low.pkl")
+            model_name = IMMUNE_MODELS[0] if dual else params.get("celltypist_model", "Immune_All_Low.pkl")
             try:
                 cluster_mapping = run_celltypist_annotation(
                     adata,
                     model=model_name,
                     majority_voting=False,
-                    include_subtypes=method == "pbmc_reference",
+                    include_subtypes=dual,
+                    rare_immune=rare,
                     cluster_key=cluster_key,
                     min_confidence=float(params.get("min_confidence", 0.5)),
                 )
@@ -297,13 +315,20 @@ class S10Annotation(BaseModule):
 
         review = {}
         if reference:
-            labels = adata.obs["celltypist_label"]
+            labels = adata.obs["cell_type" if rare else "celltypist_label"]
             _, _, breakdown = cluster_summary(adata.obs[cluster_key], labels)
             mixed = breakdown.loc[breakdown.mixed, "cluster"].unique().tolist()
             unknown = int(labels.eq("Unknown").sum())
             review = {"mixed_clusters": mixed, "unassigned_cells": unknown,
                       "model": model_name, "mapping_scope": "summary_only"}
-            if method == "pbmc_reference":
+            if rare:
+                conflicts = int(adata.obs["rare_rule"].eq("monocyte").sum())
+                rules = adata.uns["scatelier_annotation"]["rare_review"]
+                if rules["disabled_rules"]:
+                    warnings.append(t("Missing markers; review skipped for: {rules}.").format(rules=rules["disabled_rules"]))
+                review.update(rare_conflicts=conflicts, rare_adjusted=int(labels.ne(adata.obs["celltypist_label"]).sum()),
+                              rare_ruleset=rules["ruleset"], rare_disabled=rules["disabled_rules"])
+            if dual:
                 review["unassigned_subtypes"] = int(adata.obs["celltypist_subtype"].eq("Unknown").sum())
                 subtype = adata.obs["celltypist_subtype"].astype(str).value_counts()
                 subtype.rename_axis("cell_type").to_frame("n_cells").assign(
@@ -337,7 +362,7 @@ class S10Annotation(BaseModule):
                 review["sklearn_training"] = ", ".join(versions)
                 review["sklearn_runtime"] = info["sklearn_runtime"]
             info["rare_labels"] = review["rare_labels"]
-            if method == "pbmc_reference":
+            if dual:
                 info["atypical_pairs"] = review["atypical_pairs"]
                 info["b_lineage_cells"] = review.get("b_lineage_cells", 0)
                 info["pair_review_rule"] = (
@@ -347,13 +372,15 @@ class S10Annotation(BaseModule):
             info["mixed_rule"] = "At least two known labels with >=3 cells and >=5% of the cluster each."
             (Path(ann_dir) / "reference_model.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
             all_tables.extend(["cluster_composition.csv", "reference_model.json"])
-            if unknown:
+            if rare and unknown:
+                warnings.append(t("{n} cells remain Unknown after marker review.").format(n=unknown))
+            elif unknown:
                 warnings.append(t("{n} cells lacked sufficient model support and remain Unknown.").format(n=unknown))
         else:
             clusters = adata.obs[cluster_key].astype(str)
             labels = clusters.map(cluster_mapping).fillna("Unknown")
             adata.uns["scatelier_annotation"] = {"method": method, "marker_set": marker_set, "cluster_key": cluster_key}
-        if method != "pbmc_reference":
+        if not dual:
             obsolete = [key for key in EVIDENCE_COLUMNS if not reference or key.startswith("celltypist_subtype")]
             adata.obs.drop(columns=obsolete, errors="ignore", inplace=True)
         adata.obs["cell_type"] = labels.astype(str)
@@ -363,7 +390,12 @@ class S10Annotation(BaseModule):
             evidence = adata.obs[list(dict.fromkeys(columns))]
             evidence.to_csv(f"{ann_dir}/celltypist_evidence.csv", index_label="cell_id")
             all_tables.append("celltypist_evidence.csv")
-            if method == "pbmc_reference" and not atypical.empty:
+            if rare:
+                reviewed = evidence.loc[evidence.rare_rule.ne("")]
+                if not reviewed.empty:
+                    reviewed.to_csv(f"{ann_dir}/rare_review.csv", index_label="cell_id")
+                    all_tables.append("rare_review.csv")
+            if dual and not atypical.empty:
                 evidence.loc[atypical.index].assign(usual_broad_label=atypical).to_csv(
                     f"{ann_dir}/atypical_pairs.csv", index_label="cell_id")
                 all_tables.append("atypical_pairs.csv")
@@ -397,7 +429,7 @@ class S10Annotation(BaseModule):
             fig.savefig(f"{ann_dir}/{basis.upper()}_CellTypes.pdf", bbox_inches="tight")
             plt.close()
             all_figures.append(f"{basis.upper()}_CellTypes.pdf")
-            if method == "pbmc_reference":
+            if dual:
                 sc.pl.embedding(adata, basis=basis, color="celltypist_subtype", title="CellTypist subtypes",
                                 legend_loc="right margin", show=False)
                 filename = f"{basis.upper()}_Subtypes.pdf"
@@ -458,7 +490,7 @@ class S10Annotation(BaseModule):
         if reference:
             messages = [t("{n} cell types · {unknown} unassigned").format(
                 n=n_types, unknown=unknown)]
-            if method == "pbmc_reference":
+            if dual:
                 messages = [t("{n} broad types · Unassigned: {unknown} broad, {fine} subtype").format(
                     n=n_types, unknown=unknown, fine=review["unassigned_subtypes"])]
             if mixed:

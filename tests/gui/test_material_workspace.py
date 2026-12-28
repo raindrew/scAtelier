@@ -405,6 +405,31 @@ def test_cell_review_filters_view_but_exports_whole_selected_file(material_windo
     assert not ws.save_table.text()
 
 
+def test_rare_review_keeps_evidence_and_hides_irrelevant_fields(material_window, tmp_path, monkeypatch):
+    monkeypatch.setattr(i18n, "_current_language", "zh")
+    material_window._navigate_to_page("s10_annotation")
+    page = material_window._pages["s10_annotation"]
+    page._param_editor.set_values({"method": "rare_immune", "min_confidence": .3})
+    assert set(page.get_params()) == {"method", "cluster_key"}
+    assert "实验性" in page._reference_note.text()
+    ws = page._workspace
+    detail = tmp_path / "outputs/celltypist_evidence.csv"
+    review = detail.with_name("rare_review.csv")
+    text = "cell_id,cell_type,celltypist_label,celltypist_confidence,rare_rule,rare_markers\na,DC,DC,0.98,monocyte,CD14;FCN1\n"
+    detail.write_text(text)
+    review.write_text(text)
+    ws.set_results(StepResult.ok(artifacts={"tables": [str(detail), str(review)],
+                                            "rare_adjusted": 0, "rare_conflicts": 1}))
+    assert "保留原判" in ws.result_summary.toPlainText()
+    ws.table.choice.activated.emit(ws.table.choice.findData(detail.name))
+    ws.table.limit.setValue(.5)
+    assert ws.table.empty.isVisible()
+    ws.table.choice.activated.emit(ws.table.choice.findData(review.name))
+    assert ws.table.limit.isHidden() and ws.table.model().rowCount() == 1
+    assert ws.table.model().index(0, 2).data() == "DC 与单核证据冲突"
+    assert ws.table.model().index(0, 3).data(Qt.ToolTipRole) == "CD14, FCN1"
+
+
 def test_unusual_pairs_are_not_hidden_by_score_filter(material_window, tmp_path, monkeypatch):
     monkeypatch.setattr(i18n, "_current_language", "zh")
     material_window._navigate_to_page("s10_annotation")

@@ -7,6 +7,9 @@ baseline, not a published release or a reconstructed release history.
 
 ### Included
 
+- Optional [rare immune review](docs/RARE_IMMUNE.md) with per-cell evidence,
+  paired benchmark checks and bilingual Methods. Default labels are unchanged.
+
 - Double-click macOS source setup with retry, optional shortcut and demo.
 - [Public data benchmarks](docs/BENCHMARK.md) with an offline endpoint checker.
 - Runtime dependency audit with full pin coverage, strict checks by default and

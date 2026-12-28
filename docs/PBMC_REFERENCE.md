@@ -1,5 +1,8 @@
 # Human PBMC annotation
 
+The separate, experimental [rare immune review](RARE_IMMUNE.md) can change
+broad labels. The PBMC mode described here never applies those rules.
+
 In Cell Types select **Human PBMC · CellTypist** (细胞注释 → 人外周血（PBMC）· CellTypist).
 This is opt-in. Tissue or species is not inferred from the presence of MS4A1.
 The default general marker screen is exploratory. The immune marker preset is a

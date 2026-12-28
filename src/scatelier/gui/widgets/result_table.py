@@ -15,6 +15,7 @@ from scatelier.gui.widgets.controls import NoWheelComboBox, NoWheelDoubleSpinBox
 
 ANNOTATION_TABLES = {
     "cell_type_summary.csv": "Broad types",
+    "rare_review.csv": "Rare cell review",
     "subtype_summary.csv": "Reference subtypes",
     "celltypist_evidence.csv": "Individual cells",
     "atypical_pairs.csv": "Unusual pairs",
@@ -67,6 +68,10 @@ class ResultModel(QAbstractTableModel):
             return None
         key = self.fields[index.column()][0]
         value = self.rows[index.row()].get(key) or ""
+        if key == "rare_rule" and value == "monocyte":
+            return t("DC / monocyte conflict")
+        if key == "rare_markers":
+            return value.replace(";", ", ")
         if role == Qt.DisplayRole and key in {"logfoldchanges", "pvals_adj", "scores",
                                                "celltypist_confidence", "celltypist_subtype_score"}:
             try:
@@ -107,6 +112,8 @@ class ResultTable(QTableView):
     def __init__(self):
         super().__init__()
         self.setShowGrid(False)
+        self.setStyleSheet("QTableView::item { padding: 0 6px; }")
+        self.setHorizontalScrollMode(QTableView.ScrollPerPixel)
         self.setSelectionBehavior(QTableView.SelectRows)
         self.setEditTriggers(QTableView.NoEditTriggers)
         self.verticalHeader().hide()
@@ -194,13 +201,22 @@ class ResultTable(QTableView):
         if filename not in self.sources:
             return False
         path = self.sources[filename]
-        detail = filename in {"celltypist_evidence.csv", "atypical_pairs.csv"}
-        if detail:
+        detail = filename in {"celltypist_evidence.csv", "atypical_pairs.csv", "rare_review.csv"}
+        if filename == "rare_review.csv":
+            fields = [("celltypist_label", "Before"), ("cell_type", "After"), ("rare_rule", "Evidence"),
+                      ("rare_markers", "Detected markers"), ("cell_id", "Cell ID"),
+                      ("celltypist_prediction", "Raw prediction"), ("celltypist_confidence", "Original score"),
+                      ("celltypist_runner_up", "Runner-up")]
+        elif detail:
             fields = [("cell_id", "Cell ID"), ("cell_type", "Broad types"),
                       ("celltypist_confidence", "Score"), ("celltypist_subtype", "Reference subtypes"),
                       ("celltypist_subtype_score", "Subtype score"), ("celltypist_runner_up", "Runner-up")]
             if filename == "atypical_pairs.csv":
                 fields.insert(2, ("usual_broad_label", "Usual for subtype"))
+            if "rare_review.csv" in self.sources:
+                fields = [(k, "Original score" if k == "celltypist_confidence" else title) for k, title in fields]
+                fields.insert(2, ("celltypist_prediction", "Raw prediction"))
+                fields.insert(-2, ("celltypist_subtype_prediction", "Original subtype"))
         elif filename == "subtype_pairs.csv":
             fields = [("subtype", "Reference subtypes"), ("broad", "Broad types"),
                       ("cells", "Cells"), ("pct", "Within subtype (%)")]
@@ -231,7 +247,7 @@ class ResultTable(QTableView):
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents if fit else QHeaderView.Stretch)
         if not detail:
             self.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        self.horizontalHeader().setMaximumSectionSize(270)
+        self.horizontalHeader().setMaximumSectionSize(330 if filename == "rare_review.csv" else 270)
         self.scrollToTop()
         return True
 
