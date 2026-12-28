@@ -45,7 +45,7 @@ The standard result snapshot retains only its status. Step and retry diagnostics
 are summarized as counts in the snapshot. Never assume that copied
 files, metadata, optional scripts, logs or prior exports are anonymous.
 
-## Known dependency advisory (2026-12-26)
+## Known dependency advisory (2026-12-28)
 
 The Apple Silicon constraints include Pillow 13.0.0. GitHub lists
 [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
@@ -58,8 +58,24 @@ indirect exposure, including through extensions. Avoid untrusted images and
 plugins. Recheck the upstream advisory before release and retest a fixed build
 when available. This finding has not been suppressed in the audit.
 
-The dependency check blocks tags, public builds and normal branch checks
-on any advisory. Only private `release/` branch evaluations can proceed
-with a visible warning for this exact Pillow pin and advisory while no fix
-is available. Skips, new findings or an available fix block that evaluation
-too. A green private check does not authorize making the repository public.
+### Source beta decision
+
+**CVE-2026-137940 remains open.** This is risk acceptance, not a fix.
+Only the 0.1.0 research source beta may proceed with this exact pin, finding
+and visible warning. The standard command `python scripts/check_dependencies.py`
+still fails. The Checks workflow opts into `--source-beta` on branches and
+the exact `v0.1.0-beta` tag; other version tags use the strict check.
+This is not approval for a stable release, binaries or a visibility change.
+
+Keep the repository alert open and monitor GitHub and PyPI daily. Reassess
+**before 2027-01-31 UTC**. The exception fails closed on expiry, missing
+coverage, additional findings, severity above medium, changed version range,
+published patch information, a newer non-yanked stable release, unavailable
+upstream checks or direct ImageMath references in application Python sources.
+When a fix appears, review it, update the constraints and inventory together,
+remove the exception and rerun the strict audit, clean installation,
+image/export checks and real-data workflows. Never dismiss the alert to pass CI.
+
+**中文：** 当前固定版本仍受影响，暂未发现应用直接调用相关接口，但不排除间接风险。
+仅对 0.1.0 科研源码测试版限时接受此风险，保留告警，持续跟进修复。只使用可信的图片、
+插件、模型和项目。请勿在公开反馈中附上密钥、原始数据、项目目录或未脱敏的日志。

@@ -76,6 +76,9 @@ python -m pip install pip-audit==2.10.1
 python scripts/check_dependencies.py
 ```
 
+The command above is strict. To reproduce the 0.1.0 research source beta gate,
+run `python scripts/check_dependencies.py --source-beta`. This also queries
+the public GitHub advisory and PyPI release metadata when applying the exception.
 Investigate every finding and any skipped packages. The current open advisory
 is documented in [SECURITY.md](SECURITY.md). A clean source archive check is
 not a clean dependency scan. This command does not cover system libraries, R,

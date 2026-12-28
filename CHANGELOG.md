@@ -7,7 +7,10 @@ baseline, not a published release or a reconstructed release history.
 
 ### Included
 
-- Runtime dependency audit with full pin coverage and strict release checks.
+- Double-click macOS source setup with retry, optional shortcut and demo.
+- [Public data benchmarks](docs/BENCHMARK.md) with an offline endpoint checker.
+- Runtime dependency audit with full pin coverage, strict checks by default and
+  a time-limited [Pillow decision](SECURITY.md) for the 0.1.0 source beta.
 
 - A bilingual macOS desktop interface, single-cell RNA analysis, interactive
   expression browsing, project branches and per-run output directories.

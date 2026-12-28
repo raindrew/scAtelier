@@ -1,14 +1,15 @@
 # scAtelier
 
-[简体中文](docs/README.zh-CN.md) · [Feature guide](docs/FEATURES.md) · [Limitations](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[简体中文](docs/README.zh-CN.md) · [Quick start](#try-it-on-your-mac) · [Benchmarks](docs/BENCHMARK.md) · [Methods](docs/FEATURES.md) · [Contribute](CONTRIBUTING.md)
 
-Explore single-cell RNA-seq data on your Mac. Open a 10x matrix or AnnData
-file, inspect quality, cluster cells and review candidate labels against marker
-expression. scAtelier uses PySide6 and Scanpy/AnnData. Its interface and
-in-app guides are available in English and Simplified Chinese.
+Explore single-cell RNA-seq data on your Mac. Start with a 10x matrix or H5AD,
+check which cells were filtered out, search for a gene on the UMAP and compare
+candidate cell types with their markers. Save a branch to try different settings
+without losing your original analysis.
 
-**Research beta · macOS on Apple Silicon · source only.** No signed application,
-bundled models or patient data. Not for clinical use.
+**Apple Silicon · English and 简体中文 · research beta from source.**
+Built with PySide6, Scanpy and AnnData. No account needed for local analysis.
+Not for clinical use. See the [open Pillow advisory and privacy notes](SECURITY.md).
 
 ![The scAtelier desktop showing MS4A1 expression in a synthetic UMAP](docs/workspace-demo.png)
 
@@ -17,9 +18,20 @@ the interface, not biological accuracy.*
 
 ## Try it on your Mac
 
-Use a native Apple Silicon Python **3.13**. Download and extract the source or
-clone this repository. In Terminal, change into the folder containing
-`pyproject.toml`, then run:
+1. Install native [Python 3.13 for macOS](https://www.python.org/downloads/macos/) on an Apple Silicon Mac. Allow 4 GB free space and about 660 MB of downloads.
+2. Choose **Code → Download ZIP**, extract the trusted source and move it to a folder you plan to keep. Double-click **`scatelier.command`**.
+3. In Terminal, type **y** to confirm installation. You can then opt into a desktop shortcut and a local demo. Press Return to decline any prompt.
+
+The helper builds a separate environment under `~/Library/Application Support/scAtelier`.
+It does not replace system Python. An interrupted setup can be retried by double-clicking
+again; the previous working environment is kept. The shortcut needs the original folder.
+This is a script, not a signed Mac app. If macOS blocks it, verify the source and review
+the steps below. Do not disable system protections.
+
+<details>
+<summary>Manual setup or troubleshooting</summary>
+
+Open Terminal in the folder containing `pyproject.toml`. This alternative uses a separate `.venv`:
 
 ```bash
 python3.13 -m venv .venv
@@ -28,7 +40,7 @@ python -m pip install --upgrade "pip>=26.2"
 python -m pip install -c packaging/macos/requirements.txt ".[full]"
 python -m pip check
 scatelier demo "$HOME/scatelier-demo"
-scatelier studio
+scatelier studio "$HOME/scatelier-demo"
 ```
 
 Installation needs internet access and may compile dependencies. If a compiler
@@ -41,15 +53,34 @@ keep the virtual environment and retry the install with
 `python -m pip install --timeout 120 --retries 5 -c packaging/macos/requirements.txt ".[full]"`.
 Run `python -m pip check` before continuing. See [known dependency risks](SECURITY.md).
 
-1. Choose **Home → Open Project** and select the new `scatelier-demo` folder in your home directory.
+For subsequent manual launches use `.venv/bin/scatelier studio`.
+
+</details>
+
+## Explore the demo
+
+1. If the example isn't already open, choose **Home → Open Project** and select the created `scatelier-demo` folder in your home directory.
 2. Open **Cluster & Embed**. Search for `MS4A1`, then `CD3D` or `LYZ`. The highlighted group should change.
 3. Compare **Find Markers** and **Cell Types**. Labels are suggestions to review, not ground truth.
 
 The demo runs locally without an API key, R, model download or external dataset.
 It starts with 720 simulated cells and skips doublet removal and batch correction.
 The first analysis can take longer while libraries initialize. Use a new
-destination each time; existing folders are never replaced. To launch again
-from the source folder, run `.venv/bin/scatelier studio`.
+destination each time; existing folders are never replaced.
+
+## What we tested
+
+| Public input | Imported | Retained | Clusters | MS4A1 positive |
+| --- | ---: | ---: | ---: | ---: |
+| 10x PBMC 3k | 2,700 | 2,528 | 6 | 397 |
+| 10x Next GEM PBMC 5k (RNA) | 5,527 | 4,238 | 10 | 397 |
+
+The two Mac runs check the workflow, not label accuracy. In a separate eight-donor
+comparison, adaptive QC improved accuracy among retained labeled cells but reduced
+correct calls per original labeled cell. [Reproduce the workflow and see the trade-offs](docs/BENCHMARK.md).
+
+<details>
+<summary>Projects and reference labels</summary>
 
 You can also drop one project folder or its `project.scatelier` file onto
 the window. In folder pickers, press Return after typing a path before
@@ -64,7 +95,10 @@ Model scores are not calibrated probabilities. Check rare calls and model
 version warnings in the project. Old runs need to be repeated on a branch
 to generate new plots or tables. A missing doublet call is not a singlet.
 
-## Linux testing only
+</details>
+
+<details>
+<summary>Linux testing only</summary>
 
 macOS is the desktop target. For a Linux test machine use a desktop session
 and **do not** apply the Mac constraints. Run the check from the source folder
@@ -91,6 +125,8 @@ To open a trusted project directly, run `scatelier studio /path/to/project.scate
 On Linux, optionally run `scatelier register-desktop` in the installed environment
 with `xdg-utils`, then choose scAtelier under **Open With**. This registers a
 user-local launcher and file type, not a forced default. Repeat after moving the environment.
+
+</details>
 
 ## Work with your own data
 

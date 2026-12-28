@@ -3,9 +3,11 @@
 [Install from source](../README.md) · [中文安装说明](README.zh-CN.md) · [Known limitations](../CHANGELOG.md)
 
 This is a **source-only** preview for Apple Silicon Macs. Use Python 3.13
-with the included macOS constraints. There is no signed application, installer,
+with the included macOS constraints. There is no signed application, binary installer,
 bundled reference model or requirement to use an online AI service.
 
+- Double-click `scatelier.command` to set up a user-local environment and try
+  the optional demo. See [real-data checks and reproduction steps](BENCHMARK.md).
 - Explore 10x or AnnData in English or Simplified Chinese. Save a project,
   compare analysis branches and recover prior results after a failed rerun.
 - Check QC, inspect a UMAP, search for genes and review candidate cell types
@@ -23,7 +25,7 @@ See [security and privacy](../SECURITY.md). For research only.
 ## 中文摘要
 
 本版为 Apple Silicon Mac 的科研测试版，仅提供源码，不含签名安装包、模型或研究数据。推荐使用 Python 3.13。
-新增本地模拟项目，便于试用质控、聚类、基因高亮、标记基因与候选注释复核。项目支持保存、分支对照和失败恢复。
+双击 `scatelier.command` 安装到用户目录，可选本地模拟项目。另见[真实数据基准与复现步骤](BENCHMARK.md)。项目支持保存、分支对照和失败恢复。
 升级前请备份整个项目及原始输入。模拟数据与参考模型一致性检查均不能替代独立的生物学验证，不用于临床决策。
 
 See the [clustering reproducibility check](ANNOTATION_RELIABILITY.md#cross-platform-check)

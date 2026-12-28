@@ -19,7 +19,7 @@ from scatelier.engine.context import AnalysisContext
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_dependency_gate_is_strict_outside_private_review():
+def test_dependency_gate_is_strict_outside_reviewed_source_beta():
     checker = runpy.run_path(str(ROOT / "scripts/check_dependencies.py"))
     assess = checker["assess"]
     pins = {"pillow==13.0.0"}
@@ -27,12 +27,56 @@ def test_dependency_gate_is_strict_outside_private_review():
     item = {"name": "pillow", "version": "13.0.0", "vulns": [issue]}
     report = {"dependencies": [item]}
     assert assess(report, pins)
-    assert not assess(report, pins, private_review=True)
+    assert not assess(report, pins, source_beta=True)
     for record in ([], [item, item], [{"name": "pillow", "skip_reason": "not found"}],
                    [dict(item, vulns=[dict(issue, fix_versions=["13.1.0"])])],
                    [dict(item, vulns=[issue, dict(issue, aliases=[], id="OTHER")])]):
-        assert assess({"dependencies": record}, pins, private_review=True)
-    assert not assess({"dependencies": [dict(item, vulns=[])]}, pins)
+        assert assess({"dependencies": record}, pins, source_beta=True)
+    assert assess({"dependencies": [dict(item, vulns=[])]}, pins, source_beta=True)
+    assert not assess({"dependencies": [dict(item, version="13.1.0", vulns=[])]}, {"pillow==13.1.0"})
+    other = dict(item, name="another")
+    assert assess({"dependencies": [other]}, {"another==13.0.0"}, source_beta=True)
+
+
+def test_beta_decision_expires_and_rechecks_upstream():
+    from datetime import date
+
+    checker = runpy.run_path(str(ROOT / "scripts/check_dependencies.py"))
+    check = checker["beta_checks"]
+    affected = {"package": {"ecosystem": "pip", "name": "pillow"},
+                "first_patched_version": None, "vulnerable_version_range": "<= 13.0.0"}
+    advisory = {"ghsa_id": checker["ADVISORY"], "cve_id": checker["CVE"], "severity": "medium",
+                "withdrawn_at": None, "vulnerabilities": [affected]}
+    releases = {"13.0.0": [{"yanked": False}], "13.1.0rc1": [{"yanked": False}],
+                "13.1.0": [{"yanked": True}]}
+    today = date(2026, 12, 28)
+    assert not check(advisory, releases, "0.1.0", today)
+    assert check(advisory, releases, "0.1.1", today)
+    assert check(advisory, releases, "0.1.0", checker["REVIEW_BY"])
+    assert check(dict(advisory, severity="high"), releases, "0.1.0", today)
+    assert check(dict(advisory, vulnerabilities=[]), releases, "0.1.0", today)
+    assert check(advisory, {}, "0.1.0", today)
+    assert check(advisory, {**releases, "13.1.1": [{"yanked": False}]}, "0.1.0", today)
+    affected["first_patched_version"] = "13.1.0"
+    assert check(advisory, releases, "0.1.0", today)
+
+
+def test_benchmark_checks_identity_even_when_totals_match():
+    checker = runpy.run_path(str(ROOT / "scripts/check_benchmark.py"))
+    compare = checker["compare"]
+    values = checker["BASELINES"]["nextgem"]
+    report = {key: True for key in ("complete", "portable_export", "project_reopened",
+                                   "step_statuses_restored", "checkpoint_unchanged_on_reopen",
+                                   "import_form_restored")}
+    report.update(values, gene="MS4A1", input_sha256_before="same", input_sha256_after="same",
+                  steps=[{"module": "s19_export", "status": "success", "cells": values["retained"]}],
+                  reference_check={"direct_predictions_match": True},
+                  clustering=values.copy(), cross_platform={"sha256": values.copy()})
+    assert not compare("nextgem", report)
+    report["cross_platform"]["sha256"]["cell_type"] = "changed"
+    report["clustering"].pop("partition_sha256")
+    assert set(compare("nextgem", report)) == {"cell_type", "partition_sha256"}
+    assert compare("pbmc3k", {})
 
 
 def test_demo_reopens_and_will_not_replace_a_folder(tmp_path):
