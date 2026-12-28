@@ -16,6 +16,7 @@ from scatelier.gui.widgets.controls import NoWheelComboBox, NoWheelDoubleSpinBox
 ANNOTATION_TABLES = {
     "cell_type_summary.csv": "Broad types",
     "cluster_annotation_labels.csv": "Cluster evidence",
+    "lineage_review.csv": "Lineage review",
     "rare_review.csv": "Rare cell review",
     "subtype_summary.csv": "Reference subtypes",
     "celltypist_evidence.csv": "Individual cells",
@@ -69,6 +70,16 @@ class ResultModel(QAbstractTableModel):
             return None
         key = self.fields[index.column()][0]
         value = self.rows[index.row()].get(key) or ""
+        if key == "decision" and role == Qt.ToolTipRole:
+            row = self.rows[index.row()]
+            hits = [f"{name}: {row[name]}" for name in ("T Cells", "NK Cells", "Dendritic Cells",
+                    "Monocytes", "Macrophages", "Leukocyte", "Myeloid", "Epithelial", "Red cell") if row.get(name)]
+            if hits:
+                return t("Detected markers") + "\n" + "\n".join(hits)
+        if key == "decision":
+            return t({"revised": "Revised", "conflict": "Conflict: kept", "supported": "Supported",
+                      "limited_panel": "Insufficient panel", "isolated": "Isolated: kept",
+                      "cluster_only": "Cluster only", "unchanged": "Not reviewed"}.get(value, value))
         if key == "names" and role == Qt.DisplayRole:
             return self.rows[index.row()].get("display_name") or value
         if key == "rare_rule" and value == "monocyte":
@@ -229,8 +240,12 @@ class ResultTable(QTableView):
                 fields.insert(2, ("celltypist_prediction", "Raw prediction"))
                 fields.insert(-2, ("celltypist_subtype_prediction", "Original subtype"))
             fields.insert(2, ("myeloid_label", "Myeloid detail"))
+        elif filename == "lineage_review.csv":
+            fields = [("cluster", "Cluster"), ("initial", "Before"), ("final", "After"),
+                      ("decision", "Evidence"), ("cell_id", "Cell ID")]
         elif filename == "cluster_annotation_labels.csv":
-            fields = [("cluster", "Cluster"), ("annotation_label", "Cell Types"),
+            fields = [("cluster", "Cluster"), ("annotation_label", "Before" if "lineage_review.csv" in self.sources else "Cell Types"),
+                      ("reviewed_majority", "Majority"),
                       ("best_label", "Top candidate"), ("second_label", "Alternative"),
                       ("best_score", "Score"), ("margin", "Score gap")]
         elif filename == "subtype_pairs.csv":

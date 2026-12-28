@@ -167,6 +167,11 @@ def _analysis_notes(module, info):
                 n=info["qc_adaptive_only"]))
     elif module == "s02_qc" and info.get("qc_directions"):
         lines.extend(_qc_preview(info))
+    if module == "s02_qc" and info.get("qc_rna_review"):
+        lines.append(t("{n:,} high-RNA cells kept for review. Check doublets separately.").format(n=info["qc_rna_review"]))
+    if module == "s02_qc" and info.get("qc_retention_gap_pp") is not None:
+        lines.append(t("Largest within-sample pass rate gap: {gap:g} pp (reference types with 20+ cells).").format(
+            gap=info["qc_retention_gap_pp"]))
     if module == "s04_filter" and "excluded_qc" in info and "excluded_doublets" in info:
         lines.append(t("Excluded: QC {qc:,} · additional doublets {doublets:,}.").format(
             qc=info["excluded_qc"], doublets=info["excluded_doublets"]))
@@ -176,6 +181,12 @@ def _analysis_notes(module, info):
         lines.append(t("Absolute score order · Top 10 by |log2 FC| per cluster." if info.get("absolute_rank")
                        else "Score order · Top 10 by |log2 FC| per cluster."))
     if module == "s10_annotation" and "unassigned_cells" in info:
+        if info.get("lineage_revised") or info.get("lineage_conflict") or info.get("lineage_isolated"):
+            lines.append(t("Lineage review: {n:,} revised · {k:,} uncertain, original kept.").format(
+                n=info.get("lineage_revised", 0), k=info.get("lineage_conflict", 0) + info.get("lineage_isolated", 0)))
+        if info.get("lineage_limited_panel"):
+            lines.append(t("Insufficient marker coverage for {n:,} cells. Cluster labels kept.").format(
+                n=info["lineage_limited_panel"]))
         if info.get("competing_clusters"):
             lines.append(t("Review competing immune labels in Cluster evidence: {ids}.").format(
                 ids=", ".join(map(str, info["competing_clusters"][:12]))))

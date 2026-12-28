@@ -76,12 +76,16 @@ def render_methods(snapshot, installed, *, lang):
         total, flagged, groups, mads, high = nums(qc, "n_cells_before", "n_flagged", "qc_groups", "qc_n_mads", "qc_high_rna_only")
         lines.append(tr(f"QC preview flagged {flagged} of {total} cells in {groups} groups without removing cells.",
                         f"在 {groups} 个分组中预览质控，{total} 个细胞中有 {flagged} 个被标记，此步未剔除细胞。"))
-        if qc.get("qc_method") == "adaptive":
-            lines.append(tr(f"Fixed bounds were tightened within groups of at least 20 cells using {mads} median absolute deviations from the median (log1p counts and gene counts, upper tail of mitochondrial percentage; fixed bounds for zero dispersion).",
-                            f"各组先设固定界限；不少于 20 个细胞的组再以中位数为中心、{mads} 倍中位绝对偏差收紧阈值（总计数和基因数取 log1p，线粒体比例只看上侧；离散度为零时沿用固定界限）。"))
+        if qc.get("qc_method") in {"adaptive", "strict_adaptive"}:
+            lines.append(tr(f"Groups of at least 20 cells used {mads} median absolute deviations from the median (log1p counts and gene counts, upper tail of mitochondrial percentage; fixed bounds for zero dispersion).",
+                            f"不少于 20 个细胞的组以中位数为中心、{mads} 倍中位绝对偏差识别离群值（总计数和基因数取 log1p，线粒体比例只看上侧；离散度为零时沿用固定界限）。"))
         elif qc.get("qc_method") == "manual":
             lines.append(tr("QC used fixed thresholds.", "质控使用固定阈值。"))
-        if qc.get("cap_high_rna") is False:
+        if qc.get("qc_method") == "adaptive" and "qc_rna_review" in qc and qc.get("cap_high_rna"):
+            n = _number(qc["qc_rna_review"])
+            lines.append(tr(f"Adaptive RNA upper outliers were reviewed separately; {n} passed QC pending review. Only explicit RNA ceilings excluded high values. Reported bounds are exclusion limits.",
+                            f"自适应 RNA 上侧离群值单独标记，{n} 个通过质控、待复核。仅显式 RNA 上限排除高值。下列界限为实际排除阈值。"))
+        elif qc.get("cap_high_rna") is False:
             lines.append(tr("No upper limits were applied to counts or detected genes.", "总计数和检测基因数均不设上限。"))
         elif qc.get("cap_high_rna") is True:
             lines.append(tr(f"Upper limits on counts or detected genes alone flagged {high} distinct cells.",
@@ -109,6 +113,10 @@ def render_methods(snapshot, installed, *, lang):
         tested, predicted, rate = nums(dbl, "tested_cells", "total_doublets", "expected_doublet_rate")
         lines.append(tr(f"Scrublet tested {tested} cells (expected doublet fraction {rate}) and predicted {predicted} doublets.",
                         f"Scrublet 对 {tested} 个细胞进行检测（预期双细胞比例 {rate}），预测双细胞 {predicted} 个。"))
+        if dbl.get("threshold_review_libraries"):
+            n = _number(dbl["threshold_review_libraries"])
+            lines.append(tr(f"Threshold review flagged {n} libraries (<1% simulated or >30% observed above cutoff); predictions were not changed.",
+                            f"{n} 个文库需复核阈值（模拟分数超过阈值不足 1% 或实测超过 30%）；未据此修改预测。"))
 
     filt = result("s04_filter")
     if filt:
@@ -214,6 +222,10 @@ def render_methods(snapshot, installed, *, lang):
             if preset == "multi_tissue" and method == "score_cluster":
                 lines.append(tr("Exploratory calls required two markers each detected in at least 5% of cells with cluster z ≥ 0.25. Mean z was weighted by the square root of mean detection and the fraction of requested markers detected. Relative margins below 10% were left unassigned.",
                                 "探索性注释要求至少两个标记各自在簇内检出率达 5% 且簇均值 z 分数 ≥ 0.25。平均 z 分数按平均检出率的平方根和标记集检出覆盖率加权，前两名相对差距不足 10% 时不分配。"))
+        if ann.get("lineage_version") == "lineage-v1":
+            revised, conflicts = nums(ann, "lineage_revised", "lineage_conflict")
+            lines.append(tr(f"Lineage-v1 checked per-cell T/NK and DC/monocyte/macrophage evidence and screened AT2/erythroid calls for majority macrophage evidence (lineage_rules.json). {revised} revised; {conflicts} conflicting calls retained for review. Cluster summaries require a strict majority.",
+                            f"以 lineage-v1 逐细胞核对 T/NK 和树突/单核/巨噬细胞标记，另检查肺泡 II 型及红系簇的巨噬细胞多数证据（lineage_rules.json）。调整 {revised} 个，冲突保留原判 {conflicts} 个。簇汇总需过半数支持。"))
         if method == "pbmc_reference":
             lines.append(tr("Models scored cells independently. Subtype calls were withheld for unassigned broad labels. Observed pairs were not used to relabel cells.",
                             "两套模型分别逐细胞打分。未获大类标签的细胞不报告亚型，未用观察到的组合改写标签。"))

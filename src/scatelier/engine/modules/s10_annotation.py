@@ -415,6 +415,39 @@ class S10Annotation(BaseModule):
             clusters = adata.obs[cluster_key].astype(str)
             labels = clusters.map(cluster_mapping).fillna("Unknown")
             adata.uns["scatelier_annotation"] = {"method": method, "marker_set": marker_set, "cluster_key": cluster_key}
+            if method == "score_cluster" and marker_set == "multi_tissue":
+                from scatelier.engine.shared.lineage_review import review_lineages, RULES, MIN_HITS, CHECKS
+                audit = review_lineages(adata, clusters, labels)
+                labels = audit["final"]
+                cluster_mapping, _, breakdown = cluster_summary(clusters, labels)
+                review["mixed_clusters"] = breakdown.loc[breakdown.mixed, "cluster"].unique().tolist()
+                for reason in ("revised", "supported", "conflict", "limited_panel", "cluster_only", "isolated"):
+                    review["lineage_" + reason] = int(audit.decision.eq(reason).sum())
+                review["lineage_version"] = "lineage-v1"
+                review["mapping_scope"] = "summary_only"
+                details = annotation_details["cluster_labels"]
+                details["reviewed_majority"] = details["cluster"].astype(str).map(cluster_mapping)
+                # The UI streams the first 200 rows. Put actionable calls first;
+                # the in-memory labels stay in their original cell order.
+                priority = ["conflict", "revised", "isolated", "limited_panel", "cluster_only", "supported", "unchanged"]
+                order = pd.Categorical(audit.decision, categories=priority, ordered=True).argsort(kind="stable")
+                audit.iloc[order].to_csv(f"{ann_dir}/lineage_review.csv", index_label="cell_id")
+                breakdown.to_csv(f"{ann_dir}/cluster_composition.csv", index=False)
+                rules = {"version": review["lineage_version"], "anchors_and_support": RULES,
+                         "min_detected": MIN_HITS, "coverage": audit.attrs["coverage"],
+                         "cross_checks": CHECKS,
+                         "cross_rule": "AT2/erythroid to macrophage only with >=2 leukocyte, >=3 myeloid, "
+                                       ">=5 macrophage and <2 corresponding epithelial/erythroid genes "
+                                       "in that cell and a strict cluster majority (at least three cells).",
+                         "scope": "Within family: two anchors or for DC one anchor and three hits. "
+                                  "A DC anchor protects original DC labels. "
+                                  "NK assignment requires no T anchor. Dual signatures retain the original call. "
+                                  "NK to T is vetoed by >=3 NK hits matching or exceeding T hits. "
+                                  "T/NK changes require 5% cluster support. "
+                                  "Retain original call on conflict or insufficient evidence."}
+                (Path(ann_dir) / "lineage_rules.json").write_text(json.dumps(rules, indent=2), encoding="utf-8")
+                all_tables.extend(["lineage_review.csv", "lineage_rules.json", "cluster_composition.csv"])
+                adata.uns["scatelier_annotation"]["lineage_version"] = review["lineage_version"]
         if not dual:
             obsolete = [key for key in EVIDENCE_COLUMNS if not reference or key.startswith("celltypist_subtype")]
             adata.obs.drop(columns=obsolete, errors="ignore", inplace=True)
@@ -541,6 +574,9 @@ class S10Annotation(BaseModule):
             progress.step_complete(f"Annotated: {n_types} cell types")
 
         messages = [f"Annotated {n_types} cell types via {method}"]
+        if review.get("lineage_version"):
+            messages = [t("{n} cell types · {unknown} unassigned").format(
+                n=n_types, unknown=int(comp.get("Unknown", 0)))]
         if reference:
             messages = [t("{n} cell types · {unknown} unassigned").format(
                 n=n_types, unknown=unknown)]

@@ -28,67 +28,6 @@ from scatelier.engine.agent import (
 # System Prompt — the LLM's knowledge of scAtelier
 # ===================================================================
 
-MODULE_CATALOG = """
-## Available Modules
-
-| ID | Name | Description | Key Parameters | Depends On |
-|----|------|-------------|----------------|------------|
-| s01_load | Load Data | Load 10X/h5ad/expression matrices | samples (JSON list with name/path/group) | — |
-| s02_qc | QC | Quality control metrics + filtering | min_genes (500), max_mt_pct (10), species | s01_load |
-| s03_doublets | Doublet Detection | Scrublet doublet detection | expected_doublet_rate (0.05) | s02_qc |
-| s04_filter | Cell Filtering | Filter low-quality cells | min_genes, min_counts, max_counts, max_mt | s03_doublets |
-| s05_normalize | Normalize + HVG | CP10K + log1p + HVG selection | n_hvg (2000), hvg_flavor (seurat) | s04_filter |
-| s06_cell_cycle | Cell Cycle | Score S/G2M phases; optional regression | regress_cc (false) | s05_normalize |
-| s07_batch | Batch Correction | Harmony or BBKNN integration | batch_key, batch_method | s05_normalize |
-| s08_clustering | Clustering + UMAP | Leiden clustering + UMAP embedding | leiden_resolution (0.5), n_neighbors (15) | s07_batch |
-| s09_markers | Marker Genes | Wilcoxon marker gene detection | min_pct (0.25), logfc_threshold (0.25) | s08_clustering |
-| s10_annotation | Cell Type Annotation | Marker scoring, CellTypist, or reviewed labels | method, celltypist_model | s09_markers |
-| s11_modules | Module Scoring | 14 functional module scores | modules (all) | s10_annotation |
-| s12_subcluster | Subcluster | Two-pass: broad→fine annotation | lineages (SC,T_cell,Myeloid) | s10_annotation |
-| s13_deg | DEG | Differential expression + volcano | test_method (wilcoxon), logfc_threshold (0.6) | s10_annotation |
-| s14_gsea | GSEA | Preranked gene set enrichment | gmt_path, ranking_metric (Z), fdr_threshold (0.25) | s13_deg |
-| s15_genepanel | Gene Panel | UMAP/violin/dotplot for gene sets | genes, output_type (umap+violin) | s10_annotation |
-| s16_trajectory | Trajectory | DPT/PAGA pseudotime inference | method (DPT), root_celltype | s10_annotation |
-| s17_cellchat | Cell Communication | Python permutation, LIANA, optional R CellChat | celltype_col, n_permutations (200) | s10_annotation |
-| s18_knk | Virtual KO | scTenifoldKnk gene network perturbation | ko_genes | s05_normalize |
-| s19_export | Export | Project scripts + citations + parameters | include_source, include_citations | — |
-| s20_llm | LLM Analysis | Single-prompt LLM interpretation | task, provider, model | — |
-"""
-
-WORKFLOW_TEMPLATES = """
-## Analysis Workflow Templates
-
-**Standard PBMC/Immune:** S01→S02→S03→S04→S05→S06→S07→S08→S09→S10
-**Tumor Microenvironment:** S01→S02→S03→S04→S05→S07→S08→S10→S12→S13→S14→S17
-**Developmental/Atlas:** S01→S02→S05→S07→S08→S10→S16→S15
-**Deep Subcluster:** S01→...→S10→S12 (with SC, T_cell, Myeloid lineages)
-**Cell Communication Focus:** S01→...→S10→S17
-**Virtual KO Focus:** S01→...→S05→S18
-"""
-
-PARAMETER_GUIDE = """
-## Parameter Recommendations
-
-- Human PBMC QC: min_genes=500, max_mt_pct=10
-- Mouse data QC: min_genes=200, max_mt_pct=20
-- Leiden resolution: 0.3 (fine) to 0.8 (coarse), default 0.5
-- SC subcluster resolution: 0.3 (recommended)
-- HVG count: 2000 for most datasets, 3000-5000 for large atlases
-- DEG logFC threshold: 0.25 (exploratory), 0.6 (stringent)
-- DEG padj cutoff: 0.05 (standard)
-"""
-
-SKILL_CATALOG = """
-## Embedded Skills (invoke with /skill_name)
-
-- /search_literature <topic> — Search PubMed for relevant papers, return structured summary
-- /generate_report — Compile all completed analysis steps into a structured analysis report
-- /generate_citations — Produce BibTeX citations for all tools and packages used
-- /explain_results — Interpret the current analysis output with biological context
-- /suggest_next — Recommend the next analysis step based on completed steps
-"""
-
-
 def build_system_prompt(llm_language: str = "en") -> str:
     """Build the current software-aware prompt for the LLM."""
     return build_agent_system_prompt(llm_language)
@@ -119,6 +58,7 @@ class AgentContext:
     obs_columns: list[str] = field(default_factory=list)
     step_results: dict[str, str] = field(default_factory=dict)
     quality_notes: list[str] = field(default_factory=list)
+    review_notes: list[str] = field(default_factory=list)
     input_profile: dict = field(default_factory=dict)
     skipped_steps: list[str] = field(default_factory=list)
     messages: list[ConversationTurn] = field(default_factory=list)
@@ -205,6 +145,9 @@ class LLMBridge:
             self.ctx.obs_columns = []
             self.ctx.available_embeddings = []
             self.ctx.quality_notes = []
+            from scatelier.engine.shared.decision_review import review_project
+            self.ctx.review_notes = review_project(analysis_context)
+            self.ctx.quality_notes.extend(self.ctx.review_notes)
             from scatelier.engine.shared.input_profile import profile_hint
             load = analysis_context.step_results.get("s01_load", {})
             self.ctx.input_profile = load.get("artifacts", {}).get("input_profile", {})
@@ -244,7 +187,7 @@ class LLMBridge:
                     self.ctx.quality_notes.append(
                         f"{adata.obs['sample'].nunique()} sample/library labels; biological independence must be verified before group statistics"
                     )
-                if "qc_pass" in adata.obs:
+                if "qc_pass" in adata.obs and "s04_filter" not in self.ctx.completed_steps:
                     self.ctx.quality_notes.append(f"QC flagged {int((~adata.obs['qc_pass'].fillna(False)).sum())} cells")
                 if "doublet_status" in adata.obs:
                     untested = int(adata.obs["doublet_status"].astype(str).ne("tested").sum())

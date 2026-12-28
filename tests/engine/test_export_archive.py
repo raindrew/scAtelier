@@ -427,6 +427,29 @@ def test_incomplete_build_is_removed_and_old_archive_survives(project, monkeypat
     assert list((Path(project.output_dir) / "19-export").iterdir()) == [bundle(first)]
 
 
+@pytest.mark.parametrize("modified", [True, False])
+def test_timestamp_refresh_requires_matching_bytes(project, monkeypatch, modified):
+    import os
+    from scatelier.engine import export_archive
+
+    original = export_archive._copy_result
+
+    def touched(source, target, root):
+        result = original(source, target, root)
+        stat = source.stat()
+        if modified:
+            source.write_bytes(source.read_bytes().replace(b"COL1A1", b"COL1A2"))
+        os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns + 2_000_000_000))
+        return result
+
+    monkeypatch.setattr(export_archive, "_copy_result", touched)
+    if modified:
+        with pytest.raises(OSError, match="changed while exporting"):
+            run(project)
+    else:
+        assert run(project).success
+
+
 def test_manifest_change_during_export_prevents_false_success(project, monkeypatch):
     def changed(*args):
         project.project_name = "Changed elsewhere"

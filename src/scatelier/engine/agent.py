@@ -246,6 +246,8 @@ Your job is to make scAtelier easy for beginners:
 - If data or project state is missing, ask the user to create/open a project or load data first.
 - For annotation, cite marker-gene evidence and encourage review in Cell Explorer.
 - QC previews and flags cells; only Filter Cells applies the reviewed exclusions.
+- Adaptive QC reviews high RNA without excluding it unless a hard ceiling is specified. Never use post-filter predictions to infer which cell types were removed.
+- For multi-tissue cluster scoring, distinguish initial cluster calls from per-cell review and the final majority summary. Retained conflicts are not confirmations.
 - Never describe untested doublet cells as singlets or Unknown annotations as established identities.
 - CellTypist model scores are not calibrated accuracy. Check model relevance and marker support.
 - For group comparisons verify biological replicates and study design; sample/library labels alone do not prove independence.
@@ -269,7 +271,8 @@ When a built-in skill should be used, include one JSON block exactly like this:
 {{"action":"skill","skill":"suggest_next","arguments":{{}}}}
 ```
 
-Supported skills: search_literature, generate_report, generate_citations, explain_results, suggest_next, single_cell_basics, assistant_capabilities, project_status.
+Supported skills: search_literature, generate_report, generate_citations, explain_results, suggest_next, single_cell_basics, assistant_capabilities, project_status, review_results.
+Use review_results for a local evidence review. Confirm donor and condition columns and pairing with the user; never infer independence from cell or library counts. Review QC and competing labels before interpretation.
 If the user only asks a question, answer normally without JSON.
 """
 
@@ -303,6 +306,8 @@ def parse_user_slash_command(text: str) -> Optional[AgentAction]:
         return AgentAction("skill", skill="single_cell_basics", arguments={"topic": query})
     if skill in {"capabilities", "assistant_capabilities", "help"}:
         return AgentAction("skill", skill="assistant_capabilities", arguments={})
+    if skill in {"review", "review_results", "审查"}:
+        return AgentAction("skill", skill="review_results", arguments={})
     if skill in {"project_status", "status", "项目状态"}:
         return AgentAction("skill", skill="project_status", arguments={})
     if skill in {"generate_report", "generate_citations", "explain_results", "suggest_next"}:
@@ -317,6 +322,15 @@ def local_assist(text: str, agent_context: Any = None) -> Optional[AgentResponse
         return AgentResponse(reply=_default_action_reply(slash), action=slash, raw=text)
 
     lowered = text.lower().strip()
+    if any(term in lowered for term in (
+        "实验设计", "审查结果", "结果审查", "结果可靠吗", "分析可靠吗", "结果可信", "复核结果",
+        "解释异常", "哪里异常", "质控偏倚", "qc偏倚", "批次混杂", "是否配对", "需要配对", "需要校正",
+        "review results", "review my results", "study design", "experimental design",
+        "confounded", "trust my results", "check my analysis", "qc bias", "paired design",
+    )) or (lowered.startswith(("why", "为什么")) and any(k in lowered for k in (
+        "过滤", "质控", "未分配", "双细胞", "异常", "unknown", "qc", "filtered", "doublet", "unassigned",
+    ))):
+        return AgentResponse(reply="", action=AgentAction("skill", skill="review_results", arguments={}), raw=text)
     if _looks_like_capability_question(lowered):
         action = AgentAction("skill", skill="assistant_capabilities", arguments={})
         return AgentResponse(reply=_default_action_reply(action), action=action, raw=text)
@@ -477,6 +491,9 @@ def validate_agent_plan(action: AgentAction, context: Any) -> PlanValidation:
             continue
         if step.module_id == "s13_deg":
             latest_comparison = step.params.get("test_method", "pseudobulk")
+        if has_loaded_data and not will_load_data and step.module_id in {"s07_batch", "s13_deg"}:
+            from scatelier.engine.shared.decision_review import plan_warnings
+            warnings.extend(plan_warnings(context.adata, step.module_id, step.params))
         if has_loaded_data and not will_load_data and step.module_id == "s10_annotation":
             from scatelier.engine.shared.input_profile import reference_error
             error = reference_error(context.adata, step.params.get("method"))
@@ -548,6 +565,11 @@ def run_agent_skill(action: AgentAction, agent_context: Any = None) -> str:
     """Run a built-in skill with context-aware defaults."""
     from scatelier.engine.skills import SKILL_HANDLERS
 
+    notes = getattr(agent_context, "review_notes", [])
+    if action.skill == "review_results":
+        if not notes:
+            return "请先加载数据，再审查实验设计和结果。" if get_language() == "zh" else "Load data before reviewing the design and results."
+        return "\n".join(f"- {line}" for line in notes)
     if action.skill not in SKILL_HANDLERS:
         return f"Unsupported skill: {action.skill}"
     args = dict(action.arguments or {})
@@ -579,6 +601,8 @@ def run_agent_skill(action: AgentAction, agent_context: Any = None) -> str:
             args.setdefault("obs_columns", getattr(agent_context, "obs_columns", []))
             args.setdefault("step_results", getattr(agent_context, "step_results", {}))
     handler = SKILL_HANDLERS[action.skill]
+    if action.skill in {"suggest_next", "explain_results"} and notes:
+        return "\n".join(f"- {line}" for line in notes) + "\n\n" + handler(**args)
     return handler(**args)
 
 

@@ -437,16 +437,16 @@ class S02QC(BaseModule):
 
     def parameters(self) -> dict[str, ParamDefinition]:
         return {
-            "qc_method": ParamDefinition("qc_method", "QC Method", "choice", "adaptive", choices=["adaptive", "manual"]),
+            "qc_method": ParamDefinition("qc_method", "QC Method", "choice", "adaptive", choices=["adaptive", "manual", "strict_adaptive"]),
             "species": ParamDefinition("species", "Species", "choice", "auto", choices=["auto", "human", "mouse", "rat", ""]),
             "max_mt_percent": ParamDefinition("max_mt_percent", "Max MT%", "float", 22.0, 0.1, 100.0),
             "cap_high_rna": ParamDefinition("cap_high_rna", "RNA upper limits", "bool", True),
             "n_mads": ParamDefinition("n_mads", "MAD Distance", "float", 5.0, 2.0, 10.0, advanced=True),
             "qc_batch_key": ParamDefinition("qc_batch_key", "QC Sample Column", "str", "sample", advanced=True),
             "min_ncount": ParamDefinition("min_ncount", "Min nCount", "int", 500, 0, 100000, advanced=True),
-            "max_ncount": ParamDefinition("max_ncount", "Max nCount", "int", 50000, 1000, 500000, advanced=True),
+            "max_ncount": ParamDefinition("max_ncount", "Max nCount", "int", 0, 0, 100000000, advanced=True),
             "min_nfeature": ParamDefinition("min_nfeature", "Min nFeature", "int", 200, 0, 50000, advanced=True),
-            "max_nfeature": ParamDefinition("max_nfeature", "Max nFeature", "int", 8100, 100, 50000, advanced=True),
+            "max_nfeature": ParamDefinition("max_nfeature", "Max nFeature", "int", 0, 0, 100000, advanced=True),
             "mt_pattern": ParamDefinition("mt_pattern", "MT Pattern", "str", r"^[mM][tT]-", advanced=True),
             "remove_mt_genes": ParamDefinition("remove_mt_genes", "Remove MT Genes", "bool", False, advanced=True),
             "min_gene_umi": ParamDefinition("min_gene_umi", "Min Cells per Gene", "int", 3, 0, 100, advanced=True),
@@ -528,6 +528,12 @@ class S02QC(BaseModule):
         qc_dir = ensure_dir(f"{output_dir}/01-qc")
         ad.obs.drop(columns=["ambient_raw_path"], errors="ignore").to_csv(f"{qc_dir}/qc_cell_metrics.csv")
         summary.to_csv(f"{qc_dir}/qc_sample_summary.csv", index=False)
+        from scatelier.engine.shared.qc import retention_audit
+        by_type, gap = retention_audit(ad.obs, ad.uns["scatelier_qc"]["batch_key"])
+        tables = ["qc_cell_metrics.csv", "qc_sample_summary.csv", "qc_thresholds.csv"]
+        if not by_type.empty:
+            by_type.to_csv(f"{qc_dir}/qc_reference_retention.csv", index=False)
+            tables.append("qc_reference_retention.csv")
         thresholds = ad.uns["scatelier_qc"]["thresholds"]
         thresholds.to_csv(f"{qc_dir}/qc_thresholds.csv", index=False)
         directions = thresholds.groupby("metric")[["below_lower", "above_upper", "nonfinite"]].sum()
@@ -536,7 +542,7 @@ class S02QC(BaseModule):
                 side: [float(values.min()), float(values.max())]
                 for side in ("lower", "upper") if not (values := group[side].dropna()).empty
             }
-            for metric, group in thresholds.loc[thresholds.available].groupby("metric")
+            for metric, group in thresholds.assign(upper=thresholds["exclusion_upper"]).loc[thresholds.available].groupby("metric")
         }
         # QC tolerates small deviations from integers; never hash rounded values as original counts.
         try:
@@ -596,6 +602,7 @@ class S02QC(BaseModule):
                 "qc_directions": directions.to_dict("index"),
                 "qc_ranges": ranges,
                 "qc_high_rna_only": int(ad.obs["qc_high_rna_only"].sum()),
+                "qc_rna_review": int(ad.obs["qc_rna_review"].sum()),
                 "cap_high_rna": ad.uns["scatelier_qc"]["cap_high_rna"],
                 "qc_n_mads": ad.uns["scatelier_qc"]["n_mads"],
                 "qc_groups": len(summary),
@@ -606,7 +613,7 @@ class S02QC(BaseModule):
                 "qc_method": params.get("qc_method", "adaptive"),
                 "mt_pattern_used": pattern, "species": species, "qc_dir": qc_dir,
                 "figures": ["loaded_qc_violin.png", "loaded_qc_scatter.png", "loaded_qc_violin.pdf", "loaded_qc_scatter.pdf"],
-                "tables": ["qc_cell_metrics.csv", "qc_sample_summary.csv", "qc_thresholds.csv"],
+                "tables": tables, "qc_retention_gap_pp": gap,
             },
         )
 

@@ -34,6 +34,20 @@ def preview(adata, tmp_path):
     }, str(tmp_path))
 
 
+def test_reference_retention_does_not_feed_back_into_qc(tmp_path):
+    data = counts_data(44)
+    data.obs["cell_type"] = "unverified"
+    data.X[19, 0] = 300
+    before = preview(data, tmp_path)
+    assert "qc_reference_retention.csv" not in before.artifacts["tables"]
+    data.obs["protein_class"] = ["T"] * 20 + ["Unknown"] * 3 + ["B"] * 20 + ["rare"]
+    after = preview(data, tmp_path)
+    pd.testing.assert_series_equal(before.adata.obs.qc_pass, after.adata.obs.qc_pass)
+    table = pd.read_csv(tmp_path / "01-qc/qc_reference_retention.csv")
+    assert table.cells.sum() == 41 and set(table.reference) == {"T", "B", "rare"}
+    assert after.artifacts["qc_retention_gap_pp"] == 5
+
+
 def test_qc_preserves_every_cell_and_gene_and_exports_reasons(tmp_path):
     data = counts_data()
     data.obs["sample"] = pd.Categorical(data.obs["sample"])
@@ -194,6 +208,26 @@ def test_multi_sample_qc_returns_combined_data_and_preserves_sample_overrides(tm
     assert result.adata.obs_names.is_unique
     assert result.adata.obs.loc[result.adata.obs["sample"] == "library0", "qc_pass"].sum() == 0
     assert result.adata.obs.loc[result.adata.obs["sample"] == "library1", "qc_pass"].sum() == 29
+
+
+def test_extreme_doublet_cutoffs_prompt_review_without_forcing_calls(monkeypatch, tmp_path):
+    class LowSensitivity:
+        threshold_ = .8
+        doublet_scores_sim_ = np.linspace(.01, .4, 60)
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def scrub_doublets(self, **kwargs):
+            scores = np.linspace(.01, .3, 30)
+            return scores, scores > self.threshold_
+
+    monkeypatch.setitem(sys.modules, "scrublet", SimpleNamespace(Scrublet=LowSensitivity))
+    result = S03DoubletDetection().run(counts_data(), {"min_cells": 10}, str(tmp_path))
+    assert result.status == "warning" and result.artifacts["threshold_review_libraries"] == 1
+    assert result.artifacts["total_doublets"] == 0 and result.artifacts["tested_cells"] == 30
+    table = pd.read_csv(tmp_path / "03-doublets/doublet_sample_summary.csv")
+    assert table.threshold_review.all() and table.simulated_above_threshold.iloc[0] == 0
 
 
 def test_missing_scrublet_does_not_assign_singlets(monkeypatch, tmp_path):

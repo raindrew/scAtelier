@@ -32,6 +32,11 @@ def test_design_choices_use_metadata_and_preserve_user_selection():
     assert editor.get_values()["replicate_col"] == "patient_id"
     assert editor.get_values()["group_1"] == "core"
     assert "core: 2" in page._design_status.text()
+    other = editor._widgets["group_2"]
+    other.setCurrentIndex(other.findData("peri"))
+    assert "paired" in page._design_status.text() or "配对" in page._design_status.text()
+    editor._widgets["paired_design"].setChecked(True)
+    assert "paired" not in page._design_status.text() and "配对" not in page._design_status.text()
     assert "s02_ambient" not in window._pages
     assert window._pages["s02_qc"]._ambient_editor.get_values()["contamination"] == 0
     window.close()

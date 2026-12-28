@@ -114,6 +114,8 @@ class S04FilterCells(BaseModule):
         }
         directory = ensure_dir(f"{output_dir}/01-qc")
         audit = pd.DataFrame({"retained": keep, "reason": reasons}, index=adata.obs_names)
+        if "qc_rna_review" in adata.obs:
+            audit["rna_review"] = adata.obs["qc_rna_review"].to_numpy()
         audit.to_csv(f"{directory}/cell_filter_decisions.csv")
         frequency = filtered.obs[["n_genes_by_counts", "total_counts", "pct_counts_mt"]].quantile(np.arange(0, 1.05, 0.05))
         frequency.to_csv(f"{directory}/QC-Quantiles.txt", sep="\t")
@@ -130,6 +132,7 @@ class S04FilterCells(BaseModule):
                 "manual_limits": manual_limits,
                 "remove_mt_genes": bool(config.get("remove_mt_genes", False) and "mt" in filtered.var),
                 "excluded_qc": excluded_qc,
+                "rna_review_retained": int(filtered.obs["qc_rna_review"].sum()) if "qc_rna_review" in filtered.obs else 0,
                 "excluded_doublets": adata.n_obs - excluded_qc - filtered.n_obs,
                 "pct_retained": round(pct, 1), "n_genes_after": filtered.n_vars,
                 "tables": ["cell_filter_decisions.csv", "QC-Quantiles.txt"],

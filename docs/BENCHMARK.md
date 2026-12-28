@@ -1,5 +1,9 @@
 # scAtelier benchmarks · 真实数据基准
 
+[Local review and validation · 智能审查与逐细胞复核](DECISION_REVIEW.md)
+documents current adaptive QC and multi-tissue scoring. Older runs below
+predate review-only high RNA; use strict adaptive to replay their QC policy.
+
 [Cross-input workflow and annotation](GENERALIZATION.md) compares the new and
 legacy panels, including donor-level variation and a separate on-demand run.
 

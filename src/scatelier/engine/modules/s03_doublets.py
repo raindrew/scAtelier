@@ -13,6 +13,7 @@ from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
 from scatelier.engine.shared.qc import count_source
+from scatelier.engine.shared.i18n import t
 from scatelier.engine.shared.utils import ensure_dir
 from scatelier.engine.shared.plot_text import localize_figure
 
@@ -119,11 +120,22 @@ class S03DoubletDetection(BaseModule):
                     else:
                         row["status"] = "needs_threshold"
                     warnings.append(f"Doublet detection failed for {sample}: {exc}")
+            if row["status"] == "tested":
+                # A threshold can be finite yet separate almost no simulated
+                # doublets. Report the diagnostic, never force an expected quota.
+                fraction = float(np.mean(simulated > threshold)) if simulated.size else np.nan
+                row["simulated_above_threshold"] = fraction
+                row["threshold_review"] = bool(fraction < .01 or row["n_doublets"] > .30 * n_cells)
             rows.append(row)
             if progress:
                 progress.step_progress(int((i + 1) / len(samples) * 100), f"{sample}: {row['status']}")
 
         table = pd.DataFrame(rows)
+        review_count = sum(bool(row.get("threshold_review")) for row in rows)
+        if review_count:
+            warnings.append(t("Review doublet thresholds in {n} libraries: <1% of simulated scores or >30% of observed scores above cutoff. Calls unchanged.").format(n=review_count))
+        if "threshold_review" in table:
+            table["threshold_review"] = table.threshold_review.eq(True)
         directory = ensure_dir(f"{output_dir}/03-doublets")
         table.to_csv(f"{directory}/doublet_sample_summary.csv", index=False)
         figures = []
@@ -170,6 +182,7 @@ class S03DoubletDetection(BaseModule):
             "neighbor_search": "sklearn_exact",
         }
         artifacts = {
+            "threshold_review_libraries": review_count,
             "expected_doublet_rate": expected_rate,
             "total_doublets": total_doublets, "tested_cells": tested,
             "qc_excluded": int((statuses == "qc_excluded").sum()),

@@ -322,6 +322,10 @@ def check_module_ready(
             result.add_error("This project reads expression on demand. Use the interactive viewer or replicate-level pseudobulk, or reload in memory before preprocessing.")
             return result
 
+    if module_id in {"s07_batch", "s13_deg"}:
+        from scatelier.engine.shared.decision_review import plan_warnings
+        for warning in plan_warnings(context.adata, module_id, params):
+            result.add_warning(warning)
     dependencies = module.required_steps(context.adata) if hasattr(module, "required_steps") else list(getattr(module, "dependencies", []) or [])
     if module_id == "s16_trajectory" and (params or {}).get("method", "DPT") == "DPT":
         if not (params or {}).get("root_celltype") and not (params or {}).get("root_cell_id"):

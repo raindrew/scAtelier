@@ -1249,8 +1249,11 @@ class DEGPage(AnalysisPage):
         super().__init__("s13_deg", parent)
         self._design_status = QLabel("")
         self._design_status.setWordWrap(True)
+        self._design_status.setTextFormat(Qt.PlainText)
         self._workspace.insert_before_figure(self._design_status)
         self._param_editor._widgets["test_method"].currentIndexChanged.connect(self.refresh_method)
+        self._param_editor._widgets["test_method"].currentIndexChanged.connect(self._refresh_design)
+        self._param_editor._widgets["paired_design"].toggled.connect(self._refresh_design)
         self.refresh_method()
 
     def refresh_method(self, *_args):
@@ -1293,10 +1296,28 @@ class DEGPage(AnalysisPage):
                 values = sorted(obs[column].dropna().astype(str).unique())
                 for key in keys:
                     self._param_editor.set_choices(key, values)
+                    widget = self._param_editor._widgets[key]
+                    if key.startswith("group_") and not widget.property("reviewConnected"):
+                        widget.currentIndexChanged.connect(self._refresh_design)
+                        widget.setProperty("reviewConnected", True)
+        self._refresh_design()
+
+    def _refresh_design(self, *_args):
+        ctx = self.context
+        if ctx is None or ctx.adata is None:
+            return
+        obs, params = ctx.adata.obs, self.get_params()
+        group_col = params.get("group_col")
         replicate = params.get("replicate_col")
         if replicate in obs and group_col in obs:
+            from scatelier.engine.shared.decision_review import plan_warnings
             counts = obs.groupby(group_col, observed=True)[replicate].nunique()
-            self._design_status.setText(t("Biological replicates per condition") + ": " + "; ".join(f"{key}: {value}" for key, value in counts.items()))
+            info = t("Biological replicates per condition") + ": " + "; ".join(
+                f"{key}: {value}" for key, value in counts.head(6).items())
+            if len(counts) > 6:
+                info += " ..."
+            issues = plan_warnings(ctx.adata, "s13_deg", params)
+            self._design_status.setText("\n".join([info, *issues[:1]]))
         else:
             self._design_status.setText(t("Biological replicate column not selected."))
 

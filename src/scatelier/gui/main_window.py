@@ -875,6 +875,13 @@ class MainWindow(QMainWindow):
         self._workflow_tip.setVisible(self._get_current_page_key() != "home")
         if self._context and self._context.adata is not None:
             instruction = ""
+            page_key = self._get_current_page_key()
+            if page_key == "s07_batch" and data.n_obs <= 100_000 and not getattr(data, "isbacked", False):
+                from scatelier.engine.shared.decision_review import plan_warnings
+                warnings = plan_warnings(data, page_key, self._pages[page_key].get_params())
+                if warnings:
+                    self._workflow_tip.setText(warnings[0])
+                    return
             if getattr(self._context.adata, "isbacked", False):
                 instruction = t("On-demand mode: explore saved embeddings, assess integration or compare biological replicates. Clustering uses a sampled reference; other preprocessing requires in-memory loading.")
             self._workflow_tip.setText(

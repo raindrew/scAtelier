@@ -209,8 +209,16 @@ def copy_results(state, output, destination, project):
             change = _copy_result(source, target, project)
             provenance = {"source_transform": change, "source_sha256": sha256(source)} if change else {}
             after = source.stat()
-            if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+            # Local sync providers may refresh a timestamp while materializing
+            # identical bytes. Only accept an unchanged, stable verbatim copy.
+            identity = (before.st_dev, before.st_ino, before.st_size)
+            if identity != (after.st_dev, after.st_ino, after.st_size):
                 raise OSError(f"Result changed while exporting: {source.name}. Run export again after saving.")
+            if before.st_mtime_ns != after.st_mtime_ns:
+                matches = not change and sha256(target) == sha256(source)
+                last = source.stat()
+                if not matches or (last.st_dev, last.st_ino, last.st_size, last.st_mtime_ns) != (*identity, after.st_mtime_ns):
+                    raise OSError(f"Result changed while exporting: {source.name}. Run export again after saving.")
             copied.append({"path": target.relative_to(destination).as_posix(), "module_id": module_id,
                            "artifact_key": key, "source": source.relative_to(output).as_posix(), **provenance})
     return copied, issues

@@ -185,6 +185,8 @@ class ParamEditor(QScrollArea):
 
         elif pdef.type == "int":
             w = NoWheelSpinBox()
+            if self._module_id == "s02_qc" and pdef.key in {"max_ncount", "max_nfeature"}:
+                w.setSpecialValueText(t("auto"))
             if pdef.min is not None:
                 w.setMinimum(int(pdef.min))
             if pdef.max is not None:
