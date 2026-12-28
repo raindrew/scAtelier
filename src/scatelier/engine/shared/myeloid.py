@@ -14,7 +14,8 @@ from scatelier.engine.shared.i18n import t
 VERSION = "myeloid-v1"
 TISSUES = ("general", "blood", "lung", "gut")
 COLUMNS = ("myeloid_label", "myeloid_prediction", "myeloid_score", "myeloid_applied",
-           "resident_markers")
+           "resident_markers", "myeloid_initial", "sorted_prediction", "sorted_margin", "sorted_review")
+SORTED_VERSION = "sorted-v1"
 PANELS = {
     "DC2": "CD1C CD1E CLEC10A FCER1A FCGR2B CD1A FLT3 IRF4 CD5 CD1B",
     "Monocytes": "FCN1 VCAN S100A8 S100A9 S100A12 CD14 FCGR3A C5AR1 CCR2 FPR1 SELL LILRB2 LILRA1 CSF3R FCGR1A",
@@ -36,6 +37,12 @@ def _models():
     return json.loads(blob), hashlib.sha256(blob).hexdigest()
 
 
+@lru_cache(maxsize=1)
+def _sorted_model():
+    blob = files(__package__).joinpath("sorted_v1.json").read_bytes()
+    return json.loads(blob), hashlib.sha256(blob).hexdigest()
+
+
 def describe(tissue, missing):
     if tissue not in TISSUES[1:]:
         raise ValueError(t("Choose a supported tissue reference."))
@@ -43,6 +50,8 @@ def describe(tissue, missing):
            for panel in PANELS.values()) or len(set(SINGLE).intersection(missing)) > 2:
         raise ValueError(t("Insufficient tissue markers. Use general review or check the gene symbols."))
     return {"tissue": tissue, "version": VERSION, "sha256": _models()[1],
+            "sorted_version": SORTED_VERSION, "sorted_sha256": _sorted_model()[1],
+            "sorted_min_margin": .05, "sorted_min_coverage": .9,
             "panels": dict(PANELS), "single_genes": " ".join(SINGLE),
             "min_score": dict(MIN_SCORE), "missing_markers": " ".join(missing),
             "lung_resident_panel": " ".join(RESIDENT), "lung_resident_min_hits": 3}
@@ -66,7 +75,48 @@ def classify(frame, tissue):
     return pd.Series(labels, index=frame.index), pd.Series(scores.max(axis=1), index=frame.index)
 
 
-def apply_review(x, result, fine, tissue):
+def _compare_sorted(x, result, eligible, tissue, missing):
+    """Corroborate equivocal calls; never veto a prior DC2 on similarity alone."""
+    from sklearn.metrics.pairwise import cosine_similarity
+
+    result["myeloid_initial"] = result.myeloid_label.copy()
+    result["sorted_prediction"] = ""
+    result["sorted_margin"] = np.nan
+    result["sorted_review"] = ""
+    model = _sorted_model()[0]
+    genes = [g for g in model["genes"] if g not in missing]
+    if len(genes) < .9 * len(model["genes"]) or set(DC_CORE).intersection(missing):
+        result.loc[eligible, "sorted_review"] = "insufficient_panel"
+        return
+    centers = pd.DataFrame(model["centroids"], index=model["genes"]).loc[genes]
+    panel = x[genes]
+    detected = eligible & panel.gt(0).any(axis=1)
+    sims = pd.DataFrame(cosine_similarity(panel, centers.T), index=x.index, columns=centers.columns)
+    gap = sims.DC2 - sims[["Macrophages", "Monocytes"]].max(axis=1)
+    best = sims.idxmax(axis=1)
+    result["sorted_prediction"] = best.where(detected & sims.eq(sims.max(axis=1), axis=0).sum(axis=1).eq(1), "")
+    result["sorted_margin"] = gap.where(detected)
+    prior = result.myeloid_label.eq("DC2")
+    result.loc[detected & prior & gap.gt(.05), "sorted_review"] = "supported"
+    result.loc[detected & prior & gap.lt(-.05), "sorted_review"] = "discordant"
+    # A second RNA model must agree, in addition to antigen presentation
+    # and core markers. Do not undo confident tissue changes.
+    agree = result.myeloid_prediction.eq("DC2") & result.myeloid_score.ge(MIN_SCORE["DC2"])
+    core = x[list(DC_CORE)].gt(0).sum(axis=1)
+    support = core.ge(1) & x[PANELS["APC"].split()].gt(0).sum(axis=1).ge(2)
+    if tissue == "lung":
+        support &= x[list(RESIDENT)].gt(0).sum(axis=1).lt(3) | core.ge(3)
+    revise = detected & ~prior & ~result.myeloid_applied & gap.gt(.05) & agree & support
+    result.loc[revise, "sorted_review"] = "revised"
+    result.loc[revise, "myeloid_label"] = "DC2"
+    result.loc[revise, "cell_type"] = "DC"
+    result.loc[revise, "myeloid_applied"] = True
+    result.loc[revise, "rare_rule"] = "sorted:DC2"
+    markers = x.loc[revise, PANELS["DC2"].split()]
+    result.loc[revise, "rare_markers"] = [";".join(markers.columns[row]) for row in markers.to_numpy() > 0]
+
+
+def apply_review(x, result, fine, tissue, *, missing=()):
     """Narrow broad calls without recycling a model score as a subtype score."""
     f = features(x)
     pred, score = classify(f, tissue)
@@ -109,6 +159,7 @@ def apply_review(x, result, fine, tissue):
         markers = x.loc[mask, PANELS[label].split()]
         genes = markers.columns.to_numpy()
         result.loc[mask, "rare_markers"] = [";".join(genes[row]) for row in markers.to_numpy() > 0]
+    _compare_sorted(x, result, eligible, tissue, missing)
     if tissue == "lung":
         # Co-expression is common even in reference DC2. Flag, never veto.
         overlap = result.myeloid_label.eq("DC2") & resident.ge(3)

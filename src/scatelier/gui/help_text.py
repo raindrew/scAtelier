@@ -200,11 +200,12 @@ GENERIC_PARAM_HELP = {
     "raw_data_path": ("同一捕获文库的未过滤 10x H5 或矩阵文件夹，包含细胞外的空滴；多文库请在样本表逐行填写，不能复用混合矩阵。", "Matched unfiltered 10x H5 or matrix folder including empty droplets. For multiple captures, supply one raw path per sample-table row; never reuse a pooled matrix."),
     "library_col": ("独立捕获文库的标识列，通常是 sample；不要使用疾病分组或患者列合并不同捕获。", "Capture-library identity, usually sample. Do not pool distinct captures using disease group or donor ID."),
     "contamination": ("0 表示由 SoupX 自动估计。手动比例通常在 0.01-0.20，最高允许 0.5；仅在有外部证据时指定，不是越高越好。", "0 asks SoupX to estimate automatically. Manual fractions often 0.01-0.20, allowed up to 0.5; specify only with external evidence, not to maximize removal."),
-    "score_threshold": ("0 表示自动估计。自动失败时，先检查真实与模拟双细胞分数分布，再手动设定 0-1 的阈值；无明确分界时应保留不确定性。", "0 uses automatic estimation. If it fails, inspect observed/simulated score distributions before choosing a threshold in 0-1; preserve uncertainty if no clear separation exists."),
-    "qc_method": ("自适应按样本评估，单纯高 RNA 只提示复核。手动使用固定界限；严格自适应沿用旧版上限过滤。此步仅预览。", "Adaptive flags isolated high RNA for review. Manual uses fixed limits. Strict adaptive applies legacy upper filtering. Preview only."),
+    "score_threshold": ("0 自动估计。满足条件的文库用独立配对模型复核，分数不是概率。自动失败时先检查分布，再手动设 0–1 阈值；手动模式不补检。", "0 estimates a cutoff and checks eligible libraries with a second pair model. Scores are not probabilities. Inspect distributions before setting a manual cutoff (0–1); this disables the second pass."),
+    "filter_candidates": ("默认保留两种算法共同提示的额外候选。查看双细胞表格和分布后再决定；高 RNA 单细胞也可能入选。", "Additional candidates supported by both scores are kept by default. Check the doublet table and distributions first; high-RNA singlets can also be flagged."),
+    "qc_method": ("自适应按样本预览，用缩放 MAD 减少边界误删；高 RNA 单独提示。手动使用固定界限。复现旧分析可选未缩放自适应或严格自适应（过滤上限）。", "Adaptive uses scaled MAD per sample; high RNA alone prompts review. Manual uses fixed limits. For older runs use raw MAD or strict adaptive (upper filtering)."),
     "cap_high_rna": ("开启时自适应模式提示高 RNA，只有明确填写的上限才排除高值。关闭后忽略两项 RNA 上限，保留下限、线粒体比例和双细胞检查。",
                      "Adaptive mode flags high RNA and enforces explicit ceilings only. Off ignores both RNA ceilings but keeps lower limits, MT% and doublet checks."),
-    "n_mads": ("中位绝对偏差倍数，一般 3-5；越大越宽松。", "Median absolute deviation multiplier, commonly 3-5; larger is more permissive."),
+    "n_mads": ("一般 3–5，越大越宽松。自适应的低计数、低基因数和高线粒体界限用 1.4826 倍中位绝对偏差；固定界限仍有效。", "Usually 3–5. Larger is looser. Adaptive low counts, low genes and high MT use 1.4826 times raw MAD. Fixed limits still apply."),
     "qc_batch_key": ("每个独立样本分别估计 QC 分布，通常使用 sample。", "Estimate QC distributions independently per sample, usually sample."),
     "filter_mode": ("qc_recommendations 使用 QC 页保存的建议；manual 使用高级选项中的固定阈值。", "qc_recommendations applies saved QC flags; manual uses fixed thresholds under Advanced Options."),
     "min_confidence": ("CellTypist 对最终标签的模型分数低于此值则保留为 Unknown；不是经过校准的正确率。", "Cells below this model score for their assigned CellTypist label remain Unknown; the score is not calibrated accuracy."),
@@ -291,8 +292,8 @@ GENERIC_PARAM_HELP = {
 
 SPECIFIC_PARAM_HELP = {
     ("s10_annotation", "immune_tissue"): (
-        "只在匹配的人免疫细胞中选用。来源不明或混合时选通用。外周血模型不预测巨噬细胞；肺与气道中的 DC2 若同时检出至少三种驻留巨噬细胞标记，会在复核表提示，不因此改判。",
-        "Use only on matching human immune cells. Choose General for mixed or unknown tissues. Blood does not predict macrophages. Lung DC2 calls with at least three resident macrophage markers are flagged, not vetoed."),
+        "仅用于匹配的人免疫细胞，混合或不明时选通用。外周血模型不预测巨噬细胞。分选参考比较 DC2 与单核、巨噬细胞的相似度差，不是概率；证据冲突或肺驻留标记重叠时请复核。",
+        "Matching human immune cells only. Choose General for mixed or unknown tissues. Blood does not predict macrophages. The sorted DC2 margin compares similarity against monocytes and macrophages, not probability. Review conflicts and lung resident overlap."),
     ("s18_knk", "population"): ("精确选择至少 20 个细胞的一个复核群；不会把找不到的标签替换为全部细胞。合并供者的网络仍可能受样本/批次混杂影响。", "Exact reviewed population with at least 20 cells; a missing label never falls back to all cells. Pooled donors may confound the network."),
     ("s18_knk", "annotation_col"): ("使用已有标签列，不会改动原注释。只有输入本来就是同一合理细胞群时，才选择“输入已是单一群”。", "Existing label column, preserved unchanged. Choose preselected-input mode only when input already represents one coherent population."),
     ("s18_knk", "n_top_genes"): ("默认 500，允许 20-1500。在实际抽样群内按文库归一化 log1p 方差排序，强制保留目标；后端仍接收原始 counts。基因面板影响网络，内存随基因数平方增长。", "Default 500, allowed 20-1500. Rank library-normalized log1p variance within the actual sample and force targets into the panel; send raw counts to the backend. Panel-sensitive; quadratic memory growth."),

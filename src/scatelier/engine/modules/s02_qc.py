@@ -437,7 +437,7 @@ class S02QC(BaseModule):
 
     def parameters(self) -> dict[str, ParamDefinition]:
         return {
-            "qc_method": ParamDefinition("qc_method", "QC Method", "choice", "adaptive", choices=["adaptive", "manual", "strict_adaptive"]),
+            "qc_method": ParamDefinition("qc_method", "QC Method", "choice", "adaptive", choices=["adaptive", "manual", "strict_adaptive", "adaptive_raw"]),
             "species": ParamDefinition("species", "Species", "choice", "auto", choices=["auto", "human", "mouse", "rat", ""]),
             "max_mt_percent": ParamDefinition("max_mt_percent", "Max MT%", "float", 22.0, 0.1, 100.0),
             "cap_high_rna": ParamDefinition("cap_high_rna", "RNA upper limits", "bool", True),
@@ -528,10 +528,12 @@ class S02QC(BaseModule):
         qc_dir = ensure_dir(f"{output_dir}/01-qc")
         ad.obs.drop(columns=["ambient_raw_path"], errors="ignore").to_csv(f"{qc_dir}/qc_cell_metrics.csv")
         summary.to_csv(f"{qc_dir}/qc_sample_summary.csv", index=False)
-        from scatelier.engine.shared.qc import retention_audit
+        from scatelier.engine.shared.qc import retention_audit, retention_gap
         by_type, gap = retention_audit(ad.obs, ad.uns["scatelier_qc"]["batch_key"])
         tables = ["qc_cell_metrics.csv", "qc_sample_summary.csv", "qc_thresholds.csv"]
+        fixed_gap = None
         if not by_type.empty:
+            fixed_gap = retention_gap(by_type, "fixed_pass_pct")
             by_type.to_csv(f"{qc_dir}/qc_reference_retention.csv", index=False)
             tables.append("qc_reference_retention.csv")
         thresholds = ad.uns["scatelier_qc"]["thresholds"]
@@ -603,6 +605,8 @@ class S02QC(BaseModule):
                 "qc_ranges": ranges,
                 "qc_high_rna_only": int(ad.obs["qc_high_rna_only"].sum()),
                 "qc_rna_review": int(ad.obs["qc_rna_review"].sum()),
+                "qc_boundary_review": int(ad.obs["qc_boundary_review"].sum()),
+                "qc_mad_scale": ad.uns["scatelier_qc"]["mad_scale"],
                 "cap_high_rna": ad.uns["scatelier_qc"]["cap_high_rna"],
                 "qc_n_mads": ad.uns["scatelier_qc"]["n_mads"],
                 "qc_groups": len(summary),
@@ -613,7 +617,7 @@ class S02QC(BaseModule):
                 "qc_method": params.get("qc_method", "adaptive"),
                 "mt_pattern_used": pattern, "species": species, "qc_dir": qc_dir,
                 "figures": ["loaded_qc_violin.png", "loaded_qc_scatter.png", "loaded_qc_violin.pdf", "loaded_qc_scatter.pdf"],
-                "tables": tables, "qc_retention_gap_pp": gap,
+                "tables": tables, "qc_retention_gap_pp": gap, "qc_fixed_gap_pp": fixed_gap,
             },
         )
 

@@ -129,6 +129,26 @@ def test_qc_translates_both_fresh_and_reopened_headlines(material_window, monkey
     assert messages[0].startswith("QC preview:")
 
 
+@pytest.mark.parametrize(("key", "name", "table"), [
+    ("s02_qc", "qc_reference_retention.csv",
+     "sample,reference,cells,pass_pct,fixed_failed,adaptive_only,boundary_retained\na,DC,100,94,2,4,3\n"),
+    ("s03_doublets", "doublet_candidates.csv",
+     "cell_id,sample,doublet_score,doublet_cross_score\nid1,a,0.42,0.72\n"),
+])
+def test_optional_review_tables_clear_on_rerun(material_window, tmp_path, key, name, table):
+    directory = tmp_path / "outputs"
+    directory.mkdir(exist_ok=True)
+    path = directory / name
+    path.write_text(table)
+    material_window._navigate_to_page(key)
+    ws = material_window._pages[key]._workspace
+    ws.set_results(StepResult.ok(artifacts={"tables": [str(path)]}))
+    assert ws.table.model().rowCount() == 1
+    assert ws.table.model().columnCount() == len(table.splitlines()[0].split(","))
+    ws.set_results(StepResult.ok(artifacts={"tables": []}))
+    assert not ws.table.sources and ws.table.model() is None and not ws.table_toggle.isVisible()
+
+
 def test_qc_cap_restore_and_preview(material_window, monkeypatch):
     monkeypatch.setattr(i18n, "_current_language", "zh")
     window = material_window

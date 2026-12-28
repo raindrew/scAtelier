@@ -1,7 +1,8 @@
 # scAtelier benchmarks · 真实数据基准
 
-[Local review and validation · 智能审查与逐细胞复核](DECISION_REVIEW.md)
-documents current adaptive QC and multi-tissue scoring. Older runs below
+[Independent checks · 独立参考与交叉验证](CROSS_CHECKS.md) covers scaled QC,
+doublet candidates and DC2. [Local review](DECISION_REVIEW.md)
+documents raw MAD and multi-tissue scoring. Older runs below
 predate review-only high RNA; use strict adaptive to replay their QC policy.
 
 [Cross-input workflow and annotation](GENERALIZATION.md) compares the new and

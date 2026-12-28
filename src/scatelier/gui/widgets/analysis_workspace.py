@@ -167,6 +167,12 @@ def _analysis_notes(module, info):
                 n=info["qc_adaptive_only"]))
     elif module == "s02_qc" and info.get("qc_directions"):
         lines.extend(_qc_preview(info))
+    if module == "s02_qc" and info.get("qc_boundary_review"):
+        lines.append(t("{n:,} borderline cells retained. Check depth and MT%.").format(n=info["qc_boundary_review"]))
+    if module == "s03_doublets" and info.get("doublet_candidates"):
+        lines.append(t("{n:,} additional candidates in Table. Kept by default.").format(n=info["doublet_candidates"]))
+    if module == "s04_filter" and info.get("excluded_candidates"):
+        lines.append(t("Includes {n:,} review candidates.").format(n=info["excluded_candidates"]))
     if module == "s02_qc" and info.get("qc_rna_review"):
         lines.append(t("{n:,} high-RNA cells kept for review. Check doublets separately.").format(n=info["qc_rna_review"]))
     if module == "s02_qc" and info.get("qc_retention_gap_pp") is not None:
@@ -288,7 +294,7 @@ class AnalysisWorkspace(QWidget):
         self.actions.addWidget(self.time_label)
         self.actions.addStretch()
         self.table = None
-        if module_id in {"s09_markers", "s10_annotation"}:
+        if module_id in {"s02_qc", "s03_doublets", "s09_markers", "s10_annotation"}:
             self.table = ResultTable()
             self.table_controls = QHBoxLayout()
             self.table_controls.addWidget(self.table.choice)
@@ -446,6 +452,11 @@ class AnalysisWorkspace(QWidget):
             if info.get("immune_tissue") in ("blood", "lung", "gut"):
                 lines.insert(1, t("{tissue}: {count:,} DC2 calls, {updates:,} tissue refinements.").format(
                     tissue=t(info["immune_tissue"]), count=info["dc2_calls"], updates=info["tissue_updates"]))
+                if info.get("sorted_skipped"):
+                    lines.insert(2, t("Insufficient markers for sorted reference."))
+                if info.get("sorted_updates") or info.get("sorted_conflicts"):
+                    lines.insert(2, t("Sorted reference: {n:,} revised · {k:,} conflicts kept.").format(
+                        n=info["sorted_updates"], k=info["sorted_conflicts"]))
                 if info.get("dc2_overlap"):
                     lines.insert(2, t("Review {n:,} DC2 calls with macrophage markers.").format(n=info["dc2_overlap"]))
         if self.module_id == "s03_doublets" and artifacts.get("qc_excluded"):
@@ -541,7 +552,7 @@ class AnalysisWorkspace(QWidget):
                 self.table.clear()
             elif self.table.load(self.module_id, artifacts, self._project_output_dir()):
                 self._summary_height = 110 if self.module_id == "s10_annotation" else 92
-            self.table_toggle.setChecked(True)
+            self.table_toggle.setChecked(self.module_id not in {"s02_qc", "s03_doublets"})
             self._toggle_help(False)
 
     def clear_results(self):

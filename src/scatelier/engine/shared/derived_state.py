@@ -33,7 +33,8 @@ def discard_derived_state(data, source, invalidated, previous_steps=()):
                 removed.append((slot, key, value))
 
     if "s03_doublets" in invalidated and "scatelier_doublets" in data.uns:
-        discard("obs", ("doublet_score", "doublet_status", "predicted_doublet"))
+        discard("obs", ("doublet_score", "doublet_status", "predicted_doublet",
+                        "doublet_cross_score", "doublet_candidate"))
         discard("uns", ("scatelier_doublets",))
     if "s04_filter" in invalidated:
         discard("uns", ("scatelier_filter",))

@@ -29,7 +29,8 @@ itself permission to redistribute another project's code, data or model weights.
 
 ## Design References
 
-The optional myeloid JSON contains scAtelier-fitted logistic coefficients,
+The optional myeloid models contain scAtelier-fitted logistic coefficients
+and [sorted-cell centroids](docs/CROSS_CHECKS.md#dc2),
 not copied CellTypist weights or reference matrices. See the
 [training sources, validation cohorts and limitations](docs/MYELOID.md)
 for attribution. Data and separately obtained models retain their own terms.

@@ -14,6 +14,9 @@ exports still contain cell metadata and must be checked before sharing.
 
 ## QC and doublets
 
+Current defaults and paired results: [scaled MAD and secondary review](CROSS_CHECKS.md).
+The comparison below used the earlier raw-MAD adaptive policy (`adaptive_raw`).
+
 - Adaptive previews retain cells flagged only by the high RNA tail for
   separate doublet review. Positive RNA maxima remain hard limits unless
   the upper controls are off. Zero means automatic; manual and strict
@@ -34,7 +37,7 @@ exports still contain cell metadata and must be checked before sharing.
   `doublet_sample_summary.csv`, especially when a library was not tested.
 
 在[双文库 CITE-seq 对照](BENCHMARK.md#4-joint-analysis--多文库联合分析)中，
-8 位供体共 8,268 个细胞。严格模式和新版分别通过质控 8,047、8,089 个；
+8 位供体共 8,268 个细胞。严格模式和未缩放自适应分别通过质控 8,047、8,089 个；
 重跑 Scrublet 后分别保留 8,030、8,073 个。逐细胞核对：新增 43，原来通过的未丢失。
 参考类型最大通过率差距却从 4.35 增至 4.57 个百分点。不能据此宣称消除了偏倚。
 

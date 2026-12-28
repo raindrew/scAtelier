@@ -114,7 +114,7 @@ def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="gener
         frame = pd.DataFrame(x, index=broad.index[sl], columns=genes)
         result = _decide(frame, broad.iloc[sl], fine.iloc[sl], absent, disabled)
         if tissue != "general":
-            myeloid.apply_review(frame, result, fine.iloc[sl], tissue)
+            myeloid.apply_review(frame, result, fine.iloc[sl], tissue, missing=absent_genes)
         blocks.append(result)
     info["disabled_rules"] = " ".join(sorted(disabled))
     return pd.concat(blocks), info

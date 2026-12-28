@@ -13,6 +13,7 @@ from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
 from scatelier.engine.shared.qc import count_source
+from scatelier.engine.shared.doublet_review import cross_scores, joint_candidates
 from scatelier.engine.shared.i18n import t
 from scatelier.engine.shared.utils import ensure_dir
 from scatelier.engine.shared.plot_text import localize_figure
@@ -59,11 +60,16 @@ class S03DoubletDetection(BaseModule):
         min_cells = int(params.get("min_cells", 50))
         n_pcs = int(params.get("n_prin_comps", 30))
         manual_threshold = float(params.get("score_threshold", 0))
+        if not 0 <= manual_threshold <= 1:
+            return StepResult.fail(["Doublet Score Threshold must be between 0 and 1."])
         if not 0 < expected_rate < 1:
             return StepResult.fail(["Expected Doublet Rate must be between 0 and 1."])
         batches = adata.obs[batch_key].astype(str).to_numpy()
         samples = pd.unique(batches)
         scores = np.full(adata.n_obs, np.nan)
+        evidence = np.full(adata.n_obs, np.nan)
+        candidates = np.zeros(adata.n_obs, dtype=bool)
+        cross_tested = np.zeros(adata.n_obs, dtype=bool)
         predictions = np.zeros(adata.n_obs, dtype=bool)
         statuses = np.full(adata.n_obs, "not_tested", dtype=object)
         qc_candidates = adata.obs["qc_pass"].fillna(False).to_numpy(dtype=bool) if "qc_pass" in adata.obs else np.ones(adata.n_obs, dtype=bool)
@@ -120,12 +126,34 @@ class S03DoubletDetection(BaseModule):
                     else:
                         row["status"] = "needs_threshold"
                     warnings.append(f"Doublet detection failed for {sample}: {exc}")
+            row.update(cross_status="not_tested", additional_candidates=0,
+                       simulation_auc=np.nan, simulation_median=np.nan)
             if row["status"] == "tested":
                 # A threshold can be finite yet separate almost no simulated
                 # doublets. Report the diagnostic, never force an expected quota.
                 fraction = float(np.mean(simulated > threshold)) if simulated.size else np.nan
                 row["simulated_above_threshold"] = fraction
                 row["threshold_review"] = bool(fraction < .01 or row["n_doublets"] > .30 * n_cells)
+                if manual_threshold > 0:
+                    row["cross_status"] = "manual"
+                elif simulated.size < 100:
+                    row["cross_status"] = "insufficient_simulations"
+                else:
+                    try:
+                        cross = cross_scores(counts[indices, :], adata.obs_names[indices])
+                        if cross is None:
+                            row["cross_status"] = "insufficient_panel"
+                        else:
+                            joint, auc = joint_candidates(dscores, simulated, cross)
+                            evidence[indices] = cross
+                            cross_tested[indices] = auc >= .70
+                            candidates[indices] = joint & ~predictions[indices]
+                            row.update(cross_status="tested" if auc >= .70 else "weak_separation",
+                                       simulation_auc=auc, simulation_median=float(np.median(simulated)),
+                                       additional_candidates=int(candidates[indices].sum()))
+                    except (ValueError, RuntimeError, ArithmeticError, np.linalg.LinAlgError) as exc:
+                        row["cross_status"] = "failed"
+                        warnings.append(f"{sample}: secondary doublet review unavailable: {exc}")
             rows.append(row)
             if progress:
                 progress.step_progress(int((i + 1) / len(samples) * 100), f"{sample}: {row['status']}")
@@ -165,7 +193,19 @@ class S03DoubletDetection(BaseModule):
         adata.obs["doublet_score"] = scores
         adata.obs["predicted_doublet"] = calls
         adata.obs["doublet_status"] = statuses
+        reviewed = pd.array(candidates, dtype="boolean", copy=True)
+        reviewed[~cross_tested] = pd.NA
+        adata.obs["doublet_cross_score"] = evidence
+        adata.obs["doublet_candidate"] = reviewed
+        candidate_tables = []
+        if candidates.any():
+            pd.DataFrame({"cell_id": adata.obs_names[candidates], "sample": batches[candidates],
+                          "doublet_score": scores[candidates], "doublet_cross_score": evidence[candidates]}
+                         ).sort_values("doublet_cross_score", ascending=False).to_csv(
+                             f"{directory}/doublet_candidates.csv", index=False)
+            candidate_tables.append("doublet_candidates.csv")
         pd.DataFrame({"cell_id": adata.obs_names, "sample": batches, "doublet_score": scores,
+                      "doublet_cross_score": evidence, "doublet_candidate": reviewed,
                       "predicted_doublet": calls,
                       "doublet_status": statuses}).to_csv(f"{directory}/doublet_cell_scores.csv", index=False)
         if distributions:
@@ -175,13 +215,17 @@ class S03DoubletDetection(BaseModule):
         tested = int((statuses == "tested").sum())
         total_doublets = int(predictions.sum())
         pct = total_doublets / tested * 100 if tested else 0.0
+        cross_info = {"cross_model": "pair-trees-v1", "cross_cells": int(cross_tested.sum()),
+                      "doublet_candidates": int(candidates.sum())}
         adata.uns["scatelier_doublets"] = {
+            **cross_info,
             "batch_key": batch_key, "tested_cells": tested,
             "untested_cells": int(adata.n_obs - tested),
             "sample_summary": table,
             "neighbor_search": "sklearn_exact",
         }
         artifacts = {
+            **cross_info,
             "threshold_review_libraries": review_count,
             "expected_doublet_rate": expected_rate,
             "total_doublets": total_doublets, "tested_cells": tested,
@@ -190,6 +234,7 @@ class S03DoubletDetection(BaseModule):
             "pct_doublets": pct, "sample_stats": table.set_index("sample").to_dict("index"),
             "neighbor_search": "sklearn_exact",
             "tables": ["doublet_sample_summary.csv", "doublet_cell_scores.csv"]
+                      + candidate_tables
                       + (["doublet_simulated_scores.csv"] if distributions else []),
             "figures": figures, "output_dir": directory,
         }

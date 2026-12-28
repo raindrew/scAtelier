@@ -147,6 +147,14 @@ def review_project(context):
             gap = float(qc["qc_retention_gap_pp"])
             notes.append(_tr(f"Largest within-sample QC gap: {gap:g} percentage points across reference groups of 20+ cells. Check coverage and depth; this alone does not prove bias.",
                              f"样本内参考类型的质控通过率最大相差 {gap:g} 个百分点（每类至少 20 个）。请对照测序深度和标记覆盖，差距本身不能证明偏倚。"))
+        if qc.get("qc_fixed_gap_pp") is not None and qc.get("qc_method") != "manual":
+            fixed = float(qc["qc_fixed_gap_pp"])
+            notes.append(_tr(f"With fixed limits alone, the largest gap was {fixed:g} pp. Compare exclusions within the same sample and type before changing MAD.",
+                             f"仅用固定界限时最大差距为 {fixed:g} 个百分点。调整 MAD 前，请在表格中核对同一样本、同一类型的排除来源。"))
+        if qc.get("qc_boundary_review"):
+            n = int(qc["qc_boundary_review"])
+            notes.append(_tr(f"Scaled MAD retained {n:,} borderline cells. Compare depth and mitochondrial fraction by sample.",
+                             f"缩放 MAD 保留了 {n:,} 个边界细胞，请分样本比较测序深度与线粒体比例。"))
         if qc.get("qc_rna_review"):
             n = int(qc["qc_rna_review"])
             notes.append(_tr(f"{n:,} high-RNA outliers passed QC. Check doublets and retention by sample and type.",
@@ -173,7 +181,16 @@ def review_project(context):
         tested, called = int(doublets["tested_cells"]), int(doublets["total_doublets"])
         notes.append(_tr(f"Scrublet flagged {called:,}/{tested:,} tested cells. Negative calls do not prove singlets.",
                          f"Scrublet 在 {tested:,} 个受检细胞中标记 {called:,} 个。阴性不等于确认是单细胞。"))
+    if doublets.get("doublet_candidates"):
+        n = int(doublets["doublet_candidates"])
+        removed = int(filt.get("excluded_candidates", 0))
+        notes.append(_tr(f"Secondary review: {n:,} extra candidates, {removed:,} removed as candidates. Check high-RNA singlets.",
+                         f"二次复核另有 {n:,} 个候选，其中按候选规则移除 {removed:,} 个。请核对高 RNA 单细胞。"))
     ann = evidence("s10_annotation")
+    if ann.get("sorted_conflicts"):
+        n = int(ann["sorted_conflicts"])
+        notes.append(_tr(f"Sorted reference disagrees on {n:,} DC2 calls. Labels kept. Compare monocyte and macrophage markers by donor.",
+                         f"分选参考与 {n:,} 个 DC2 判断冲突，已保留原判。请分供体核对单核和巨噬细胞标记。"))
     if "unassigned_cells" in ann:
         n = int(ann["unassigned_cells"])
         uncertain = sum(int(ann.get("lineage_" + k, 0)) for k in ("conflict", "isolated", "limited_panel"))

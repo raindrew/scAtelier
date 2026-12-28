@@ -7,6 +7,10 @@ baseline, not a published release or a reconstructed release history.
 
 ### Included
 
+- [Independent checks](docs/CROSS_CHECKS.md): normal-scaled adaptive QC
+  with raw-MAD replay, a review-only synthetic-pair detector with opt-in
+  removal, and a sorted-profile comparison within tissue-specific DC2 review.
+
 - Optional [tissue-specific myeloid review](docs/MYELOID.md), including
   DC2/macrophage overlap flags, a local refit script and paired regression checks.
   The annotation page now recovers a blank cluster selection on project reload.

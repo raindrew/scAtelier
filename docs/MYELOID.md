@@ -3,7 +3,7 @@
 **细胞注释 → 人免疫细胞 · 稀有类型复核 → 组织参考**。来源不明确或混合时保留“通用”。
 仅适用于人免疫细胞。外周血、肺与气道、肠道分别使用不同参考；血液模型不预测巨噬细胞。
 在“髓系细分”中查看 DC2，在“稀有细胞复核”表核对原标签和标记。
-肺部验证中，528 个 DC2 预测只有 310 个与图谱一致。巨噬细胞标记共表达仅提示复核，不能直接否定 DC2。
+加入[分选参考](CROSS_CHECKS.md#dc2)后，一组肺数据中 534 个 DC2 预测只有 313 个与图谱一致。巨噬细胞标记共表达仅提示复核，不能直接否定 DC2。
 该选项为实验性研究工具，不是诊断或自动判定真值的方法。
 
 In **Cell Types > Human immune · Rare review**, General keeps the
@@ -82,6 +82,10 @@ Keep labels outside the expression matrix.
   **not** match the substring Mph. Remaining labels are background for fitting.
 
 ## Paired validation
+
+Historical results for the tissue classifier before the additional sorted
+comparison. See [current rules, sources and paired results](CROSS_CHECKS.md#dc2)
+for the alternate DC2 path, including the additional output columns.
 
 Mac, Python 3.13, S10 only. Same cells and underlying model calls before
 (general review at `d3a05c3`) and after. Expression only, no reference,

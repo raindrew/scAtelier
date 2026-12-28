@@ -147,6 +147,10 @@ QC separates low, high and invalid measurements. Counts overlap; **High RNA alon
 counts distinct cells flagged only by upper limits on counts or genes. Compare a
 branch without these limits before deciding whether to keep high-RNA cells.
 
+[Independent checks](docs/CROSS_CHECKS.md) compare scaled versus raw MAD,
+separate extra doublet candidates from default exclusions, and document the
+sorted-cell DC2 comparison. Review candidates are retained by default.
+
 **Export Results** includes `Methods.en.md` and `Methods.zh-CN.md` with the
 parameter snapshot by default. These drafts describe recorded steps through
 annotation, not every downstream analysis. Review warnings and add study design,

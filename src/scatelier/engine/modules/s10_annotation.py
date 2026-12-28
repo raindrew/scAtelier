@@ -355,6 +355,11 @@ class S10Annotation(BaseModule):
                     model_info = rules["myeloid"]
                     review.update(immune_tissue=model_info["tissue"], tissue_version=model_info["version"],
                                   tissue_sha256=model_info["sha256"],
+                                  sorted_version=model_info["sorted_version"],
+                                  sorted_sha256=model_info["sorted_sha256"],
+                                  sorted_updates=int(adata.obs.sorted_review.eq("revised").sum()),
+                                  sorted_conflicts=int(adata.obs.sorted_review.eq("discordant").sum()),
+                                  sorted_skipped=int(adata.obs.sorted_review.eq("insufficient_panel").sum()),
                                   tissue_updates=int(adata.obs.myeloid_applied.sum()),
                                   dc2_calls=int(adata.obs.myeloid_label.eq("DC2").sum()))
                     if "resident_markers" in adata.obs:
@@ -460,6 +465,8 @@ class S10Annotation(BaseModule):
             all_tables.append("celltypist_evidence.csv")
             if rare:
                 flagged = evidence.rare_rule.ne("")
+                if "sorted_review" in evidence:
+                    flagged |= evidence.sorted_review.eq("discordant")
                 if "resident_markers" in evidence:
                     flagged |= evidence.resident_markers.ne("")
                 reviewed = evidence.loc[flagged]

@@ -76,12 +76,16 @@ def render_methods(snapshot, installed, *, lang):
         total, flagged, groups, mads, high = nums(qc, "n_cells_before", "n_flagged", "qc_groups", "qc_n_mads", "qc_high_rna_only")
         lines.append(tr(f"QC preview flagged {flagged} of {total} cells in {groups} groups without removing cells.",
                         f"在 {groups} 个分组中预览质控，{total} 个细胞中有 {flagged} 个被标记，此步未剔除细胞。"))
-        if qc.get("qc_method") in {"adaptive", "strict_adaptive"}:
+        if qc.get("qc_method") in {"adaptive", "adaptive_raw", "strict_adaptive"}:
             lines.append(tr(f"Groups of at least 20 cells used {mads} median absolute deviations from the median (log1p counts and gene counts, upper tail of mitochondrial percentage; fixed bounds for zero dispersion).",
                             f"不少于 20 个细胞的组以中位数为中心、{mads} 倍中位绝对偏差识别离群值（总计数和基因数取 log1p，线粒体比例只看上侧；离散度为零时沿用固定界限）。"))
         elif qc.get("qc_method") == "manual":
             lines.append(tr("QC used fixed thresholds.", "质控使用固定阈值。"))
-        if qc.get("qc_method") == "adaptive" and "qc_rna_review" in qc and qc.get("cap_high_rna"):
+        if qc.get("qc_method") == "adaptive" and "qc_mad_scale" in qc:
+            n = _number(qc.get("qc_boundary_review"))
+            lines.append(tr(f"Exclusion used normal-consistent MAD (1.4826 times raw MAD) within fixed limits. Compared with raw MAD, {n} borderline cells passed QC. High-RNA review used raw MAD.",
+                            f"在固定界限内按正态尺度缩放 MAD（原始值的 1.4826 倍）筛查。相比原始 MAD，另有 {n} 个边界细胞通过质控。高 RNA 提示仍用原始 MAD。"))
+        if qc.get("qc_method") in {"adaptive", "adaptive_raw"} and "qc_rna_review" in qc and qc.get("cap_high_rna"):
             n = _number(qc["qc_rna_review"])
             lines.append(tr(f"Adaptive RNA upper outliers were reviewed separately; {n} passed QC pending review. Only explicit RNA ceilings excluded high values. Reported bounds are exclusion limits.",
                             f"自适应 RNA 上侧离群值单独标记，{n} 个通过质控、待复核。仅显式 RNA 上限排除高值。下列界限为实际排除阈值。"))
@@ -113,6 +117,10 @@ def render_methods(snapshot, installed, *, lang):
         tested, predicted, rate = nums(dbl, "tested_cells", "total_doublets", "expected_doublet_rate")
         lines.append(tr(f"Scrublet tested {tested} cells (expected doublet fraction {rate}) and predicted {predicted} doublets.",
                         f"Scrublet 对 {tested} 个细胞进行检测（预期双细胞比例 {rate}），预测双细胞 {predicted} 个。"))
+        if dbl.get("cross_cells"):
+            cells, candidates = nums(dbl, "cross_cells", "doublet_candidates")
+            lines.append(tr(f"Within-library three-fold synthetic-pair Extra Trees review (pair-trees-v1) covered {cells} cells and flagged {candidates} additional candidates (simulation AUC >= 0.70, Scrublet score at least the simulated median and pair score >= 0.50). These were separate from primary calls.",
+                            f"文库内三折留出模拟配对极端随机树复核（pair-trees-v1）覆盖 {cells} 个细胞，另标记 {candidates} 个候选（模拟区分 AUC ≥ 0.70、Scrublet 分数不低于模拟中位数且配对分数 ≥ 0.50），与主判定分开记录。"))
         if dbl.get("threshold_review_libraries"):
             n = _number(dbl["threshold_review_libraries"])
             lines.append(tr(f"Threshold review flagged {n} libraries (<1% simulated or >30% observed above cutoff); predictions were not changed.",
@@ -130,6 +138,10 @@ def render_methods(snapshot, installed, *, lang):
             lines.append(tr("Filtering applied the QC recommendations.", "过滤时采用质控建议。"))
         if filt.get("filter_doublets") is False:
             lines.append(tr("Doublet filtering was disabled.", "未按双细胞预测过滤。"))
+        if filt.get("filter_candidates"):
+            extra = _number(filt.get("excluded_candidates"))
+            lines.append(tr(f"The doublet exclusion total includes {extra} additional review candidates removed by choice.",
+                            f"双细胞排除数中包含按用户选择移除的 {extra} 个额外复核候选。"))
         if filt.get("remove_mt_genes") is True:
             lines.append(tr("Mitochondrial genes were excluded.", "去除了线粒体基因。"))
         lines.append(tr(f"After excluding {low} cells by QC and {doublets} additional predicted doublets, {n} cells and {g} genes remained (minimum cells per gene: {minimum}).",
@@ -248,6 +260,12 @@ def render_methods(snapshot, installed, *, lang):
                         f"At least three resident macrophage markers were detected in {overlap} DC2 calls. This flag alone did not change labels.",
                         f"其中 {overlap} 个 DC2 检出至少三种驻留巨噬细胞标记，仅提示复核，不据此改判。"))
                 fingerprint(version_tag, ann.get("tissue_sha256"))
+                if ann.get("sorted_version") == "sorted-v1":
+                    added, conflicts, skipped = nums(ann, "sorted_updates", "sorted_conflicts", "sorted_skipped")
+                    lines.append(tr(
+                        f"Of these refinements, {added} required corroboration from sorted-cell centroids (sorted-v1, DC2 cosine margin > 0.05 over monocytes and macrophages, tissue score >= 0.85 and marker support). {conflicts} discordant DC2 calls were retained; {skipped} cells lacked panel coverage. Similarity is not a probability.",
+                        f"上述调整中有 {added} 个依赖分选细胞中心复核（sorted-v1，DC2 相对单核、巨噬细胞的余弦相似度差 > 0.05，组织模型分数 ≥ 0.85 且有标记支持）。保留 {conflicts} 个冲突 DC2 原判；{skipped} 个细胞标记覆盖不足。相似度不等于概率。"))
+                    fingerprint("sorted-v1", ann.get("sorted_sha256"))
         models = ann.get("reference_models")
         for item in models[:2] if isinstance(models, list) else []:
             model = _record(item)

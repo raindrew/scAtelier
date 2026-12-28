@@ -28,6 +28,7 @@ class S04FilterCells(BaseModule):
         return {
             "filter_mode": ParamDefinition("filter_mode", "Filtering Method", "choice", "qc_recommendations", choices=["qc_recommendations", "manual"]),
             "filter_doublets": ParamDefinition("filter_doublets", "Remove Doublets", "bool", True),
+            "filter_candidates": ParamDefinition("filter_candidates", "Also remove review candidates", "bool", False, advanced=True),
             "min_genes": ParamDefinition("min_genes", "Min Genes per Cell", "int", 500, 0, 5000, advanced=True),
             "min_counts": ParamDefinition("min_counts", "Min Counts per Cell", "int", 1000, 0, 50000, advanced=True),
             "max_counts": ParamDefinition("max_counts", "Max Counts per Cell", "int", 25000, 1, 200000, advanced=True),
@@ -74,6 +75,10 @@ class S04FilterCells(BaseModule):
             reasons = np.where(keep, "", "manual_qc").astype(object)
 
         excluded_qc = int((~keep).sum())
+        remove_candidates = params.get("filter_candidates", False)
+        if remove_candidates and not params.get("filter_doublets", True):
+            return StepResult.fail([t("Enable Remove Doublets before removing review candidates.")])
+        extra = np.zeros(adata.n_obs, dtype=bool)
         label_col = next((name for name in ("predicted_doublet", "predicted_doublets") if name in adata.obs), None)
         missing = label_col is None or adata.obs.loc[keep, label_col].isna().any()
         if "doublet_status" in adata.obs:
@@ -87,6 +92,14 @@ class S04FilterCells(BaseModule):
             doublets = adata.obs[label_col].to_numpy(dtype=bool, na_value=False)
             reasons[doublets] = [f"{reason};doublet".strip(";") for reason in reasons[doublets]]
             keep &= ~doublets
+            if remove_candidates:
+                if ("doublet_candidate" not in adata.obs
+                        or adata.uns.get("scatelier_doublets", {}).get("cross_model") != "pair-trees-v1"
+                        or adata.obs.loc[keep, "doublet_candidate"].isna().any()):
+                    return StepResult.fail([t("Incomplete secondary review. Turn off candidate removal to continue.")])
+                extra = keep & adata.obs["doublet_candidate"].to_numpy(dtype=bool, na_value=False)
+                reasons[extra] = "doublet_candidate"
+                keep &= ~extra
         elif missing or "doublet_status" not in adata.obs:
             warnings.append("Some cells have no doublet prediction and were retained without doublet filtering.")
 
@@ -111,11 +124,16 @@ class S04FilterCells(BaseModule):
             "method": mode, "n_before": adata.n_obs, "n_after": filtered.n_obs,
             "removed_features": np.unique(np.concatenate((removed, removed_symbols)).astype(str)),
             "filter_doublets": bool(params.get("filter_doublets", True)),
+            "filter_candidates": bool(remove_candidates),
         }
         directory = ensure_dir(f"{output_dir}/01-qc")
         audit = pd.DataFrame({"retained": keep, "reason": reasons}, index=adata.obs_names)
+        if "doublet_candidate" in adata.obs:
+            audit["doublet_candidate"] = adata.obs["doublet_candidate"].array
         if "qc_rna_review" in adata.obs:
             audit["rna_review"] = adata.obs["qc_rna_review"].to_numpy()
+        if "qc_boundary_review" in adata.obs:
+            audit["boundary_retained_by_qc"] = adata.obs["qc_boundary_review"].to_numpy()
         audit.to_csv(f"{directory}/cell_filter_decisions.csv")
         frequency = filtered.obs[["n_genes_by_counts", "total_counts", "pct_counts_mt"]].quantile(np.arange(0, 1.05, 0.05))
         frequency.to_csv(f"{directory}/QC-Quantiles.txt", sep="\t")
@@ -132,6 +150,7 @@ class S04FilterCells(BaseModule):
                 "manual_limits": manual_limits,
                 "remove_mt_genes": bool(config.get("remove_mt_genes", False) and "mt" in filtered.var),
                 "excluded_qc": excluded_qc,
+                "filter_candidates": bool(remove_candidates), "excluded_candidates": int(extra.sum()),
                 "rna_review_retained": int(filtered.obs["qc_rna_review"].sum()) if "qc_rna_review" in filtered.obs else 0,
                 "excluded_doublets": adata.n_obs - excluded_qc - filtered.n_obs,
                 "pct_retained": round(pct, 1), "n_genes_after": filtered.n_vars,

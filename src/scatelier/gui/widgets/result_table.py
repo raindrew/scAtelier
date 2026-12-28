@@ -82,6 +82,11 @@ class ResultModel(QAbstractTableModel):
                       "cluster_only": "Cluster only", "unchanged": "Not reviewed"}.get(value, value))
         if key == "names" and role == Qt.DisplayRole:
             return self.rows[index.row()].get("display_name") or value
+        if key == "sorted_review":
+            return t({"revised": "Revised", "discordant": "Conflict: kept", "supported": "Supported",
+                      "insufficient_panel": "Insufficient panel"}.get(value, value))
+        if key == "rare_rule" and value == "sorted:DC2":
+            return t("Sorted reference")
         if key == "rare_rule" and value == "monocyte":
             return t("DC / monocyte conflict")
         if key == "rare_rule" and value.startswith("tissue:"):
@@ -90,8 +95,9 @@ class ResultModel(QAbstractTableModel):
             return t("Original call kept")
         if key in {"rare_markers", "resident_markers"}:
             return value.replace(";", ", ")
-        if role == Qt.DisplayRole and key in {"logfoldchanges", "pvals_adj", "scores", "best_score", "margin",
-                                               "celltypist_confidence", "celltypist_subtype_score", "myeloid_score"}:
+        if role == Qt.DisplayRole and key in {"logfoldchanges", "pvals_adj", "scores", "best_score", "margin", "pass_pct",
+                                               "celltypist_confidence", "celltypist_subtype_score", "myeloid_score",
+                                               "sorted_margin", "doublet_score", "doublet_cross_score"}:
             try:
                 number = float(value)
                 rounded = f"{number:.4g}"
@@ -183,7 +189,13 @@ class ResultTable(QTableView):
         self.clear()
         if output is None:
             return False
-        if module == "s09_markers":
+        if module == "s02_qc":
+            files = artifacts.get("tables") or []
+            allowed = {"qc_reference_retention.csv": "QC by reference"}
+        elif module == "s03_doublets":
+            files = artifacts.get("tables") or []
+            allowed = {"doublet_candidates.csv": "Review candidates"}
+        elif module == "s09_markers":
             files = [artifacts.get("marker_csv")]
             allowed = {"all_markers.csv": "Markers"}
         elif module == "s10_annotation":
@@ -221,12 +233,21 @@ class ResultTable(QTableView):
             return False
         path = self.sources[filename]
         detail = filename in {"celltypist_evidence.csv", "atypical_pairs.csv", "rare_review.csv"}
-        if filename == "rare_review.csv":
+        if filename == "qc_reference_retention.csv":
+            fields = [("sample", "Sample"), ("reference", "Reference group"), ("cells", "Cells"),
+                      ("pass_pct", "Pass (%)"), ("fixed_failed", "Fixed exclusions"),
+                      ("adaptive_only", "Adaptive only"), ("boundary_retained", "Borderline kept")]
+        elif filename == "doublet_candidates.csv":
+            fields = [("cell_id", "Cell ID"), ("sample", "Sample"), ("doublet_score", "Scrublet"),
+                      ("doublet_cross_score", "Pair score")]
+        elif filename == "rare_review.csv":
             after = ("myeloid_label", "Myeloid detail") if self._tissue_review else ("cell_type", "After")
             fields = [("celltypist_label", "Before"), after, ("resident_markers", "Macrophage markers"),
-                      ("rare_rule", "Evidence"),
+                      ("rare_rule", "Evidence"), ("sorted_review", "Sorted reference"),
                       ("rare_markers", "Detected markers"), ("cell_id", "Cell ID"),
                       ("myeloid_prediction", "Tissue prediction"), ("myeloid_score", "Tissue score"),
+                      ("myeloid_initial", "Before comparison"), ("sorted_prediction", "Closest profile"),
+                      ("sorted_margin", "DC2 margin"),
                       ("celltypist_prediction", "Raw prediction"), ("celltypist_confidence", "Original score"),
                       ("celltypist_runner_up", "Runner-up")]
         elif detail:
@@ -274,7 +295,7 @@ class ResultTable(QTableView):
         self.available.emit(True)
         self.empty.setText(t("No cells in this score range."))
         self.empty.setVisible(not model.rows)
-        fit = detail or filename == "subtype_pairs.csv"
+        fit = detail or filename in {"subtype_pairs.csv", "qc_reference_retention.csv"}
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents if fit else QHeaderView.Stretch)
         if not detail:
             self.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)

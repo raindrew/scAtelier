@@ -62,25 +62,37 @@ def retention_audit(obs, batch_key):
     if not known.any():
         return pd.DataFrame(), None
     data = obs.loc[known, ["qc_pass", "qc_rna_review", "qc_adaptive_only"]].copy()
+    data["boundary"] = obs.loc[known, "qc_boundary_review"] if "qc_boundary_review" in obs else False
     data["sample"] = obs.loc[known, batch_key] if batch_key in obs else "all_cells"
     data["reference"] = label.loc[known].astype("string").str.strip()
     summary = data.groupby(["sample", "reference"], observed=True).agg(
         cells=("qc_pass", "size"), passing=("qc_pass", "sum"),
-        high_rna_review=("qc_rna_review", "sum"), adaptive_only=("qc_adaptive_only", "sum")
+        high_rna_review=("qc_rna_review", "sum"), adaptive_only=("qc_adaptive_only", "sum"),
+        boundary_retained=("boundary", "sum"),
     ).reset_index()
     summary["pass_pct"] = 100 * summary.passing / summary.cells
+    summary["fixed_failed"] = summary.cells - summary.passing - summary.adaptive_only
+    summary["fixed_pass_pct"] = 100 * (summary.cells - summary.fixed_failed) / summary.cells
     # Small strata remain visible but are not used for the comparison banner.
-    grouped = summary.loc[summary.cells >= 20].groupby("sample", observed=True).pass_pct
-    gaps = (grouped.max() - grouped.min())[grouped.size() >= 2]
     summary.insert(1, "reference_column", columns[0])
-    return summary, round(float(gaps.max()), 2) if not gaps.empty else None
+    return summary, retention_gap(summary, "pass_pct")
+
+
+def retention_gap(summary, metric):
+    grouped = summary.loc[summary.cells >= 20].groupby("sample", observed=True)[metric]
+    gaps = (grouped.max() - grouped.min())[grouped.size() >= 2]
+    return round(float(gaps.max()), 2) if not gaps.empty else None
 
 
 def recommend_qc(adata, params):
     """Flag cells within each sample and retain the thresholds and reasons."""
     method = params.get("qc_method", "adaptive")
-    if method not in {"adaptive", "strict_adaptive", "manual"}:
+    if method not in {"adaptive", "adaptive_raw", "strict_adaptive", "manual"}:
         raise ValueError(f"Unknown QC method: {method}")
+    soft = method in {"adaptive", "adaptive_raw"}
+    # Normal-consistent MAD for exclusion bounds; preserve the more
+    # sensitive raw MAD for non-destructive high-RNA flags.
+    scale = 1.482602218505602 if method == "adaptive" else 1.0
     n_mads = float(params.get("n_mads", 5))
     if not np.isfinite(n_mads) or n_mads <= 0:
         raise ValueError("MAD distance must be positive.")
@@ -91,7 +103,7 @@ def recommend_qc(adata, params):
     def limits(settings):
         def upper(key, default):
             value = float(settings.get(key, 0))
-            if not cap or (not value and method == "adaptive"):
+            if not cap or (not value and soft):
                 return None
             return value or default
 
@@ -115,6 +127,7 @@ def recommend_qc(adata, params):
     mt_available = "mt" not in adata.var or bool(adata.var["mt"].any())
     fixed_pass = adata.obs["total_counts"].to_numpy(dtype=float) > 0
     high_rna = np.zeros(adata.n_obs, dtype=bool)
+    boundary = np.zeros(adata.n_obs, dtype=bool)
     explicit_high = np.zeros(adata.n_obs, dtype=bool)
     other_failure = ~fixed_pass
     thresholds = []
@@ -131,7 +144,8 @@ def recommend_qc(adata, params):
             values = adata.obs[metric].to_numpy(dtype=float)[indices]
             is_log = metric != "pct_counts_mt"
             available = is_log or mt_available
-            review_only = method == "adaptive" and is_log and cap
+            review_only = soft and is_log and cap
+            raw_bound = np.nan
             hard_upper = high
             if available:
                 fixed_pass[indices] &= np.isfinite(values) & (values >= low)
@@ -146,15 +160,21 @@ def recommend_qc(adata, params):
                 if mad > 0:
                     inv = np.expm1 if is_log else float
                     if is_log:
-                        low = max(low, float(inv(max(0, center - n_mads * mad))))
+                        raw_bound = max(low, float(inv(max(0, center - n_mads * mad))))
+                        low = max(low, float(inv(max(0, center - n_mads * mad * scale))))
+                        boundary[indices] |= values < raw_bound
                     if high is not None or review_only:
-                        upper_value = center + n_mads * mad
+                        if not is_log and available:
+                            raw_bound = min(high, center + n_mads * mad)
+                            boundary[indices] |= values > raw_bound
+                        upper_value = center + n_mads * mad * (1 if review_only else scale)
                         estimate = float(np.expm1(min(upper_value, 709))) if is_log else float(upper_value)
                         high = estimate if review_only and hard_upper is None else min(high, estimate)
             invalid = ~np.isfinite(values)
             below = ~invalid & (values < low)
             above = ~invalid & (values > high) if high is not None else np.zeros_like(invalid)
             thresholds.append({"sample": str(sample), "metric": metric, "lower": low,
+                               "raw_exclusion_bound": raw_bound, "mad_scale": scale,
                                "review_only": review_only,
                                "exclusion_upper": (hard_upper if review_only else high) if available else np.nan,
                                "upper": high if high is not None else np.nan, "upper_enabled": high is not None,
@@ -179,6 +199,7 @@ def recommend_qc(adata, params):
                 reason_bits[index].append("empty_cell")
     adata.obs["qc_pass"] = [not reasons for reasons in reason_bits]
     adata.obs["qc_adaptive_only"] = fixed_pass & ~adata.obs["qc_pass"].to_numpy()
+    adata.obs["qc_boundary_review"] = boundary & adata.obs["qc_pass"].to_numpy()
     adata.obs["qc_high_rna_only"] = high_rna & ~other_failure
     adata.obs["qc_rna_review"] = high_rna & ~other_failure & ~explicit_high & adata.obs["qc_pass"].to_numpy()
     adata.obs["qc_reason"] = [";".join(reasons) for reasons in reason_bits]
@@ -188,6 +209,7 @@ def recommend_qc(adata, params):
         "mt_available": mt_available,
         "batch_key": batch_key,
         "n_mads": n_mads,
+        "mad_scale": scale,
         "thresholds": pd.DataFrame(thresholds),
         "min_cells_per_gene": int(params.get("min_gene_umi", 3)),
         "remove_mt_genes": bool(params.get("remove_mt_genes", False)),
@@ -196,6 +218,7 @@ def recommend_qc(adata, params):
         cells=("qc_pass", "size"), retained=("qc_pass", "sum"), adaptive_only=("qc_adaptive_only", "sum"),
         high_rna_only=("qc_high_rna_only", "sum"),
         rna_review=("qc_rna_review", "sum"),
+        boundary_retained=("qc_boundary_review", "sum"),
     ).reset_index(names="sample")
     summary["flagged"] = summary["cells"] - summary["retained"]
     warnings = []
