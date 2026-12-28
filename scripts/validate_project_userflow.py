@@ -271,7 +271,10 @@ def main():
                 graph = json.loads(bundle.read("results/02-integration/clustering_provenance.json"))
                 assert graph["jobs"] == 1 and graph["partition_sha256"] and graph["edges_sha256"]
                 evidence["clustering"] = graph
-                for name in ("project_snapshot.json", "parameters.json", "result_manifest.json", "analysis_summary.md"):
+                assert "Wilcoxon" in bundle.read("Methods.en.md").decode()
+                assert "标记" in bundle.read("Methods.zh-CN.md").decode()
+                for name in ("project_snapshot.json", "parameters.json", "result_manifest.json", "analysis_summary.md",
+                             "Methods.en.md", "Methods.zh-CN.md"):
                     content = bundle.read(name)
                     assert str(project).encode() not in content and str(source).encode() not in content
                 evidence["portable_export"] = True

@@ -10,8 +10,17 @@ from scatelier.engine.base import BaseModule, StepResult
 from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
+from scatelier.engine.shared.qc import gene_symbols
 from scatelier.engine.shared.samples import apply_sample_defaults
 from scatelier.engine.shared.scanpy_inputs import io
+
+
+def _input_overview(data):
+    return {
+        "n_cells": data.n_obs, "n_genes": data.n_vars,
+        "n_donors": int(data.obs["donor"].nunique()) if "donor" in data.obs else None,
+        "standard_mt_found": any(symbol.lower().startswith("mt-") for symbol in gene_symbols(data)),
+    }
 
 
 @register
@@ -94,7 +103,10 @@ class S01LoadData(BaseModule):
                     if backed is not None:
                         backed.close()
                     return StepResult.fail([f"Cannot open H5AD for on-demand browsing: {exc}"])
-                return StepResult.ok(adata=backed, messages=[f"On-demand data: {backed.n_obs:,} cells, {backed.n_vars:,} genes. Expression layers stay on disk."], artifacts={"n_cells": backed.n_obs, "n_genes": backed.n_vars, "load_mode": "backed", "sample_definitions": samples})
+                return StepResult.ok(
+                    adata=backed, messages=[f"On-demand data: {backed.n_obs:,} cells, {backed.n_vars:,} genes. Expression layers stay on disk."],
+                    artifacts={**_input_overview(backed), "n_samples": 1, "load_mode": "backed", "sample_definitions": samples},
+                )
 
         if progress:
             progress.step_start(len(samples), "Loading samples...")
@@ -182,8 +194,7 @@ class S01LoadData(BaseModule):
             messages=[f"Loaded {len(samples)} samples: {merged.n_obs} cells x {merged.n_vars} genes"],
             artifacts={
                 "n_samples": len(samples),
-                "n_cells": merged.n_obs,
-                "n_genes": merged.n_vars,
+                **_input_overview(merged),
                 "samples": [s.get("name", "") for s in samples],
                 "sample_definitions": samples,
             },

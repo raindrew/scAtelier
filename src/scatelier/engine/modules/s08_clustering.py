@@ -165,11 +165,14 @@ class S08ClusteringUMAP(BaseModule):
         use_rep = "X_harmony" if reuse_harmony else "X_pca"
         provenance = {
             "seed": random_seed, "resolution": float(leiden_res), "iterations": 2,
+            "umap_min_dist": float(umap_min_dist), "umap_spread": float(umap_spread),
             "representation": "BBKNN" if reuse_bbknn else use_rep,
             "search": "reused" if reuse_bbknn else "scanpy_auto",
             "cell_order_sha256": hashlib.sha256(json.dumps(adata.obs_names.tolist()).encode()).hexdigest(),
             "versions": {k: version(k) for k in ("scanpy", "numpy", "scipy", "scikit-learn", "igraph", "pynndescent")},
         }
+        if corrected and batch_info.get("features_sha256"):
+            provenance["features_sha256"] = str(batch_info["features_sha256"])
         if not reuse_bbknn:
             if not reuse_harmony:
                 # Uncorrected PCA must reflect the current expression/HVGs,
@@ -261,6 +264,7 @@ class S08ClusteringUMAP(BaseModule):
                 "resolution": leiden_res,
                 "neighbor_graph": "BBKNN" if reuse_bbknn else use_rep,
                 "clustering_json": str(audit),
+                "clustering": provenance,
                 "neighbor_search": provenance["search"],
                 "cluster_sizes": {str(k): int(v) for k, v in cluster_sizes.items()},
                 "figures": figures,

@@ -65,8 +65,15 @@ def _program_text(message):
     return _saved_text(message)
 
 
+def _compatibility_notice(module, message):
+    return module == "s10_annotation" and message.startswith(("Compatibility: scikit-learn ", "环境兼容：scikit-learn "))
+
+
 def _summary_message(module, message, metrics):
     # Only replace recognized headlines; preserve custom output and diagnostics.
+    if _compatibility_notice(module, message) and metrics.get("sklearn_training"):
+        return t("Compatibility: scikit-learn {trained} (model) / {runtime} (local). Review predictions.").format(
+            trained=metrics["sklearn_training"], runtime=metrics.get("sklearn_runtime", "?"))
     if module == "s10_annotation" and "unassigned_cells" in metrics and "n_cell_types" in metrics:
         if message.startswith(("Mixed clusters:", "混合群")):
             groups = metrics.get("mixed_clusters", [])
@@ -121,6 +128,26 @@ def _summary_message(module, message, metrics):
         return message
 
 
+def _qc_preview(info):
+    counts = info["qc_directions"]
+    rows = []
+    for metric, label in (("total_counts", "Counts"), ("n_genes_by_counts", "Genes"), ("pct_counts_mt", "MT%")):
+        row = counts.get(metric)
+        if not row or (metric == "pct_counts_mt" and not info.get("qc_mt_available", True)):
+            rows.append(f"{t(label)}: " + t("Not available"))
+            continue
+        upper = (f"{row['above_upper']:,}" if metric == "pct_counts_mt" or info.get("cap_high_rna", True)
+                 else t("Off"))
+        rows.append(f"{t(label)}: {row['below_lower']:,} / {upper} / {row['nonfinite']:,}")
+    total = info["n_cells_before"]
+    retained = total - info["n_flagged"]
+    return [
+        t("Would retain {n:,} ({pct:.1f}%). High RNA alone: {high:,}.").format(
+            n=retained, pct=100 * retained / max(1, total), high=info["qc_high_rna_only"]),
+        t("Low / high / invalid (overlap possible)") + "  ·  " + "  ·  ".join(rows),
+    ]
+
+
 def _analysis_notes(module, info):
     lines = []
     if module == "s02_qc" and (info.get("qc_reason_counts") or info.get("qc_mt_available") is False):
@@ -130,11 +157,16 @@ def _analysis_notes(module, info):
         template = ("Flags may overlap: MT% unavailable · genes {genes:,} · counts {total:,}."
                     if info.get("qc_mt_available") is False
                     else "Flags may overlap: MT%{mt} {mito:,} · genes {genes:,} · counts {total:,}.")
-        lines.append(t(template).format(mt=mt, mito=counts.get("pct_counts_mt", 0),
-                     genes=counts.get("n_genes_by_counts", 0), total=counts.get("total_counts", 0)))
+        if info.get("qc_directions"):
+            lines.extend(_qc_preview(info))
+        else:
+            lines.append(t(template).format(mt=mt, mito=counts.get("pct_counts_mt", 0),
+                         genes=counts.get("n_genes_by_counts", 0), total=counts.get("total_counts", 0)))
         if info.get("qc_adaptive_only"):
             lines.append(t("Adaptive limits flagged {n:,} extra cells beyond fixed limits. Review before filtering.").format(
                 n=info["qc_adaptive_only"]))
+    elif module == "s02_qc" and info.get("qc_directions"):
+        lines.extend(_qc_preview(info))
     if module == "s04_filter" and "excluded_qc" in info and "excluded_doublets" in info:
         lines.append(t("Excluded: QC {qc:,} · additional doublets {doublets:,}.").format(
             qc=info["excluded_qc"], doublets=info["excluded_doublets"]))
@@ -144,6 +176,9 @@ def _analysis_notes(module, info):
         lines.append(t("Absolute score order · Top 10 by |log2 FC| per cluster." if info.get("absolute_rank")
                        else "Score order · Top 10 by |log2 FC| per cluster."))
     if module == "s10_annotation" and "unassigned_cells" in info:
+        if info.get("lineage_review_pct", 0) >= 5:
+            lines.append(t("Lineage, precursor or ILC labels: {pct:g}%. Check tissue markers and subtype pairs; labels are not merged.").format(
+                pct=info["lineage_review_pct"]))
         if info.get("atypical_pairs"):
             lines.append(t("Unusual pairs: {n:,} cells differ from the usual broad label for their subtype. Review even high scores.").format(
                 n=info["atypical_pairs"]))
@@ -373,6 +408,8 @@ class AnalysisWorkspace(QWidget):
         if self.module_id == "s19_export":
             if artifacts.get("archive") and not errors:
                 messages = [t("Results archive created."), t("Expression matrices are not included; keep the original project and source files.")]
+                if artifacts.get("methods_en") and artifacts.get("methods_zh"):
+                    messages.insert(1, t("Methods drafts: Methods.en.md and Methods.zh-CN.md"))
             if "archive_files" in metrics:
                 messages.append(t("Step outputs: {outputs} · ZIP files including metadata: {files}").format(
                     outputs=metrics.pop("result_files", 0), files=metrics["archive_files"]))
@@ -383,8 +420,12 @@ class AnalysisWorkspace(QWidget):
 
         lines: list[str] = []
         info = {**artifacts, **metrics}
-        lines.extend(_summary_message(self.module_id, message, info) for message in messages)
-        lines.extend(_analysis_notes(self.module_id, info))
+        notices = []
+        for message in messages:
+            target = notices if _compatibility_notice(self.module_id, message) else lines
+            target.append(_summary_message(self.module_id, message, info))
+        if self.module_id != "s10_annotation":
+            lines.extend(_analysis_notes(self.module_id, info))
         if self.module_id == "s03_doublets" and artifacts.get("qc_excluded"):
             lines.append(t("{count:,} untested cells were flagged by QC. Apply exclusions in Filter Cells.").format(
                 count=artifacts["qc_excluded"]))
@@ -402,11 +443,21 @@ class AnalysisWorkspace(QWidget):
             lines.append(t("Earlier analyses to review:") + " " + "; ".join(notes))
         render = _program_text if self.module_id == "s11_modules" else _saved_text
         for warning in warnings:
+            if (self.module_id == "s10_annotation" and info.get("b_lineage_cells")
+                    and re.match(r"^[\d,]+ (cells were labeled B-cell lineage|个细胞只标注到 B 细胞谱系)", warning)):
+                warning = t("{n:,} cells were labeled B-cell lineage, not B cells. Check subtypes and tissue-specific markers before combining labels.").format(
+                    n=info["b_lineage_cells"])
+            if (self.module_id == "s10_annotation" and "unassigned_cells" in info
+                    and re.fullmatch(r"\d+ (?:cells lacked sufficient model support and remain Unknown\.|个细胞的模型支持不足，保留为 Unknown。)", warning)):
+                warning = t("{n} cells lacked sufficient model support and remain Unknown.").format(n=info["unassigned_cells"])
             if (self.module_id == "s10_annotation" and info.get("sklearn_training")
                     and warning.startswith(("Model trained with scikit-learn ", "模型训练所用 scikit-learn "))):
                 warning = t("Model trained with scikit-learn {trained}; runtime {runtime}. Review predictions.").format(
                     trained=info["sklearn_training"], runtime=info.get("sklearn_runtime", "?"))
             lines.append(f"{t('Warning')}: {render(warning)}")
+        if self.module_id == "s10_annotation":
+            lines.extend(_analysis_notes(self.module_id, info))
+        lines.extend(notices)
         lines.extend([f"{t('Error')}: {t(e)}" for e in errors])
 
         for key, value in artifacts.items():
@@ -421,7 +472,8 @@ class AnalysisWorkspace(QWidget):
         if figure_paths:
             if self._preview_first_figure(figure_paths):
                 self._has_figure = True
-                self.result_summary.setMaximumHeight(108 if self.module_id == "s11_modules" else 72)
+                height = {"s02_qc": 116, "s10_annotation": 166, "s11_modules": 108}.get(self.module_id, 72)
+                self.result_summary.setMaximumHeight(height)
                 self.figure_viewer.setMinimumHeight(220)
                 self.figure_viewer.tools.show()
                 self.figure_viewer.show()

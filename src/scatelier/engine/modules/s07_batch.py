@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -276,6 +277,8 @@ class S07BatchCorrection(BaseModule):
             "before_rep": "X_pca_batch",
             "before_graph": "scatelier_uncorrected_connectivities",
             "dimensions_used": dims_range,
+            "integration_features": int(plot_before.n_vars),
+            "features_sha256": hashlib.sha256(json.dumps(plot_before.var_names.tolist()).encode()).hexdigest(),
             "random_seed": random_seed,
             "backend_version": version("harmonypy" if batch_method == "Harmony" else "bbknn") if correction_performed else "",
             "neighbor_search_backend": adata.uns.get("neighbors", {}).get("params", {}).get("bbknn", {}).get("computation", "scanpy"),

@@ -7,14 +7,15 @@ import numpy as np
 from scipy import sparse
 
 
-def rna_counts_digest(adata):
+def rna_counts_digest(adata, *, matrix=None):
     """Hash ordered IDs and integer RNA counts, independently of file encoding."""
     digest = hashlib.sha256()
     for names in (adata.obs_names, adata.var_names):
         digest.update(json.dumps(names.tolist(), separators=(",", ":")).encode())
     digest.update(np.asarray(adata.shape, dtype="<i8").tobytes())
     # Fixed row blocks are part of the acceptance format; never densify sparse input.
-    matrix = adata.X
+    if matrix is None:
+        matrix = adata.X
     for start in range(0, adata.n_obs, 1024):
         block = sparse.csr_matrix(matrix[start:start + 1024], copy=True)
         values = block.data

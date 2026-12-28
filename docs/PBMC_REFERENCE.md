@@ -83,3 +83,17 @@ holding other normalized expression values fixed. It does not measure accuracy.
   labels are cluster-derived comparators, not experimentally verified truth.
   The 110 reference-only cells are excluded. Neither example establishes
   performance on other donors, platforms or tissues.
+
+## Reading subtype pairs · 亚型对照
+
+`subtype_pairs.csv` counts observed pairs among cells with both labels known.
+Percentages are within each subtype. A usual broad type has more than 50% of
+these cells and at least three cells. This is a review aid, not a hierarchy.
+At 5% or more broad calls containing lineage, precursor, progenitor or the
+exact label ILC (denominator: all analyzed cells), the interface suggests
+checking tissue-specific markers. This is a display heuristic, not a test
+of tissue identity. B-cell lineage is never silently merged into B cells.
+
+亚型对照仅统计两级标签都已知的细胞。同一亚型中，占比超过一半且不少于 3 个细胞
+的大类记为常见组合。谱系、前体或 ILC 标签达到全部分析细胞的 5% 时，界面提示
+结合组织标记复核。该提示不是组织鉴定，也不改写任何标签。

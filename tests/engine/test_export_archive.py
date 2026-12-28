@@ -112,6 +112,8 @@ def test_export_keeps_step_and_attempt_diagnostics_local(project, include_params
     original = manifest.read_bytes()
     assert original.count(b"private-record") >= 3
     with zipfile.ZipFile(run(project, include_params=include_params).artifacts["archive"]) as archive:
+        for name in ("Methods.en.md", "Methods.zh-CN.md"):
+            assert (name in archive.namelist()) == include_params
         assert all(b"private-record" not in archive.read(name) for name in archive.namelist())
         snapshot = json.loads(archive.read("project_snapshot.json"))
         assert snapshot["step_results"]["s14_gsea"]["error_count"] == 1
@@ -119,6 +121,56 @@ def test_export_keeps_step_and_attempt_diagnostics_local(project, include_params
         attempt = snapshot["plugin_data"][ATTEMPTS]["s09_markers"]
         assert attempt == {"status": "failed", "error_count": 1}
     assert manifest.read_bytes() == original
+
+
+def test_methods_use_completed_results_not_current_settings_or_untrusted_text(project):
+    project.record_step_result("s01_load", StepResult.ok(artifacts={
+        "n_cells": 8268, "n_samples": 2, "n_donors": 8, "samples": ["private-input"],
+    }))
+    project.record_step_result("s02_qc", StepResult.ok(artifacts={
+        "n_cells_before": 8268, "n_flagged": 179, "cap_high_rna": False,
+        "qc_ranges": {"total_counts": {"lower": [20, 50]}}, "qc_method": "adaptive",
+    }), params={"cap_high_rna": True})
+    project.record_step_result("s04_filter", StepResult.ok(artifacts={
+        "filter_mode": "manual", "manual_limits": {"min_genes": 99, "min_counts": 45, "max_counts": 999},
+        "n_after": 8041, "excluded_qc": 227, "excluded_doublets": 0, "filter_doublets": False,
+    }))
+    project.record_step_result("s07_batch", StepResult.ok(artifacts={
+        "batch_method": "Harmony", "batch_status": "correction_failed", "correction_performed": False,
+    }, warnings=["private-input"]))
+    project.record_step_result("s10_annotation", StepResult.ok(artifacts={
+        "method": "celltypist", "reference_models": [{"model": "private-input",
+        "model_sha256": "private-input", "sklearn_training": "1.2 private-input", "min_confidence": "private-input"}],
+    }))
+    project.save_project_file()
+    result = run(project)
+    with zipfile.ZipFile(result.artifacts["archive"]) as archive:
+        files = {item["path"]: item for item in json.loads(archive.read("result_manifest.json"))["files"]}
+        for lang in ("en", "zh"):
+            path = Path(result.artifacts["methods_" + lang])
+            doc = archive.read(path.name).decode()
+            assert path.read_text() == doc and sha256(path) == files[path.name]["sha256"]
+            assert "private-input" not in doc and "Harmony" not in doc
+            assert "20–50" in doc and "8041" in doc and "179" in doc and "genes ≥ 99" in doc
+            assert ("No upper limits" if lang == "en" else "均不设上限") in doc
+            assert ("correction failed" if lang == "en" else "校正失败") in doc
+
+
+def test_methods_reuse_bbknn_and_ignore_stale_or_failed_modules():
+    from scatelier.engine.methods import render_methods
+
+    def step(**fields):
+        return {"status": "success", "artifacts": fields}
+
+    snapshot = {"completed_steps": ["s08_clustering", "s05_normalize", "s09_markers"], "step_results": {
+        "s08_clustering": step(n_clusters=15, clustering={"representation": "BBKNN", "partition_sha256": "a" * 64}),
+        "s07_batch": step(batch_method="Harmony", correction_performed=True),
+        "s05_normalize": {"status": "failed", "artifacts": {"n_hvg": 4567}},
+        "s09_markers": step(gene_scope="skipped_single_cluster"),
+    }}
+    text = render_methods(snapshot, {}, lang="en")
+    assert "reused the BBKNN graph" in text and "k=" not in text and "a" * 64 in text
+    assert all(value not in text for value in ("4567", "Harmony", "Wilcoxon"))
 
 
 def test_export_retains_assistant_status_without_conversation(project):

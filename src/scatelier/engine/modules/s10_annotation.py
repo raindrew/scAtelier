@@ -309,8 +309,15 @@ class S10Annotation(BaseModule):
                 subtype.rename_axis("cell_type").to_frame("n_cells").assign(
                     pct=(100 * subtype / adata.n_obs).round(1)).to_csv(f"{ann_dir}/subtype_summary.csv")
                 all_tables.append("subtype_summary.csv")
-                atypical = subtype_review(labels, adata.obs["celltypist_subtype"])
+                atypical, pairs = subtype_review(labels, adata.obs["celltypist_subtype"], include_counts=True)
+                if not pairs.empty:
+                    pairs.to_csv(f"{ann_dir}/subtype_pairs.csv", index=False)
+                    all_tables.append("subtype_pairs.csv")
                 review["atypical_pairs"] = len(atypical)
+                # Review cue only. Reference names do not identify the source tissue.
+                ambiguous = labels.astype(str).str.contains(r"lineage|progenitor|precursor|^ILC$", case=False)
+                review["lineage_review_cells"] = int(ambiguous.sum())
+                review["lineage_review_pct"] = round(100 * float(ambiguous.mean()), 2)
                 lineage_count = int(labels.eq("B-cell lineage").sum())
                 if lineage_count:
                     review["b_lineage_cells"] = lineage_count
@@ -319,13 +326,16 @@ class S10Annotation(BaseModule):
             review["rare_labels"] = {str(k): int(n) for k, n in frequencies.items() if k != "Unknown" and 0 < n <= 3}
             breakdown.to_csv(f"{ann_dir}/cluster_composition.csv", index=False)
             info = dict(adata.uns["scatelier_annotation"])
+            review["reference_models"] = [
+                {k: m[k] for k in ("model", "model_sha256", "celltypist_version", "min_confidence",
+                                   "sklearn_training", "sklearn_runtime") if k in m}
+                for m in (info, info.get("subtype_model")) if m
+            ]
             versions = sorted({m["sklearn_training"] for m in (info, info.get("subtype_model", {}))
                                if "sklearn_training" in m})
             if versions:
                 review["sklearn_training"] = ", ".join(versions)
                 review["sklearn_runtime"] = info["sklearn_runtime"]
-                warnings.append(t("Model trained with scikit-learn {trained}; runtime {runtime}. Review predictions.").format(
-                    trained=review["sklearn_training"], runtime=review["sklearn_runtime"]))
             info["rare_labels"] = review["rare_labels"]
             if method == "pbmc_reference":
                 info["atypical_pairs"] = review["atypical_pairs"]
@@ -454,6 +464,9 @@ class S10Annotation(BaseModule):
             if mixed:
                 messages.append(t("Mixed clusters: {count} (IDs: {groups}). Per-cell labels retained.").format(
                     count=len(mixed), groups=", ".join(map(str, mixed))))
+        if "sklearn_training" in review:
+            messages.append(t("Compatibility: scikit-learn {trained} (model) / {runtime} (local). Review predictions.").format(
+                trained=review["sklearn_training"], runtime=review["sklearn_runtime"]))
         return StepResult.ok(
             adata=adata,
             messages=messages,

@@ -169,6 +169,7 @@ class S03DoubletDetection(BaseModule):
             "neighbor_search": "sklearn_exact",
         }
         artifacts = {
+            "expected_doublet_rate": expected_rate,
             "total_doublets": total_doublets, "tested_cells": tested,
             "qc_excluded": int((statuses == "qc_excluded").sum()),
             "untested_cells": int(adata.n_obs - tested),

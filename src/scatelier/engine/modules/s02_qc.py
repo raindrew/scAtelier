@@ -440,6 +440,7 @@ class S02QC(BaseModule):
             "qc_method": ParamDefinition("qc_method", "QC Method", "choice", "adaptive", choices=["adaptive", "manual"]),
             "species": ParamDefinition("species", "Species", "choice", "human", choices=["human", "mouse", "rat", ""]),
             "max_mt_percent": ParamDefinition("max_mt_percent", "Max MT%", "float", 22.0, 0.1, 100.0),
+            "cap_high_rna": ParamDefinition("cap_high_rna", "RNA upper limits", "bool", True),
             "n_mads": ParamDefinition("n_mads", "MAD Distance", "float", 5.0, 2.0, 10.0, advanced=True),
             "qc_batch_key": ParamDefinition("qc_batch_key", "QC Sample Column", "str", "sample", advanced=True),
             "min_ncount": ParamDefinition("min_ncount", "Min nCount", "int", 500, 0, 100000, advanced=True),
@@ -456,6 +457,7 @@ class S02QC(BaseModule):
         import json
 
         from scatelier.engine.shared.qc import count_source, gene_symbols, recommend_qc
+        from scatelier.engine.shared.expression import rna_counts_digest
 
         params = params or {}
         try:
@@ -522,7 +524,21 @@ class S02QC(BaseModule):
         qc_dir = ensure_dir(f"{output_dir}/01-qc")
         ad.obs.drop(columns=["ambient_raw_path"], errors="ignore").to_csv(f"{qc_dir}/qc_cell_metrics.csv")
         summary.to_csv(f"{qc_dir}/qc_sample_summary.csv", index=False)
-        ad.uns["scatelier_qc"]["thresholds"].to_csv(f"{qc_dir}/qc_thresholds.csv", index=False)
+        thresholds = ad.uns["scatelier_qc"]["thresholds"]
+        thresholds.to_csv(f"{qc_dir}/qc_thresholds.csv", index=False)
+        directions = thresholds.groupby("metric")[["below_lower", "above_upper", "nonfinite"]].sum()
+        ranges = {
+            metric: {
+                side: [float(values.min()), float(values.max())]
+                for side in ("lower", "upper") if not (values := group[side].dropna()).empty
+            }
+            for metric, group in thresholds.loc[thresholds.available].groupby("metric")
+        }
+        # QC tolerates small deviations from integers; never hash rounded values as original counts.
+        try:
+            digest = rna_counts_digest(ad, matrix=ad.layers[layer] if layer else ad.X)
+        except ValueError:
+            digest = None
         ad.uns["scatelier_qc"]["count_source"] = layer or "X"
 
         fig, axes = _new_subplots(1, 3 if mt_available else 2, figsize=(13.5 if mt_available else 9, 5))
@@ -573,6 +589,13 @@ class S02QC(BaseModule):
                 "n_genes_before": ad.n_vars, "n_genes_after": ad.n_vars,
                 "n_flagged": n_flagged, "pct_removed": 0.0,
                 "qc_reason_counts": dict(reasons),
+                "qc_directions": directions.to_dict("index"),
+                "qc_ranges": ranges,
+                "qc_high_rna_only": int(ad.obs["qc_high_rna_only"].sum()),
+                "cap_high_rna": ad.uns["scatelier_qc"]["cap_high_rna"],
+                "qc_n_mads": ad.uns["scatelier_qc"]["n_mads"],
+                "qc_groups": len(summary),
+                "rna_sha256": digest,
                 "qc_mt_available": mt_available,
                 "qc_mt_upper": float(mt_limits.iloc[0]) if mt_available and mt_limits.nunique() == 1 else None,
                 "qc_adaptive_only": int(ad.obs["qc_adaptive_only"].sum()),

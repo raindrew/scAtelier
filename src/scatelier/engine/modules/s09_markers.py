@@ -244,6 +244,7 @@ class S09MarkerGenes(BaseModule):
                 "unique_markers": int(marker_df["names"].nunique()),
                 "absolute_rank": not only_pos,
                 "n_rank_genes": int(selected_gene_count),
+                "marker_settings": settings,
                 "gene_scope": selected_scope,
                 "marker_csv": marker_csv,
                 "top_markers_csv": top_csv,

@@ -18,6 +18,7 @@ ANNOTATION_TABLES = {
     "subtype_summary.csv": "Reference subtypes",
     "celltypist_evidence.csv": "Individual cells",
     "atypical_pairs.csv": "Unusual pairs",
+    "subtype_pairs.csv": "Subtype and broad type",
 }
 
 
@@ -200,6 +201,9 @@ class ResultTable(QTableView):
                       ("celltypist_subtype_score", "Subtype score"), ("celltypist_runner_up", "Runner-up")]
             if filename == "atypical_pairs.csv":
                 fields.insert(2, ("usual_broad_label", "Usual for subtype"))
+        elif filename == "subtype_pairs.csv":
+            fields = [("subtype", "Reference subtypes"), ("broad", "Broad types"),
+                      ("cells", "Cells"), ("pct", "Within subtype (%)")]
         elif filename == "all_markers.csv":
             fields = [("group", "Cluster"), ("names", "Gene"), ("logfoldchanges", "log2 FC"),
                       ("pvals_adj", "Adjusted P"), ("scores", "Score")]
@@ -223,7 +227,8 @@ class ResultTable(QTableView):
         self.available.emit(True)
         self.empty.setText(t("No cells in this score range."))
         self.empty.setVisible(not model.rows)
-        self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents if detail else QHeaderView.Stretch)
+        fit = detail or filename == "subtype_pairs.csv"
+        self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents if fit else QHeaderView.Stretch)
         if not detail:
             self.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.horizontalHeader().setMaximumSectionSize(270)

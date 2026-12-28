@@ -129,6 +129,41 @@ def test_qc_translates_both_fresh_and_reopened_headlines(material_window, monkey
     assert messages[0].startswith("QC preview:")
 
 
+def test_qc_cap_restore_and_preview(material_window, monkeypatch):
+    monkeypatch.setattr(i18n, "_current_language", "zh")
+    window = material_window
+    window.context.params["s02_qc"] = {"cap_high_rna": False}
+    window._set_context(window.context, "Restore")
+    page = window._pages["s02_qc"]
+    fields = page._param_editor._widgets
+    page._param_editor._advanced_toggle.setChecked(True)
+    assert not fields["cap_high_rna"].isChecked()
+    for name in ("max_ncount", "max_nfeature"):
+        assert fields[name].parentWidget().isHidden()
+    fields["cap_high_rna"].click()
+    for name in ("max_ncount", "max_nfeature"):
+        assert not fields[name].parentWidget().isHidden()
+    page._workspace.set_results(StepResult.ok(artifacts={
+        "n_cells_before": 100, "n_flagged": 4, "qc_high_rna_only": 0,
+        "qc_mt_available": False, "cap_high_rna": False,
+        "qc_directions": {"total_counts": {"below_lower": 3, "above_upper": 0, "nonfinite": 1}},
+    }))
+    preview = page._workspace.result_summary.toPlainText()
+    assert "预计保留 96" in preview and "总计数: 3 / 关 / 1" in preview and "MT%: 不可用" in preview
+
+
+def test_reopened_compatibility_notice_is_not_an_annotation_warning(material_window, monkeypatch):
+    monkeypatch.setattr(i18n, "_current_language", "zh")
+    ws = material_window._pages["s10_annotation"]._workspace
+    ws.set_results(StepResult.ok(
+        messages=["Compatibility: scikit-learn 0.24.1 (model) / 1.9.0 (local). Review predictions."],
+        warnings=["54 cells lacked sufficient model support and remain Unknown."],
+        artifacts={"unassigned_cells": 54, "sklearn_training": "0.24.1", "sklearn_runtime": "1.9.0"},
+    ))
+    text = ws.result_summary.toPlainText()
+    assert text.count("警告:") == 1 and text.index("54 个细胞的模型支持不足") < text.index("环境兼容：")
+
+
 def test_figure_picker_and_ambient_correction_share_space(material_window, tmp_path):
     from PySide6.QtGui import QImage
     material_window._navigate_to_page("s02_qc")
@@ -376,11 +411,15 @@ def test_unusual_pairs_are_not_hidden_by_score_filter(material_window, tmp_path,
     ws = material_window._pages["s10_annotation"]._workspace
     detail = tmp_path / "outputs/celltypist_evidence.csv"
     review = detail.with_name("atypical_pairs.csv")
+    pairs = detail.with_name("subtype_pairs.csv")
+    pairs.write_text("subtype,broad,cells,pct,usual\nMemory,B,5,83.33,True\nMemory,T,1,16.67,False\n")
     detail.write_text("cell_id,cell_type,celltypist_confidence\na,T,0.9999995\n")
     review.write_text("cell_id,cell_type,celltypist_confidence,usual_broad_label\na,T,0.9999995,B\n")
-    ws.set_results(StepResult.ok(artifacts={"tables": [str(detail), str(review)], "atypical_pairs": 1,
+    ws.set_results(StepResult.ok(artifacts={"tables": [str(detail), str(review), str(pairs)], "atypical_pairs": 1,
+                                             "lineage_review_pct": 5.0,
                                              "unassigned_cells": 0}))
     assert "待复核组合" in ws.result_summary.toPlainText()
+    assert "未自动合并" in ws.result_summary.toPlainText()
     index = ws.table.model().index(0, 2)
     assert index.data() == ">0.9999" and index.data(Qt.ToolTipRole) == "0.9999995"
     ws.table.limit.setValue(.8)
@@ -388,6 +427,9 @@ def test_unusual_pairs_are_not_hidden_by_score_filter(material_window, tmp_path,
     ws.table.choice.activated.emit(1)
     assert ws.table.limit.isHidden() and not ws.table.filtered_cells()
     assert ws.table.model().rowCount() == 1 and ws.table.model().index(0, 2).data() == "B"
+    ws.table.choice.activated.emit(2)
+    assert ws.table.model().rowCount() == 2 and ws.table.model().index(0, 0).data() == "Memory"
+    assert ws.table.limit.isHidden() and ws.table.choice.currentText() == "亚型与大类对照"
     assert not ws.save_table.text()
     ws.table.choice.activated.emit(0)
     assert ws.table.empty.isVisible() and ws.table.filtered_cells()

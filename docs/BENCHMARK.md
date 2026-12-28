@@ -97,3 +97,39 @@ a reference, not error-free truth. No claim about subtypes or other tissues.
 仅看留存细胞会高估完整流程的表现。自适应质控在留存细胞上略优，但若把过滤掉的
 有标签细胞也算入分母，命中率反而低 2 个百分点。请按供体和细胞类型检查被排除的群体。
 该对照不证明跨组织、亚型或临床准确性。详见[方法与限制](ANNOTATION_RELIABILITY.md#cross-platform-check)。
+
+## 4. Joint analysis · 多文库联合分析
+
+Mac, local engine, two runs per arm. Unlike section 3, subset the Hao data to
+day zero **before** QC. Load L1 (4,516 cells) and E2L1 (3,752) as separate
+samples, join donor and ADT-derived labels by cell ID, and use the sample as
+the batch. These are eight distinct donors, four per library with no overlap.
+Adaptive QC (5 MAD) flagged 221 cells; disabling just the upper RNA limits
+rescued 42. In the default arm, Scrublet tested 8,047 cells and flagged 17.
+All three workflows retained the same 8,030 cells and 18,933 genes.
+
+| Workflow | Leiden clusters | Same class | Cross-library within class |
+|---|---:|---:|---:|
+| Uncorrected PCA | 18 | 98.08% | 3.89% |
+| Harmony | 17 | 97.82% | 25.37% |
+| BBKNN graph | 15 | 97.32% | 57.28% |
+
+Use the defaults through PBMC reference annotation (30 dimensions, Leiden 0.5,
+seed 0). Count nonzero directed connectivity entries without weighting; keep
+edges with both endpoints in the 6,985 protein-labeled cells. The final column
+conditions on the two classes being equal. These descriptive graph measures
+are not accuracy estimates. The same per-cell broad and subtype calls were
+recovered across arms; partitions repeated within each arm. The reference
+classifier does not use these graphs. The RNA upper-limit comparison stops
+at preview and is not a fourth clustering run.
+
+按细胞编号核对后，三条路径留存的细胞、参考模型大类和亚型完全相同；每条路径两次运行的分群
+结果一致。表内两列比例分别表示有蛋白标签的邻接边中同类的比例，以及同类边内跨文库的比例。
+供体与文库混杂，BBKNN 又主动构造跨批次邻域，不能仅凭混合比例选择方法或声称校正更准确。
+上限开关对照只做到质控预览。此处先取第 0 天再质控，与先过滤完整文库的结果不能直接比较。
+
+Granja regression: PBMC (7,228 retained) and bone marrow (6,103 retained)
+matched prior per-cell clusters and both label levels after ID alignment.
+Both lacked matched mitochondrial genes; MT% was unavailable, not zero.
+All 321 marrow B-cell lineage calls remained distinct from B cells.
+这是回归一致性检查，不代表参考模型在骨髓中的准确率。详见[亚型对照](PBMC_REFERENCE.md)。

@@ -135,6 +135,15 @@ Create a separate project on **Home**, then select **Project Setup** to load
 comparisons. Review QC before filtering. Branch a project to compare settings
 and reopen the whole folder to resume. A results ZIP is not a project backup.
 
+QC separates low, high and invalid measurements. Counts overlap; **High RNA alone**
+counts distinct cells flagged only by upper limits on counts or genes. Compare a
+branch without these limits before deciding whether to keep high-RNA cells.
+
+**Export Results** includes `Methods.en.md` and `Methods.zh-CN.md` with the
+parameter snapshot by default. These drafts describe recorded steps through
+annotation, not every downstream analysis. Review warnings and add study design,
+citations and missing details. Other files in the ZIP can contain identifiers.
+
 - **Upgrading:** back up the full project and original inputs. Keep on-demand files available. For older projects without a pre-filter checkpoint, return to a pre-filter branch or reimport raw counts. Recompute unverified reference overlays.
 - **Scale:** a sampled reference and projection are not all-cell clustering. See [large-data checks](docs/MILLION_CELL_VALIDATION.md).
 - **Optional methods:** [PBMC reference labels](docs/PBMC_REFERENCE.md) need separate weights. R tools such as SoupX and CellChat are installed separately. See [methods and validation](docs/FEATURES.md).

@@ -651,6 +651,7 @@ class SetupPage(BasePage):
             t("Loaded {cells} cells, {genes} genes in {samples} sample(s).").format(
                 cells=f"{n_cells:,}", genes=f"{n_genes:,}", samples=len(samples))
             + self._load_time(getattr(result, "metrics", {}))
+            + self._mt_hint(getattr(result, "artifacts", {}))
             + ("\n" + t("On-demand browsing; keep the source file available.") if getattr(result.adata, "isbacked", False) else "")
         )
         sample_names = [sample.get("name", "?") for sample in samples]
@@ -663,6 +664,12 @@ class SetupPage(BasePage):
         for callback in ("_refresh_nav_status", "_refresh_project_home", "_update_workflow_tip"):
             if hasattr(window, callback):
                 getattr(window, callback)()
+
+    @staticmethod
+    def _mt_hint(artifacts):
+        if artifacts.get("standard_mt_found") is False:
+            return "\n" + t("No MT-/mt- symbols found. Check gene names and the MT pattern in QC.")
+        return ""
 
     def _on_load_error(self, error: str):
         from PySide6.QtWidgets import QMessageBox
@@ -709,7 +716,8 @@ class SetupPage(BasePage):
             self._load_status.setStyleSheet("color: #248a3d; font-size: 13px; padding: 8px 0;")
             self._load_status.setText(t("Data loaded: {cells} cells, {genes} genes.").format(
                 cells=f"{context.adata.n_obs:,}", genes=f"{context.adata.n_vars:,}")
-                + self._load_time(context.step_results.get("s01_load", {}).get("metrics", {})))
+                + self._load_time(context.step_results.get("s01_load", {}).get("metrics", {}))
+                + self._mt_hint(context.step_results.get("s01_load", {}).get("artifacts", {})))
 
     def get_params(self) -> dict[str, Any]:
         return {
@@ -849,6 +857,15 @@ class QCPage(AnalysisPage):
         super().__init__("s02_qc", parent)
         from scatelier.engine.modules.s02_ambient import S02AmbientRNA
         from scatelier.gui.widgets.param_editor import ParamEditor
+
+        def refresh_limits():
+            editor = self._param_editor
+            enabled = editor._widgets["cap_high_rna"].isChecked()
+            for key in ("max_ncount", "max_nfeature"):
+                editor.set_field_visible(key, enabled)
+
+        self._param_editor._widgets["cap_high_rna"].toggled.connect(refresh_limits)
+        self._param_editor.values_restored.connect(refresh_limits)
 
         toggle = QToolButton()
         toggle.setText(t("Ambient RNA Correction (optional)"))

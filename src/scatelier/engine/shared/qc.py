@@ -52,13 +52,22 @@ def recommend_qc(adata, params):
     n_mads = float(params.get("n_mads", 5))
     if not np.isfinite(n_mads) or n_mads <= 0:
         raise ValueError("MAD distance must be positive.")
-    limits = {
-        "total_counts": (float(params.get("min_ncount", 500)), float(params.get("max_ncount", 50000))),
-        "n_genes_by_counts": (float(params.get("min_nfeature", 200)), float(params.get("max_nfeature", 8100))),
-        "pct_counts_mt": (0.0, float(params.get("max_mt_percent", 22))),
-    }
-    if any(not np.isfinite([lo, hi]).all() or lo >= hi for lo, hi in limits.values()):
-        raise ValueError("Each QC lower threshold must be smaller than its upper threshold.")
+    cap = params.get("cap_high_rna", True)
+    if not isinstance(cap, (bool, np.bool_)):
+        raise ValueError("cap_high_rna must be a boolean.")
+
+    def limits(settings):
+        bounds = {
+            "total_counts": (float(settings.get("min_ncount", 500)), float(settings.get("max_ncount", 50000)) if cap else None),
+            "n_genes_by_counts": (float(settings.get("min_nfeature", 200)), float(settings.get("max_nfeature", 8100)) if cap else None),
+            "pct_counts_mt": (0.0, float(settings.get("max_mt_percent", 22))),
+        }
+        if any(not np.isfinite(lo) or lo < 0 or (hi is not None and (not np.isfinite(hi) or lo >= hi))
+               for lo, hi in bounds.values()):
+            raise ValueError("Each QC lower threshold must be smaller than its upper threshold.")
+        return bounds
+
+    default_limits = limits(params)
     batch_key = validate_sample_column(adata, params)
     batches = (
         adata.obs[batch_key].astype("string").fillna("Unknown").astype(str).to_numpy()
@@ -67,18 +76,14 @@ def recommend_qc(adata, params):
     reason_bits = [[] for _ in range(adata.n_obs)]
     mt_available = "mt" not in adata.var or bool(adata.var["mt"].any())
     fixed_pass = adata.obs["total_counts"].to_numpy(dtype=float) > 0
+    high_rna = np.zeros(adata.n_obs, dtype=bool)
+    other_failure = ~fixed_pass
     thresholds = []
     small_samples = []
     for sample in pd.unique(batches):
         indices = np.flatnonzero(batches == sample)
-        local_params = {**params, **params.get("_sample_qc_params", {}).get(str(sample), {})}
-        sample_limits = {
-            "total_counts": (float(local_params.get("min_ncount", 500)), float(local_params.get("max_ncount", 50000))),
-            "n_genes_by_counts": (float(local_params.get("min_nfeature", 200)), float(local_params.get("max_nfeature", 8100))),
-            "pct_counts_mt": (0.0, float(local_params.get("max_mt_percent", 22))),
-        }
-        if any(not np.isfinite([lo, hi]).all() or lo >= hi for lo, hi in sample_limits.values()):
-            raise ValueError(f"Invalid QC limits for sample '{sample}'.")
+        overrides = params.get("_sample_qc_params", {}).get(str(sample), {})
+        sample_limits = limits({**params, **overrides}) if overrides else default_limits
         adaptive = method == "adaptive" and len(indices) >= 20
         if method == "adaptive" and not adaptive:
             small_samples.append(str(sample))
@@ -87,7 +92,9 @@ def recommend_qc(adata, params):
             is_log = metric != "pct_counts_mt"
             available = is_log or mt_available
             if available:
-                fixed_pass[indices] &= np.isfinite(values) & (values >= low) & (values <= high)
+                fixed_pass[indices] &= np.isfinite(values) & (values >= low)
+                if high is not None:
+                    fixed_pass[indices] &= values <= high
             if adaptive:
                 transformed = np.log1p(values) if is_log else values
                 finite = transformed[np.isfinite(transformed)]
@@ -98,16 +105,21 @@ def recommend_qc(adata, params):
                     inv = np.expm1 if is_log else float
                     if is_log:
                         low = max(low, float(inv(max(0, center - n_mads * mad))))
-                    high = min(high, float(inv(center + n_mads * mad)))
+                    if high is not None:
+                        high = min(high, float(inv(center + n_mads * mad)))
             invalid = ~np.isfinite(values)
             below = ~invalid & (values < low)
-            above = ~invalid & (values > high)
-            thresholds.append({"sample": str(sample), "metric": metric, "lower": low, "upper": high,
+            above = ~invalid & (values > high) if high is not None else np.zeros_like(invalid)
+            thresholds.append({"sample": str(sample), "metric": metric, "lower": low,
+                               "upper": high if high is not None else np.nan, "upper_enabled": high is not None,
                                "available": available, "below_lower": int(below.sum()) if available else 0,
                                "above_upper": int(above.sum()) if available else 0,
                                "nonfinite": int(invalid.sum()) if available else 0})
             if not available:
                 continue
+            if is_log:
+                high_rna[indices] |= above
+            other_failure[indices] |= invalid | below | (above if not is_log else False)
             failed = invalid | below | above
             for local in np.flatnonzero(failed):
                 reason_bits[indices[local]].append(metric)
@@ -116,9 +128,11 @@ def recommend_qc(adata, params):
                 reason_bits[index].append("empty_cell")
     adata.obs["qc_pass"] = [not reasons for reasons in reason_bits]
     adata.obs["qc_adaptive_only"] = fixed_pass & ~adata.obs["qc_pass"].to_numpy()
+    adata.obs["qc_high_rna_only"] = high_rna & ~other_failure
     adata.obs["qc_reason"] = [";".join(reasons) for reasons in reason_bits]
     adata.uns["scatelier_qc"] = {
         "method": method,
+        "cap_high_rna": bool(cap),
         "mt_available": mt_available,
         "batch_key": batch_key,
         "n_mads": n_mads,
@@ -127,7 +141,8 @@ def recommend_qc(adata, params):
         "remove_mt_genes": bool(params.get("remove_mt_genes", False)),
     }
     summary = adata.obs.assign(_qc_sample=batches).groupby("_qc_sample", observed=True).agg(
-        cells=("qc_pass", "size"), retained=("qc_pass", "sum"), adaptive_only=("qc_adaptive_only", "sum")
+        cells=("qc_pass", "size"), retained=("qc_pass", "sum"), adaptive_only=("qc_adaptive_only", "sum"),
+        high_rna_only=("qc_high_rna_only", "sum"),
     ).reset_index(names="sample")
     summary["flagged"] = summary["cells"] - summary["retained"]
     warnings = []

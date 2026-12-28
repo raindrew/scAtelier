@@ -93,6 +93,27 @@ def test_qc_reports_extra_adaptive_exclusions_without_double_counting():
     assert not data.obs.qc_adaptive_only.any()
 
 
+@pytest.mark.parametrize("method", ["adaptive", "manual"])
+def test_high_rna_limit_toggle_is_specific_and_deduplicated(method):
+    data = counts_data()
+    data.obs["total_counts"] = np.r_[np.arange(1000, 1025), 90000, 90000, np.inf, 1, 2400]
+    data.obs["n_genes_by_counts"] = np.r_[np.arange(380, 405), 9000, 9000, 9000, 9000, 400]
+    data.obs["pct_counts_mt"] = np.r_[np.repeat(2., 26), 90, 2, 2, 2]
+    params = {"qc_method": method}
+    summary, _ = recommend_qc(data, params)
+    expected = data.obs.qc_pass | data.obs.qc_high_rna_only
+    assert summary.high_rna_only.sum() == (2 if method == "adaptive" else 1)
+    assert not data.obs.qc_high_rna_only.iloc[26:29].any()
+    recommend_qc(data, {**params, "cap_high_rna": False})
+    pd.testing.assert_series_equal(data.obs.qc_pass, expected, check_names=False)
+    assert not data.obs.qc_high_rna_only.any()
+    limits = data.uns["scatelier_qc"]["thresholds"].set_index("metric")
+    assert limits.loc["pct_counts_mt", "above_upper"] == 1
+    assert limits.loc["total_counts", "nonfinite"] == 1
+    assert pd.isna(limits.loc["n_genes_by_counts", "upper"])
+    assert not limits.loc["total_counts", "upper_enabled"]
+
+
 def test_no_mt_symbols_is_not_zero_mt_and_manual_counts_filter_still_works(tmp_path):
     from scatelier.engine.modules.s06_cell_cycle import S06CellCycle
     data = counts_data()
@@ -121,9 +142,13 @@ def test_zero_mad_uses_hard_limits_without_flagging_constant_population():
 
 
 def test_qc_uses_count_layer_with_ensembl_gene_names(tmp_path):
+    from scatelier.engine.modules.s01_load import _input_overview
+
     data = counts_data()
     data.var["gene_symbols"] = data.var_names
     data.var_names = [f"ENSG{i}" for i in range(data.n_vars)]
+    assert _input_overview(data)["standard_mt_found"]
+    assert not _input_overview(data[:, ~data.var.gene_symbols.str.lower().str.startswith("mt-")])["standard_mt_found"]
     data.layers["counts"] = data.X.copy()
     data.X = data.X.astype(float)
     data.X.data = np.log1p(data.X.data)

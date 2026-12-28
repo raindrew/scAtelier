@@ -163,7 +163,7 @@ def predict(data, model, threshold, majority_voting=False, block_size=2048):
     return pd.concat(blocks), info
 
 
-def subtype_review(broad, subtype):
+def subtype_review(broad, subtype, *, include_counts=False):
     """Flag unusual label pairs within this run, never infer a biological hierarchy."""
     pairs = pd.DataFrame({"broad": broad, "subtype": subtype})
     pairs = pairs.loc[~pairs.isin(["Unknown", ""]).any(axis=1)].dropna()
@@ -171,7 +171,12 @@ def subtype_review(broad, subtype):
     totals = counts.groupby("subtype", observed=True)["cells"].transform("sum")
     majority = counts[(counts.cells >= 3) & (2 * counts.cells > totals)]
     usual = pairs.subtype.map(majority.set_index("subtype").broad)
-    return usual[usual.notna() & usual.astype(str).ne(pairs.broad.astype(str))]
+    unusual = usual[usual.notna() & usual.astype(str).ne(pairs.broad.astype(str))]
+    if not include_counts:
+        return unusual
+    counts["pct"] = (100 * counts.cells / totals).round(2)
+    counts["usual"] = counts.index.isin(majority.index)
+    return unusual, counts.sort_values(["subtype", "cells", "broad"], ascending=[True, False, True])
 
 
 def cluster_summary(clusters, labels):

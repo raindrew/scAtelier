@@ -78,6 +78,11 @@ def test_review_table_preserves_original_predictions(sample, monkeypatch, tmp_pa
     assert unusual.cell_type.tolist() == ["Plasma"]
     assert sample.obs.loc["cell9", "cell_type"] == "Plasma"
     assert unusual.celltypist_subtype.tolist() == ["Memory"]
+    pairs = pd.read_csv(out / "subtype_pairs.csv")
+    memory = pairs.loc[pairs.subtype == "Memory"]
+    assert memory.loc[memory.usual, "broad"].tolist() == ["B"]
+    assert set(memory.broad) == {"B", "Plasma"} and memory.pct.sum() == pytest.approx(100)
+    assert "Unknown" not in set(pairs.subtype)
     assert len(pd.read_csv(out / "celltypist_evidence.csv")) == 10
 
 
@@ -93,6 +98,7 @@ def test_lineage_warning_does_not_reclassify_predictions(sample, monkeypatch, tm
     monkeypatch.setattr(annotation, "predict", lineage)
     result = S10Annotation().run(sample, {"method": "pbmc_reference"}, str(tmp_path))
     assert result.success and result.artifacts["b_lineage_cells"] == 1
+    assert result.artifacts["lineage_review_pct"] == 10.0
     assert sample.obs.loc["cell9", "cell_type"] == "B-cell lineage"
     assert result.warnings
 
@@ -175,7 +181,13 @@ def test_model_version_mismatch_is_visible_and_recorded(sample, monkeypatch, tmp
         result = S10Annotation().run(sample, {"method": "pbmc_reference"}, str(tmp_path))
     assert result.success and result.status == "warning"
     assert result.artifacts["sklearn_training"] == "0.24.1"
-    assert any("0.24.1" in w for w in result.warnings)
+    assert any("0.24.1" in m for m in result.messages)
+    assert all("0.24.1" not in w for w in result.warnings)
+    assert any("Unknown" in w for w in result.warnings)
+    with pytest.warns(InconsistentVersionWarning):
+        notice = S10Annotation().run(sample, {"method": "pbmc_reference", "min_confidence": 0}, str(tmp_path))
+    assert notice.status == "success" and not notice.warnings
+    assert any("0.24.1" in m for m in notice.messages)
 
 
 def test_model_and_scale_guardrails(sample):

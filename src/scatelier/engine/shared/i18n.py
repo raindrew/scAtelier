@@ -59,6 +59,22 @@ def t(key: str, lang: Optional[str] = None) -> str:
 
 
 TRANSLATIONS: dict[str, dict[str, str]] = {
+    "RNA upper limits": {"zh": "总计数与基因数上限"},
+    "Counts": {"zh": "总计数"},
+    "Genes": {"zh": "基因数"},
+    "Not available": {"zh": "不可用"},
+    "No MT-/mt- symbols found. Check gene names and the MT pattern in QC.": {
+        "zh": "未见 MT-/mt- 基因，请核对基因符号和质控中的线粒体匹配规则。"},
+    "Subtype and broad type": {"zh": "亚型与大类对照"},
+    "Within subtype (%)": {"zh": "亚型内占比 (%)"},
+    "Lineage, precursor or ILC labels: {pct:g}%. Check tissue markers and subtype pairs; labels are not merged.": {
+        "zh": "谱系、前体或 ILC 标签占 {pct:g}%。请结合组织标记和亚型对照复核，未自动合并。"},
+    "Would retain {n:,} ({pct:.1f}%). High RNA alone: {high:,}.": {
+        "zh": "预计保留 {n:,} 个（{pct:.1f}%）。仅因 RNA 高值标记 {high:,} 个。"},
+    "Low / high / invalid (overlap possible)": {"zh": "低于下限 / 高于上限 / 无效（可重叠）"},
+    "Methods drafts: Methods.en.md and Methods.zh-CN.md": {"zh": "方法学草稿：Methods.zh-CN.md 和 Methods.en.md"},
+    "Compatibility: scikit-learn {trained} (model) / {runtime} (local). Review predictions.": {
+        "zh": "环境兼容：scikit-learn 训练版本 {trained}，本机 {runtime}。请复核预测。"},
     "Broad types": {"zh": "细胞大类"},
     "Individual cells": {"zh": "逐细胞明细"},
     "Annotation table": {"zh": "注释结果表"},

@@ -73,6 +73,9 @@ def test_harmony_uses_prepared_pca_once_and_honors_both_dimension_bounds(tmp_pat
     np.testing.assert_array_equal(received[0], pca[:, 1:4])
     np.testing.assert_array_equal(result.adata.obsm["X_pca_batch"], pca[:, 1:4])
     assert result.adata.uns["scatelier_batch"]["dimensions_used"] == [1, 2, 3]
+    assert result.artifacts["integration_features"] == 12
+    assert len(result.artifacts["features_sha256"]) == 64
+    assert result.artifacts["features_sha256"] == result.adata.uns["scatelier_batch"]["features_sha256"]
     assert "scatelier_uncorrected_connectivities" in result.adata.obsp
     assert "X_pca" not in data.obsm
     np.testing.assert_array_equal(data.X, np.ones((40, 12)))

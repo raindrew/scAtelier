@@ -19,6 +19,7 @@ from scatelier.engine.base import BaseModule, StepResult
 from scatelier.engine.export_archive import (
     collect_scripts, copy_results, export_state, portable_snapshot, sha256, write_json, write_metadata,
 )
+from scatelier.engine.methods import render_methods
 from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import get_module, register
@@ -92,7 +93,6 @@ def _analysis_summary(snapshot, adata, upstream, warnings):
                              for k, v in sorted(steps.items())) or "- 暂无记录"
         review = [f"- {k}: {v['warning_count']} 条（详见本地项目）"
                   for k, v in steps.items() if v.get("warning_count")]
-        review.extend(model_note)
         branch = snapshot["branch_name"]
         if branch == "Main" and snapshot["active_branch"] == "main":
             branch = t("Main")
@@ -114,12 +114,12 @@ def _analysis_summary(snapshot, adata, upstream, warnings):
             "参考文献是已安装工具的候选引用，不代表实际使用。\n\n"
             "## 需复核的上游步骤\n" + ("\n".join(f"- {note}" for note in upstream) or "- 无") +
             "\n\n## 分析警告记录\n" + ("\n".join(review) or "- 无") + ranking +
+            ("\n\n## 环境兼容性\n" + "\n".join(model_note) if model_note else "") +
             "\n\n## 归档警告\n" + ("\n".join(f"- {warning}" for warning in warnings) or "- 无") + "\n"
         )
     statuses = "\n".join(f"- {key}: {value.get('status', 'unknown')}" for key, value in sorted(snapshot["step_results"].items())) or "- No recorded steps"
     review = [f"- {key}: {result['warning_count']} (see local project)"
               for key, result in steps.items() if result.get("warning_count")]
-    review.extend(model_note)
     ranking = ("\n\n## Marker ranking\nall_markers.csv: Wilcoxon score (absolute for two-sided ranking). "
                "top_markers.csv: 10 per cluster by absolute log2 fold change. "
                "Very small P values can underflow to 0; these are not exact zero probabilities. "
@@ -142,6 +142,7 @@ def _analysis_summary(snapshot, adata, upstream, warnings):
         "## Upstream Steps to Review\n" + ("\n".join(f"- {note}" for note in upstream) or "- None") +
         "\n\n## Recorded Analysis Warnings\n" + ("\n".join(review) or "- None") +
         ranking +
+        ("\n\n## Compatibility\n" + "\n".join(model_note) if model_note else "") +
         "\n\n## Export Warnings\n" + ("\n".join(f"- {warning}" for warning in warnings) or "- None") + "\n"
     )
 
@@ -253,6 +254,10 @@ class S19Export(BaseModule):
                                             for key, summary in snapshot["step_results"].items()}
             snapshot = portable_snapshot(snapshot, project)
             write_json(stage / "project_snapshot.json", snapshot)
+            if params.get("include_params", True):
+                for lang, filename in (("en", "Methods.en.md"), ("zh", "Methods.zh-CN.md")):
+                    (stage / filename).write_text(render_methods(snapshot, installed, lang=lang), encoding="utf-8")
+                    artifacts[f"methods_{lang}"] = str(destination / filename)
             (stage / "package_versions.txt").write_text("\n".join(f"{pkg}=={version}" for pkg, version in sorted(installed.items())) + "\n", encoding="utf-8")
             if params.get("include_citations", True):
                 (stage / "citations.bib").write_text("% DOI-verified candidate citations; check actual methods and resource references.\n\n" + _generate_bibtex(installed, state), encoding="utf-8")

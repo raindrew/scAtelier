@@ -202,6 +202,8 @@ GENERIC_PARAM_HELP = {
     "contamination": ("0 表示由 SoupX 自动估计。手动比例通常在 0.01-0.20，最高允许 0.5；仅在有外部证据时指定，不是越高越好。", "0 asks SoupX to estimate automatically. Manual fractions often 0.01-0.20, allowed up to 0.5; specify only with external evidence, not to maximize removal."),
     "score_threshold": ("0 表示自动估计。自动失败时，先检查真实与模拟双细胞分数分布，再手动设定 0-1 的阈值；无明确分界时应保留不确定性。", "0 uses automatic estimation. If it fails, inspect observed/simulated score distributions before choosing a threshold in 0-1; preserve uncertainty if no clear separation exists."),
     "qc_method": ("adaptive 按样本分布建议阈值，manual 使用固定阈值；两者都只预览。", "Adaptive derives per-sample bounds; manual uses fixed limits. Both only preview."),
+    "cap_high_rna": ("同时限制总 UMI 和基因数的高值。高 RNA 细胞也可能是树突细胞或浆细胞。关闭后保留下限、线粒体比例和双细胞检查。",
+                     "Cap high counts and gene numbers together. High RNA can also occur in dendritic or plasma cells. Turning this off keeps lower limits, MT% and doublet checks."),
     "n_mads": ("中位绝对偏差倍数，一般 3-5；越大越宽松。", "Median absolute deviation multiplier, commonly 3-5; larger is more permissive."),
     "qc_batch_key": ("每个独立样本分别估计 QC 分布，通常使用 sample。", "Estimate QC distributions independently per sample, usually sample."),
     "filter_mode": ("qc_recommendations 使用 QC 页保存的建议；manual 使用高级选项中的固定阈值。", "qc_recommendations applies saved QC flags; manual uses fixed thresholds under Advanced Options."),
@@ -281,7 +283,7 @@ GENERIC_PARAM_HELP = {
     "volcano_fc_thr": ("虚拟 KO 火山图 fold-change 阈值，常用 0.25-1。", "Fold-change threshold for KO volcano plots, commonly 0.25-1."),
     "include_source": ("是否附带项目内的 Python/R 脚本；不包括表达矩阵或配置文件。分享前检查脚本。", "Include project Python/R scripts, not expression matrices or configuration files. Review scripts before sharing."),
     "include_citations": ("导出时是否包含引用和方法说明。", "Whether to include citations and method notes in export."),
-    "include_params": ("导出时是否包含每步参数，强烈建议开启以保证可复现。", "Whether to include step parameters; strongly recommended for reproducibility."),
+    "include_params": ("包含每步参数和中英文方法学草稿（至细胞注释），便于复核。", "Include step parameters and English and Chinese Methods drafts through annotation."),
     "project_dir": ("要导出的项目目录；通常自动使用当前项目。", "Project folder to export; usually the current project."),
 }
 

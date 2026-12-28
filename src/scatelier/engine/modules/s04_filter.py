@@ -44,6 +44,7 @@ class S04FilterCells(BaseModule):
             return StepResult.fail([f"Unknown filtering method: {mode}"])
         warnings = []
         mt_available = adata.uns.get("scatelier_qc", {}).get("mt_available", True)
+        manual_limits = {}
         if progress:
             progress.step_start(100, "Applying reviewed cell filters...")
         if mode == "qc_recommendations" and "qc_pass" in adata.obs:
@@ -55,7 +56,11 @@ class S04FilterCells(BaseModule):
                 return StepResult.fail(["Calculate QC metrics before filtering cells."])
             if mode != "manual":
                 warnings.append("No saved QC recommendations were found; manual thresholds were used.")
+                mode = "manual"
             low, high = params.get("min_counts", 1000), params.get("max_counts", 25000)
+            manual_limits = {"min_genes": params.get("min_genes", 500), "min_counts": low, "max_counts": high}
+            if mt_available:
+                manual_limits["max_pct_mt"] = params.get("max_pct_mt", 10.0)
             if low >= high:
                 return StepResult.fail(["Minimum counts must be smaller than maximum counts."])
             keep = (
@@ -120,6 +125,10 @@ class S04FilterCells(BaseModule):
             messages=[f"Filtered {adata.n_obs:,} -> {filtered.n_obs:,} cells ({pct:.1f}% retained); every exclusion is recorded."],
             artifacts={
                 "n_before": adata.n_obs, "n_after": filtered.n_obs,
+                "filter_mode": mode, "filter_doublets": bool(params.get("filter_doublets", True)),
+                "min_cells_per_gene": min_cells,
+                "manual_limits": manual_limits,
+                "remove_mt_genes": bool(config.get("remove_mt_genes", False) and "mt" in filtered.var),
                 "excluded_qc": excluded_qc,
                 "excluded_doublets": adata.n_obs - excluded_qc - filtered.n_obs,
                 "pct_retained": round(pct, 1), "n_genes_after": filtered.n_vars,

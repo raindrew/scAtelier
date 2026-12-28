@@ -1,0 +1,229 @@
+"""Bilingual drafts from recorded analysis outcomes, never current UI defaults."""
+
+import math
+import re
+
+from scatelier import __version__
+from scatelier.engine.shared.reference_labels import MODEL_NAMES
+
+_VERSION = r"[0-9][0-9a-zA-Z.+-]{0,39}"
+
+
+def _record(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _number(value):
+    if type(value) in (int, float) and abs(value) < 1e20 and math.isfinite(value):
+        return str(value) if isinstance(value, int) else f"{value:.8g}"
+    return "?"
+
+
+def _version(value):
+    return value if isinstance(value, str) and re.fullmatch(_VERSION, value) else "?"
+
+
+def _choice(value, options):
+    return value if isinstance(value, str) and value in options else "?"
+
+
+def render_methods(snapshot, installed, *, lang):
+    """Only emit known names, numeric summaries, versions and fingerprints."""
+    def tr(en, zh):
+        return zh if lang == "zh" else en
+
+    steps = snapshot["step_results"]
+
+    def result(key):
+        row = _record(steps.get(key))
+        if key in snapshot["completed_steps"] and row.get("status") in ("success", "warning"):
+            return _record(row.get("artifacts"))
+        return {}
+
+    def nums(record, *fields):
+        return tuple(_number(record.get(field)) for field in fields)
+
+    lines = [
+        tr("# Methods (draft)", "# 实验方法（草稿）"),
+        tr("Core workflow through annotation, based on saved results. Verify warnings, study design, downstream analyses and citations before use. ? = not recorded.",
+           "据已保存结果整理至细胞注释。使用前请核对警告，补充研究设计、下游分析和文献。? 表示未记录。"),
+    ]
+    fingerprints = []
+
+    def fingerprint(label, digest):
+        if isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest):
+            fingerprints.append(f"- {label}: `{digest}`")
+
+    source = result("s01_load")
+    if source:
+        cells, genes, samples, donors = nums(source, "n_cells", "n_genes", "n_samples", "n_donors")
+        lines.append(tr(f"scAtelier loaded {cells} cells and {genes} features ({samples} inputs; {donors} distinct donor labels).",
+                        f"scAtelier 载入 {cells} 个细胞和 {genes} 个特征（{samples} 份输入，{donors} 个不同的供体标签）。"))
+
+    ambient = result("s02_ambient")
+    if "ambient_removed_counts" in ambient:
+        libs, removed = nums(ambient, "ambient_libraries", "ambient_removed_counts")
+        lines.append(tr(f"SoupX removed {removed} ambient counts across {libs} libraries before QC was recalculated.",
+                        f"使用 SoupX 在 {libs} 个文库中共扣除 {removed} 个环境 RNA 计数，随后重新计算质控指标。"))
+
+    qc = ambient if "n_flagged" in ambient else result("s02_qc")
+    if qc:
+        total, flagged, groups, mads, high = nums(qc, "n_cells_before", "n_flagged", "qc_groups", "qc_n_mads", "qc_high_rna_only")
+        lines.append(tr(f"QC preview flagged {flagged} of {total} cells in {groups} groups without removing cells.",
+                        f"在 {groups} 个分组中预览质控，{total} 个细胞中有 {flagged} 个被标记，此步未剔除细胞。"))
+        if qc.get("qc_method") == "adaptive":
+            lines.append(tr(f"Fixed bounds were tightened within groups of at least 20 cells using {mads} median absolute deviations from the median (log1p counts and gene counts, upper tail of mitochondrial percentage; fixed bounds for zero dispersion).",
+                            f"各组先设固定界限；不少于 20 个细胞的组再以中位数为中心、{mads} 倍中位绝对偏差收紧阈值（总计数和基因数取 log1p，线粒体比例只看上侧；离散度为零时沿用固定界限）。"))
+        elif qc.get("qc_method") == "manual":
+            lines.append(tr("QC used fixed thresholds.", "质控使用固定阈值。"))
+        if qc.get("cap_high_rna") is False:
+            lines.append(tr("No upper limits were applied to counts or detected genes.", "总计数和检测基因数均不设上限。"))
+        elif qc.get("cap_high_rna") is True:
+            lines.append(tr(f"Upper limits on counts or detected genes alone flagged {high} distinct cells.",
+                            f"仅因总计数或检测基因数超过上限而被标记的细胞共 {high} 个（去重后）。"))
+        if qc.get("qc_mt_available") is False:
+            lines.append(tr("Mitochondrial percentage was unavailable and not used.", "线粒体比例不可用，未参与质控。"))
+        bounds = []
+        for metric, label in (("total_counts", tr("Counts", "总计数")), ("n_genes_by_counts", tr("Genes", "基因数")),
+                              ("pct_counts_mt", "MT%")):
+            limits = _record(_record(qc.get("qc_ranges")).get(metric))
+            values = []
+            for key, side in (("lower", tr("lower", "下限")), ("upper", tr("upper", "上限"))):
+                pair = limits.get(key)
+                if isinstance(pair, list) and len(pair) == 2:
+                    values.append(side + " " + "–".join(dict.fromkeys(map(_number, pair))))
+            if values:
+                bounds.append(f"- {label}: " + ", ".join(values))
+        if bounds:
+            lines.append(tr("Effective limits across groups (see qc_thresholds.csv):", "各组实际阈值范围（详见 qc_thresholds.csv）：")
+                         + "\n\n" + "\n".join(bounds))
+        fingerprint("QC RNA", qc.get("rna_sha256"))
+
+    dbl = result("s03_doublets")
+    if dbl and "tested_cells" in dbl:
+        tested, predicted, rate = nums(dbl, "tested_cells", "total_doublets", "expected_doublet_rate")
+        lines.append(tr(f"Scrublet tested {tested} cells (expected doublet fraction {rate}) and predicted {predicted} doublets.",
+                        f"Scrublet 对 {tested} 个细胞进行检测（预期双细胞比例 {rate}），预测双细胞 {predicted} 个。"))
+
+    filt = result("s04_filter")
+    if filt:
+        n, g, low, doublets, minimum = nums(filt, "n_after", "n_genes_after", "excluded_qc", "excluded_doublets", "min_cells_per_gene")
+        if filt.get("filter_mode") == "manual":
+            genes, lo, hi, mt = nums(_record(filt.get("manual_limits")), "min_genes", "min_counts", "max_counts", "max_pct_mt")
+            limits = f"{lo} ≤ counts ≤ {hi}, genes ≥ {genes}" + (f", MT% ≤ {mt}" if mt != "?" else "")
+            lines.append(tr(f"Filtering used manual criteria instead of preview flags: {limits}.",
+                            f"过滤采用手动条件而非预览标记：{limits}。"))
+        elif filt.get("filter_mode") == "qc_recommendations":
+            lines.append(tr("Filtering applied the QC recommendations.", "过滤时采用质控建议。"))
+        if filt.get("filter_doublets") is False:
+            lines.append(tr("Doublet filtering was disabled.", "未按双细胞预测过滤。"))
+        if filt.get("remove_mt_genes") is True:
+            lines.append(tr("Mitochondrial genes were excluded.", "去除了线粒体基因。"))
+        lines.append(tr(f"After excluding {low} cells by QC and {doublets} additional predicted doublets, {n} cells and {g} genes remained (minimum cells per gene: {minimum}).",
+                        f"质控剔除 {low} 个细胞，另去除 {doublets} 个预测双细胞，保留 {n} 个细胞和 {g} 个基因（每个基因至少在 {minimum} 个细胞中检出）。"))
+
+    norm = result("s05_normalize")
+    if norm:
+        target, hvg = nums(norm, "target_sum", "n_hvg")
+        flavor = _choice(norm.get("hvg_flavor"), ("seurat", "seurat_v3", "cell_ranger"))
+        lines.append(tr(f"Counts were normalized to {target} per cell and log1p transformed. Initial highly variable gene selection ({flavor}) yielded {hvg} genes.",
+                        f"每个细胞的总计数归一化至 {target} 并作 log1p 转换。首次筛选高变基因（{flavor}）得到 {hvg} 个基因。"))
+    cycle = result("s06_cell_cycle")
+    if cycle:
+        if "Unknown" not in _record(cycle.get("phase_counts")) and cycle.get("phase_counts"):
+            lines.append(tr("S and G2/M scores were computed.", "计算了 S 期和 G2/M 期评分。"))
+        keys = cycle.get("regressed")
+        if isinstance(keys, list) and keys:
+            terms = ", ".join(_choice(k, ("pct_counts_mt", "S_score", "G2M_score")) for k in keys)
+            lines.append(tr(f"Regressed covariates: {terms}.", f"回归去除的协变量：{terms}。"))
+
+    batch = result("s07_batch")
+    if batch.get("correction_performed") is True:
+        method = _choice(batch.get("batch_method"), ("Harmony", "BBKNN"))
+        version = _version(batch.get("backend_version"))
+        groups, features, seed = nums(batch, "n_batches", "integration_features", "random_seed")
+        dims = batch.get("dimensions_used")
+        pcs = "?"
+        if isinstance(dims, list) and dims and all(type(v) is int and 0 <= v < 100000 for v in dims):
+            pcs = f"{dims[0]+1}–{dims[-1]+1}" if dims == list(range(dims[0], dims[-1]+1)) else "?"
+        lines.append(tr(f"Integration reselected {features} features (Seurat method). {method} {version} used PCs {pcs} across {groups} batches (seed {seed}).",
+                        f"整合时以 Seurat 方法重新选择 {features} 个特征。对 {groups} 个批次使用 {method} {version}，选取第 {pcs} 个主成分（种子 {seed}）。"))
+    elif batch.get("batch_status") == "correction_failed":
+        lines.append(tr("Batch correction failed and was not applied.", "批次校正失败，未应用校正。"))
+    elif batch.get("correction_performed") is False or _record(steps.get("s07_batch")).get("status") == "skipped":
+        lines.append(tr("Batch correction was not applied.", "未应用批次校正。"))
+
+    clustering = result("s08_clustering")
+    graph = _record(clustering.get("clustering"))
+    if graph:
+        rep = _choice(graph.get("representation"), ("BBKNN", "X_pca", "X_harmony"))
+        if rep == "BBKNN":
+            lines.append(tr("Clustering reused the BBKNN graph.", "聚类直接复用 BBKNN 邻接图。"))
+        else:
+            dims, k = nums(graph, "n_pcs", "n_neighbors")
+            search = _choice(graph.get("search"), ("sklearn_exact", "scanpy_auto"))
+            lines.append(tr(f"The neighbor graph used {dims} dimensions of {rep} (k={k}, {search}).",
+                            f"基于 {rep} 的 {dims} 个维度构建近邻图（k={k}，{search}）。"))
+        res, iterations, seed, dist, spread = nums(graph, "resolution", "iterations", "seed", "umap_min_dist", "umap_spread")
+        count = _number(clustering.get("n_clusters"))
+        lines.append(tr(f"Leiden (igraph, resolution {res}, {iterations} iterations) yielded {count} clusters. UMAP used min_dist={dist} and spread={spread}. Both used seed {seed}.",
+                        f"Leiden（igraph，分辨率 {res}，迭代 {iterations} 次）得到 {count} 个簇。UMAP 使用 min_dist={dist}、spread={spread}。两步随机种子均为 {seed}。"))
+        for name in ("cell_order", "features", "coordinates", "edges", "weighted_graph", "partition"):
+            fingerprint(name, graph.get(name + "_sha256"))
+    elif "reference_model" in clustering:
+        lines.append(tr("Cells were projected onto a reference.", "细胞投射至参考空间。"))
+
+    markers = result("s09_markers")
+    settings = _record(markers.get("marker_settings"))
+    if settings.get("method") == "wilcoxon" and settings.get("corr_method") == "benjamini-hochberg":
+        genes, p, frac, fc = nums(settings, "tested_genes", "padj_threshold", "min_pct", "logfc_threshold")
+        scope = _choice(settings.get("gene_scope"), ("all_genes", "highly_variable", "top_detected"))
+        change = "|log2FC|" if settings.get("only_pos") is False else "log2FC"
+        version = _version(settings.get("backend_version"))
+        limits = f"BH-adjusted P ≤ {p}, {change} ≥ {fc}"
+        lines.append(tr(f"Scanpy {version} compared each cluster with the rest using tie-corrected Wilcoxon tests over {genes} genes ({scope}), with Benjamini–Hochberg correction per cluster. Reporting required {limits} and within-cluster detection fraction ≥ {frac}. These exploratory markers are not donor-level tests.",
+                        f"Scanpy {version} 对各簇与其余细胞进行并列秩校正的 Wilcoxon 检验，共检验 {genes} 个基因（{scope}），在每个簇内采用 Benjamini–Hochberg 校正。报告条件为校正后 P ≤ {p}、{change} ≥ {fc}、簇内检出比例 ≥ {frac}。此为探索性标记分析，不是供体层面的组间检验。"))
+        if settings.get("filter_genes") is True:
+            lines.append(tr("Gene-name filters were applied after testing.", "检验后再按基因名过滤。"))
+        fingerprint("marker genes", settings.get("tested_gene_sha256"))
+    elif markers.get("gene_scope") == "skipped_single_cluster":
+        lines.append(tr("Marker testing was skipped (one cluster).", "仅一个簇，未检验标记基因。"))
+
+    ann = result("s10_annotation")
+    if ann:
+        method = _choice(ann.get("method"), ("score_cluster", "score_cell", "apply", "celltypist", "pbmc_reference"))
+        names = {"score_cluster": tr("cluster marker scores", "按簇标记评分"),
+                 "score_cell": tr("per-cell marker scores with cluster voting", "逐细胞标记评分后按簇投票"),
+                 "apply": tr("cluster mapping", "簇映射"), "celltypist": "CellTypist",
+                 "pbmc_reference": tr("CellTypist (PBMC, broad and subtype predictions)", "CellTypist（PBMC 大类及亚型预测）")}
+        unknown = _number(ann.get("unassigned_cells", _record(ann.get("composition")).get("Unknown")))
+        label = names.get(method, "?")
+        lines.append(tr(f"Annotation: {label}. Unassigned cells: {unknown}. Verify predicted labels independently.",
+                        f"细胞注释：{label}。未分配细胞：{unknown}。预测标签需独立复核。"))
+        if method == "pbmc_reference":
+            lines.append(tr("Models scored cells independently. Subtype calls were withheld for unassigned broad labels. Observed pairs were not used to relabel cells.",
+                            "两套模型分别逐细胞打分。未获大类标签的细胞不报告亚型，未用观察到的组合改写标签。"))
+        models = ann.get("reference_models")
+        for item in models[:2] if isinstance(models, list) else []:
+            model = _record(item)
+            name = _choice(model.get("model"), MODEL_NAMES)
+            v = _version(model.get("celltypist_version"))
+            cutoff = _number(model.get("min_confidence"))
+            trained, runtime = (_version(model.get(k)) for k in ("sklearn_training", "sklearn_runtime"))
+            lines.append(tr(f"CellTypist {v}: {name}, minimum confidence {cutoff}; scikit-learn (training/runtime): {trained}/{runtime}.",
+                            f"CellTypist {v}：{name}，最低置信度 {cutoff}；scikit-learn（训练/运行）：{trained}/{runtime}。"))
+            fingerprint(name, model.get("model_sha256"))
+
+    if len(lines) == 2:
+        lines.append(tr("No supported recorded methods.", "暂无可供整理的分析记录。"))
+    for title, packages in ((tr("Clustering environment", "聚类环境"), _record(graph.get("versions"))),
+                            (tr("Export environment (not evidence of use)", "导出环境（不代表分析时使用）"),
+                             {**installed, "scAtelier": __version__})):
+        versions = [f"{key} {_version(packages[key])}" for key in
+                    ("scAtelier", "scanpy", "anndata", "numpy", "scipy", "scikit-learn", "igraph", "pynndescent", "umap-learn", "scrublet")
+                    if key in packages]
+        if versions:
+            lines.append(f"## {title}\n\n" + ", ".join(versions))
+    if fingerprints:
+        lines.append("## SHA-256\n\n" + "\n".join(fingerprints))
+    return "\n\n".join(lines) + "\n"
