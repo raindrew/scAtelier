@@ -212,18 +212,27 @@ def main():
                     assert ws.table.isVisible() and ws.table.model().rowCount()
                     if module_id == "s10_annotation" and ws.table_toggle.isVisible():
                         unusual = result["artifacts"].get("atypical_pairs", 0)
-                        assert ws.table.choice.count() == 3 + bool(unusual)
-                        for index in (1, 2):
+                        choice = ws.table.choice
+                        assert choice.currentData() == "cell_type_summary.csv"
+                        for filename, screenshot in (("subtype_summary.csv", "subtypes.png"),
+                                                     ("celltypist_evidence.csv", "cells.png"),
+                                                     ("subtype_pairs.csv", "pairs.png")):
+                            index = choice.findData(filename)
+                            assert index >= 0, filename
                             ws.table.choice.activated.emit(index)
                             app.processEvents()
-                            assert ws.table.model().rowCount()
-                            if index == 2:
+                            assert ws.table.model().rowCount() and ws.table.model().path.name == filename
+                            if filename == "celltypist_evidence.csv":
                                 ws.table.limit.setValue(.8)
                                 assert ws.table.limit.isVisible()
+                            else:
+                                assert not ws.table.limit.isVisible()
                             QTest.qWait(80)
-                            window.grab().save(str(output / ("subtypes.png" if index == 1 else "cells.png")))
+                            window.grab().save(str(output / screenshot))
                         if unusual:
-                            ws.table.choice.activated.emit(3)
+                            index = choice.findData("atypical_pairs.csv")
+                            assert index >= 0
+                            choice.activated.emit(index)
                             app.processEvents()
                             assert not ws.table.limit.isVisible()
                             assert ws.table.model().rowCount() == min(200, unusual)

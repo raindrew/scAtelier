@@ -154,7 +154,7 @@
     "scripts/validate_material_workspace.py": "c008f39d6432b5963f73b952e21550d50e91ab13595cd8f83893c47e9a0846fe",
     "scripts/validate_million_analysis.py": "36c3b0dc7343cf9786f4ba38ad06b439d8b12720d15af1baff2d51011d1e6bff",
     "scripts/validate_project_operations.py": "b31ddf0b685b7b82c9872a87e73022b4eee1b04dd8cfc8c638d4cfb34cd3b18c",
-    "scripts/validate_project_userflow.py": "222cf98056e8ca89ecb8a9275d8588f79e882abb62689fcd03f0925a045a63dd",
+    "scripts/validate_project_userflow.py": "132982af2baddec4b33a31e597abeb79bb22dbb74dbbfebbe0f02ba9186d0257",
     "scripts/validate_provenance_compatibility.py": "5640150467fb869791886d2e4f2c01d81a0b6026bcf88e2b6eb449d880187c4d",
     "scripts/validate_rerun_workflow.py": "7b9ab33c1beb1c1beda0bbc3016c6720d5cf60d9bbe5e963be6a4cb2cc1ec349",
     "scripts/validate_restored_integration.py": "59cde18aa7b9fe893d4404f7162833ad8391550b2ee6c04ab5ab0b86bdb582c4",
