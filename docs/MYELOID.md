@@ -94,7 +94,7 @@ in CellTypist training or atlas integration cannot be excluded.
 | --- | ---: | ---: | ---: | ---: |
 | HLCA Misharin_2021, 2 held-out donors | 35,116 / 35,116 | 9.41 to 51.11 | 85.41 to 86.44 | 95.03 to 95.05 |
 | Gut First trim, 3 sample groups | 2,845 / 2,845 | 57.69 to 61.89 | 62.50 to 73.79 | 53.02 to 67.09 |
-| Gut Second trim, 5 sample groups | 9,529 / 9,529 | 50.04 to 56.13 | 53.28 to 73.65 | 79.42 to 80.87 |
+| Gut Second trim, 5 sample groups | 9,529 / 9,529 | 50.04 to 56.11 | 53.28 to 73.65 | 79.42 to 80.87 |
 | Hao E2L2, four separate donors, selective ADT proxies | 6,262 / 12,084 | 96.70 to 97.27 | 99.73 to 99.75 | not tested |
 
 - Lung was first scored after the lung guard was fixed. Of 685 DC2,
@@ -106,7 +106,9 @@ in CellTypist training or atlas integration cannot be excluded.
   Of 382 DC2 calls flagged for resident markers, 206 matched DC2 and 175
   matched macrophages. The post-audit flag does not change predictions.
 - Gut sample prefixes are not verified donor IDs. First-trimester monocyte
-  precision fell 86.67% to 76.31%. RNA atlas labels are comparator labels,
+  precision fell 86.67% to 76.31%. In post-audit reruns, three second-trimester
+  and one sorted cell no longer inherited an incompatible DC2 subtype after
+  a cDC1 or migratory reassignment. RNA atlas labels are comparator labels,
   not independent protein measurements or lineage proof.
 - E2L2 has 92 DC2-like positives (88 to 89 hits, two false positives),
   2,393 monocyte-like positives and 3,777 negatives. 5,822 ambiguous cells
@@ -116,7 +118,7 @@ in CellTypist training or atlas integration cannot be excluded.
 - Separate [Villani et al.](https://doi.org/10.1126/science.aah4573)
   [GSE94820](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE94820):
   exact GEO sample title to sorting gate, TPM summed by gene then log1p
-  CP10K. Discovery: DC2 calls in CD1C gate 134 to 177 of 192; in monocyte
+  CP10K. Discovery: DC2 calls in CD1C gate 134 to 176 of 192; in monocyte
   gates 1 to 3 of 372. Monocyte agreement 314 to 323 of 372. Another
   125 CD1C-sorted cells: DC2 calls in CD32B 42/47, CD36CD163 18/47,
   CD163 19/31. Positive-only gates cannot establish specificity. CD1C

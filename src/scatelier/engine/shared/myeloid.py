@@ -71,7 +71,10 @@ def apply_review(x, result, fine, tissue):
     f = features(x)
     pred, score = classify(f, tissue)
     base = result["cell_type"]
-    dc2 = base.eq("DC") & (result.rare_rule.eq("cDC2") | fine.label.eq("DC2"))
+    # A general reassignment clears the old subtype. Only an unchanged
+    # broad DC may inherit DC2 from the original fine model.
+    dc2 = base.eq("DC") & (result.rare_rule.eq("cDC2") | (
+        fine.label.eq("DC2") & result.rare_rule.isin(["", "monocyte"])))
     detail = base.where(~dc2, "DC2")
     eligible = (base.isin(["DC", "Monocytes", "Macrophages", "MNP", "Mono-mac", "Unknown", "DC precursor"])
                 & ~fine.label.isin(["DC1", "Migratory DCs", "pDC"])

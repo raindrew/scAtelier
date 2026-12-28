@@ -47,6 +47,10 @@ def compare(reference, baseline, candidate):
     if "rare_rule" in old:
         old_dc2 |= old.rare_rule.eq("cDC2")
     before = old.cell_type.mask(old.cell_type.eq("DC") & old_dc2, "DC2")
+    if "myeloid_applied" in new:
+        changed = before.ne(new.myeloid_label).map({True: "True", False: "False"})
+        if not changed.equals(new.myeloid_applied):
+            raise ValueError("Changed calls do not match tissue review evidence.")
     calls = {"before": before[known], "after": new.myeloid_label[known]}
     truth = ref.target[known]
     groups = None

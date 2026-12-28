@@ -80,6 +80,17 @@ def test_lung_guard_preserves_resident_macrophages_and_conflicts(monkeypatch):
     assert b.resident_markers.loc[["c4", "c5"]].tolist() == ["C1QA;C1QB;C1QC"] * 2
 
 
+def test_incompatible_general_reassignments_never_inherit_dc2():
+    _, x = inputs()
+    labels = calls(x.index)
+    labels["label"] = "DC2"
+    frame = pd.DataFrame(dict(cell_type="DC", rare_markers="",
+                              rare_rule=["cDC1", "migratory", "monocyte", "", "cDC2"]), index=x.index)
+    myeloid.apply_review(x * 0, frame, labels, "lung")
+    assert frame.myeloid_label.tolist() == ["DC", "DC", "DC2", "DC2", "DC2"]
+    assert not frame.myeloid_applied.any()
+
+
 def test_unsupported_or_incomplete_tissue_is_not_substituted():
     for tissue, missing in (("brain", []), ("lung", ["CD1C", "CLEC10A", "CD1E"])):
         with pytest.raises(ValueError):
@@ -154,6 +165,10 @@ def test_benchmark_fails_on_changed_truth_or_regression(tmp_path, monkeypatch):
     assert not errors and saved["study"]["known"] == 2
     assert saved["study"]["tasks"]["DC2"]["before"]["macro_f1"] == .5
     assert not run(manifest, saved)[1]
+    candidate.write_text("cell_id,cell_type,celltypist_label,myeloid_label,myeloid_applied\n"
+                         "01,DC,DC,DC2,False\n2,DC,DC,DC2,True\n1,DC,Unknown,DC2,False\n")
+    with pytest.raises(ValueError, match="Changed calls"):
+        run(manifest, saved)
     candidate.write_text(before.replace("2,DC,DC,DC2", "2,DC,DC,DC") + "1,DC,Unknown,DC2\n")
     assert not run(manifest, saved)[1]
     assert run(manifest, saved, exact=True)[1] == ["study/cell_labels"]
