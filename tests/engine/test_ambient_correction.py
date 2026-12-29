@@ -1,5 +1,7 @@
 """Matched raw droplets are required; correction must be transactional and reversible."""
 
+import re
+
 import anndata
 import numpy as np
 import pandas as pd
@@ -117,4 +119,6 @@ def test_soupx_setup_rechecks_even_after_successful_installer_exit(tmp_path, mon
     assert command[:3] == ["Rscript", "--vanilla", "-e"]
     assert command[4:] == ["SoupX", "Matrix", "jsonlite"]
     assert options["env"]["SCATELIER_INSTALL_DIR"] == str(tmp_path / ".scatelier/R/library")
-    assert options["check"] and "https://cloud.r-project.org" in command[3]
+    assert options["check"]
+    repositories = re.findall(r'\brepos\s*=\s*"([^"]*)"\s*(?=[,)])', command[3])
+    assert repositories == ["https://cloud.r-project.org"]

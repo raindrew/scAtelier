@@ -235,7 +235,7 @@
     "tests/conftest.py": "633a7a539d3ca840f881b32efb9caa30dc6ccaa8bf45df998d4bc51f715c19e9",
     "tests/engine/test_advanced_module_correctness.py": "4f4b330d58119439245d30bf95b4fe17ac21e0809c65b2f018061d72bde8ade4",
     "tests/engine/test_agent_orchestrator.py": "1d649c23af5a1ad2f6f26615f7c1080bb373dbf6f59939f08ffd239673c2ca6c",
-    "tests/engine/test_ambient_correction.py": "5e23a665eab0baaf0a38d747df215c906ca8f961de7f0ced1c5dc6bd18957dff",
+    "tests/engine/test_ambient_correction.py": "5114698b1def1289fa29ee095b675c8d5b20c0c424f7c661d3bdd42e18cbf39c",
     "tests/engine/test_analysis_branches.py": "552e6ba4054ef1d94e805f07073792c6e6b273ee395e34f869a6f955136702b4",
     "tests/engine/test_annotation_outputs.py": "acfd27193315b137d7e30aa9dc20610c9c568447e535c9fc020ee23e2c75094c",
     "tests/engine/test_annotation_state.py": "15f385cce6a31b8294ebf3b08b04d6a488edd8ed63a7286d6392d8ad19e23de5",
