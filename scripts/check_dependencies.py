@@ -3,11 +3,14 @@
 import argparse
 from datetime import date, datetime, timezone
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 import tomllib
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 from packaging.version import Version
 
@@ -16,6 +19,52 @@ PINS = Path(__file__).resolve().parents[1] / "packaging/macos/requirements.txt"
 ADVISORY = "GHSA-rr9w-vmjp-9cg9"
 CVE = "CVE-2026-137940"
 REVIEW_BY = date(2027, 1, 31)
+MAX_RETRY_WAIT = 90
+
+
+def retry_delay(error):
+    """Honor GitHub's minimum wait, without retrying unrelated permission errors."""
+    if error.code not in (403, 429):
+        return None
+    exhausted = error.headers.get("X-RateLimit-Remaining") == "0"
+    retry_after = error.headers.get("Retry-After")
+    if not exhausted and retry_after is None and error.code == 403:
+        if b"rate limit" not in error.read(2048).lower():
+            return None
+    try:
+        delay = int(retry_after) if retry_after is not None else None
+        if delay is not None and delay < 0:
+            return None
+        if exhausted and (delay is None or "X-RateLimit-Reset" in error.headers):
+            reset = int(error.headers["X-RateLimit-Reset"])
+            delay = max(delay or 0, reset - int(time.time()) + 1)
+    except (KeyError, TypeError, ValueError):
+        return None
+    # Secondary limits without a Retry-After header require at least a minute.
+    return 60 if delay is None else max(1, delay)
+
+
+def fetch_advisory(token):
+    request = Request(f"https://api.github.com/advisories/{ADVISORY}",
+                      headers={"Accept": "application/vnd.github+json"})
+    if token:
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
+    for attempt in range(2):
+        try:
+            with urlopen(request, timeout=20) as response:
+                if response.geturl() != request.full_url:
+                    raise SystemExit("Unexpected GitHub advisory redirect; audit incomplete.")
+                return json.load(response)
+        except HTTPError as error:
+            with error:
+                delay = retry_delay(error)
+            if delay is None:
+                raise SystemExit(f"GitHub advisory request failed (HTTP {error.code}); audit incomplete.") from None
+            if attempt or delay > MAX_RETRY_WAIT:
+                raise SystemExit(f"GitHub advisory rate limit (HTTP {error.code}); "
+                                 f"audit incomplete. Retry after {delay}s.") from None
+            print(f"GitHub advisory rate limit; retrying once in {delay}s.", flush=True)
+            time.sleep(delay)
 
 
 def beta_checks(advisory, releases, version, today):
@@ -69,6 +118,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-beta", action="store_true", help="Apply the documented 0.1.0 source-only decision.")
     args = parser.parse_args()
+    # Keep the step-scoped credential out of pip-audit and its child processes.
+    token = os.environ.pop("SCATELIER_ADVISORY_TOKEN", None)
     pins = {line.strip() for line in PINS.read_text().splitlines()
             if line.strip() and not line.lstrip().startswith("#")}
     audit = subprocess.run(
@@ -83,8 +134,7 @@ def main():
     if not errors and count:
         if count != 1:
             errors.append("Unexpected number of advisory records.")
-        with urlopen(f"https://api.github.com/advisories/{ADVISORY}", timeout=20) as response:
-            advisory = json.load(response)
+        advisory = fetch_advisory(token)
         with urlopen("https://pypi.org/pypi/pillow/json", timeout=20) as response:
             releases = json.load(response)["releases"]
         root = PINS.parents[2]
