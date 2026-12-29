@@ -12,7 +12,7 @@ from scatelier.engine.base import BaseModule, StepResult
 from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
-from scatelier.engine.shared import coexpression
+from scatelier.engine.shared import coexpression, profile_mixture
 from scatelier.engine.shared.qc import count_source
 from scatelier.engine.shared.doublet_review import cross_scores, fallback_calls, refit_candidates, review_tiers
 from scatelier.engine.shared.i18n import t
@@ -73,6 +73,8 @@ class S03DoubletDetection(BaseModule):
         coex = np.full(adata.n_obs, np.nan)
         refit = np.full(adata.n_obs, np.nan)
         confirmed = np.zeros(adata.n_obs, dtype=bool)
+        mix_rank = np.full(adata.n_obs, np.nan)
+        mixed = np.zeros(adata.n_obs, dtype=bool)
         additional = np.zeros(adata.n_obs, dtype=bool)
         candidates = np.zeros(adata.n_obs, dtype=bool)
         rescued = np.zeros(adata.n_obs, dtype=bool)
@@ -148,6 +150,7 @@ class S03DoubletDetection(BaseModule):
             used_fallback = bool(fallback[indices].any())
             row.update(cross_status="not_tested", coex_status="not_tested", n_coex=0,
                        refit_status="not_tested", n_refit=0,
+                       mix_status="not_tested", n_mix=0,
                        additional_candidates=0, n_recovered=0,
                        call_source="joint_fallback" if used_fallback else "scrublet" if row["status"] == "tested" else "",
                        n_scrublet=0 if used_fallback else row["n_doublets"], n_watch=0,
@@ -195,8 +198,9 @@ class S03DoubletDetection(BaseModule):
                                     warnings.append(f"{sample}: co-expression review unavailable: {exc}")
                             if row["coex_status"] == "tested" and fraction < .10 and auc >= .75:
                                 try:
+                                    capture = counts[indices, :]
                                     floor, extra, status = refit_candidates(
-                                        counts[indices, :], adata.obs_names[indices], cross, joint, recovery,
+                                        capture, adata.obs_names[indices], cross, joint, recovery,
                                         simulated_rank[indices], pct, fraction, auc, simulated.size)
                                     row.update(refit_status=status, n_refit=int(extra.sum()))
                                     if floor is not None:
@@ -206,6 +210,20 @@ class S03DoubletDetection(BaseModule):
                                 except (ValueError, RuntimeError, ArithmeticError, MemoryError, np.linalg.LinAlgError) as exc:
                                     row["refit_status"] = "failed"
                                     warnings.append(f"{sample}: pair refit unavailable: {exc}")
+                                if row["refit_status"] == "tested":
+                                    try:
+                                        ranks, extra, status = profile_mixture.confirm(
+                                            capture, adata.obs_names[indices], joint, recovery, floor,
+                                            simulated_rank[indices], pct, fraction, auc, simulated.size)
+                                        row.update(mix_status=status, n_mix=int(extra.sum()))
+                                        if ranks is not None:
+                                            mix_rank[indices], mixed[indices] = ranks, extra
+                                            recovery |= extra
+                                            joint &= ~extra
+                                    except (ValueError, RuntimeError, ArithmeticError, MemoryError, np.linalg.LinAlgError) as exc:
+                                        row["mix_status"] = "failed"
+                                        warnings.append(f"{sample}: mixture review unavailable: {exc}")
+                                capture = None
                             evidence[indices] = cross
                             cross_tested[indices] = auc >= .70
                             candidates[indices] = joint
@@ -272,6 +290,9 @@ class S03DoubletDetection(BaseModule):
         adata.obs["doublet_refit_min"] = refit
         adata.obs["doublet_refit_call"] = pd.array(confirmed, dtype="boolean", copy=True)
         adata.obs.loc[~np.isfinite(refit), "doublet_refit_call"] = pd.NA
+        adata.obs["doublet_mix_pct"] = mix_rank
+        adata.obs["doublet_mix_call"] = pd.array(mixed, dtype="boolean", copy=True)
+        adata.obs.loc[~np.isfinite(mix_rank), "doublet_mix_call"] = pd.NA
         adata.obs["predicted_doublet"] = calls
         adata.obs["doublet_status"] = statuses
         reviewed = pd.array(candidates, dtype="boolean", copy=True)
@@ -293,7 +314,9 @@ class S03DoubletDetection(BaseModule):
                                   "doublet_sim_pct": simulated_rank[selected], "doublet_coex_pct": coex[selected],
                                   "doublet_coex_call": adata.obs["doublet_coex_call"].array[selected],
                                   "doublet_refit_min": refit[selected],
-                                  "doublet_refit_call": adata.obs["doublet_refit_call"].array[selected]})
+                                  "doublet_refit_call": adata.obs["doublet_refit_call"].array[selected],
+                                  "doublet_mix_pct": mix_rank[selected],
+                                  "doublet_mix_call": adata.obs["doublet_mix_call"].array[selected]})
             frame.sort_values(["tier", "doublet_cross_score"], ascending=[True, False]).to_csv(
                 f"{directory}/doublet_candidates.csv", index=False)
             candidate_tables.append("doublet_candidates.csv")
@@ -301,6 +324,7 @@ class S03DoubletDetection(BaseModule):
                       "doublet_sim_pct": simulated_rank,
                       "doublet_coex_pct": coex, "doublet_coex_call": adata.obs["doublet_coex_call"].array,
                       "doublet_refit_min": refit, "doublet_refit_call": adata.obs["doublet_refit_call"].array,
+                      "doublet_mix_pct": mix_rank, "doublet_mix_call": adata.obs["doublet_mix_call"].array,
                       "doublet_cross_score": evidence, "doublet_candidate": reviewed,
                       "scrublet_call": adata.obs["scrublet_call"].array,
                       "doublet_recovered": adata.obs["doublet_recovered"].array,
@@ -319,6 +343,8 @@ class S03DoubletDetection(BaseModule):
                       "coex_recovered": int(additional.sum()),
                       "refit_version": "refit-v1", "refit_cells": int(np.isfinite(refit).sum()),
                       "refit_recovered": int(confirmed.sum()),
+                      "mix_version": profile_mixture.VERSION, "mix_cells": int(np.isfinite(mix_rank).sum()),
+                      "mix_recovered": int(mixed.sum()),
                       "review_version": "joint-v3", "scrublet_calls": total_doublets - int(rescued.sum()),
                       "fallback_libraries": n_fallback, "fallback_cells": int(fallback.sum()),
                       "fallback_calls": int((fallback & rescued).sum()),

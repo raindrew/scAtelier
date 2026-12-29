@@ -63,7 +63,10 @@ def refit_candidates(counts, cell_ids, cross, joint, recovered, sim_pct, coex, f
     if not (len(joint) >= 1000 and n_sim >= 1000 and 0 <= fraction < .10 and .75 <= auc <= 1):
         return None, empty, "not_applicable"
     eligible = joint & ~recovered & (cross >= .85) & (coex >= 95) & (sim_pct >= 60)
-    if not eligible.any():
+    # Only perform extra fits when at least one of the two paths can use them.
+    mixture = (fraction < .01 and auc >= .80
+               and (joint & ~recovered & (cross >= .75) & (coex >= 95) & (sim_pct >= 75)).any())
+    if not eligible.any() and not mixture:
         return None, empty, "no_candidates"
     floor = cross.copy()
     for seed in (73, 109):

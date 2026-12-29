@@ -855,6 +855,33 @@ class AnalysisPage(BasePage):
         self._workspace.set_results(result)
 
 
+class FilterPage(AnalysisPage):
+    def __init__(self, parent=None):
+        super().__init__("s04_filter", parent)
+        self._param_editor._widgets["filter_mode"].currentIndexChanged.connect(self.refresh_data)
+        for name in ("filter_doublets", "filter_recovered"):
+            self._param_editor._widgets[name].toggled.connect(self.refresh_data)
+        self._param_editor.values_restored.connect(self.refresh_data)
+        self.refresh_data()
+
+    def refresh_data(self):
+        params = super().get_params()
+        data = self.context.adata if self.context is not None else None
+        info = data.uns.get("scatelier_doublets", {}) if data is not None else {}
+        manual = params["filter_mode"] == "manual" or (data is not None and "qc_pass" not in data.obs)
+        for key in ("min_genes", "min_counts", "max_counts", "max_pct_mt"):
+            self._param_editor.set_field_visible(key, manual)
+        enabled = params["filter_doublets"]
+        joint = enabled and params["filter_recovered"]
+        self._param_editor.set_field_visible("filter_recovered", enabled)
+        self._param_editor.set_field_visible("filter_mixture", joint and bool(info.get("mix_recovered")))
+        self._param_editor.set_field_visible("filter_candidates", enabled and (joint or not info.get("doublet_recovered")))
+
+    def get_params(self):
+        params = super().get_params()
+        return {k: v for k, v in params.items() if k not in self._param_editor._hidden_keys}
+
+
 class QCPage(AnalysisPage):
     def __init__(self, parent=None):
         super().__init__("s02_qc", parent)

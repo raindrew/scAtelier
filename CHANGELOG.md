@@ -7,6 +7,11 @@ baseline, not a published release or a reconstructed release history.
 
 ### Included
 
+- [Protein and sample-tag checks](docs/PROTEIN_REVIEW.md): additional
+  cross-tissue DC2 evidence and two-profile doublet review. The latter's
+  additions are retained by default. An advanced control appears only
+  when applicable. Cell tables and Methods distinguish calls from removals.
+
 - [Blood reference and uncertainty](docs/BLIND_MAPPING.md): optional
   pretrained DC2 state review, gene omission checks and repeated pair
   fits for doublet candidates in low-coverage libraries. Repeated-fit

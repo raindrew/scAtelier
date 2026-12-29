@@ -4,6 +4,13 @@
   "scope": "Source traceability record, not a clean-room or legal clearance claim. Historical statements are evidence to investigate, not proof they were accurate.",
   "records": [
     {
+      "id": "protein_checks_v1",
+      "status": "documented_reference",
+      "paths": ["src/scatelier/engine/shared/profile_mixture.py", "src/scatelier/engine/shared/myeloid.py", "src/scatelier/engine/shared/state_mapping.py", "scripts/check_protein_review.py"],
+      "origin": "Project-authored two-centroid fit, restricted cross-reference DC2 decisions and paired audit against external study-specific protein contrasts and Seurat HTO labels. No new model weights or data distributed.",
+      "references": ["https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE284727", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE234610", "https://satijalab.org/seurat/reference/htodemux", "https://doi.org/10.1016/j.cels.2020.11.008", "https://pmc.ncbi.nlm.nih.gov/articles/PMC7445430/"]
+    },
+    {
       "id": "state_mapping_v1",
       "status": "documented_reference",
       "paths": ["src/scatelier/engine/shared/state_mapping.py", "src/scatelier/engine/shared/reference_labels.py", "src/scatelier/engine/shared/doublet_review.py"],

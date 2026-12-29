@@ -17,7 +17,11 @@ TISSUES = ("general", "blood", "lung", "gut")
 REVIEW_MODES = (*TISSUES, "cross_tissue")
 COLUMNS = ("myeloid_label", "myeloid_prediction", "myeloid_score", "myeloid_applied",
            "resident_markers", "myeloid_initial", "sorted_prediction", "sorted_margin", "sorted_review",
-           "dc2_votes", "dc2_before_consensus", "dc2_consensus", *dc2_atlas.COLUMNS, *dc2_audit.COLUMNS)
+           "dc2_votes", "dc2_before_consensus", "dc2_consensus", "pre_bridge_label", "bridge_applied",
+           "precursor_applied", *dc2_atlas.COLUMNS, *dc2_audit.COLUMNS)
+BRIDGE = "cross-review-v1"
+BRIDGE_FINE = ("DC", "DC2", "DC precursor", "MNP", "Mono-mac", "Classical monocytes",
+               "Monocytes", "Macrophages", "Alveolar macrophages")
 CONSENSUS = "dc2-consensus-v1"
 MATCHED_CONSENSUS = "dc2-consensus-v2"
 COMPETING = "CLEC9A XCR1 LAMP3 LILRA4 CLEC4C TPSAB1 MS4A1 CD79A NKG7 MZB1".split()
@@ -220,7 +224,36 @@ def _atlas_review(x, f, result, fine, missing):
     result.loc[revise, "rare_markers"] = [";".join(markers.columns[row]) for row in markers.to_numpy() > 0]
 
 
-def apply_review(x, result, fine, tissue, *, missing=()):
+def _cross_review(x, f, result, fine, missing):
+    """Adjudicate unresolved cross-tissue calls before optional blood mapping."""
+    result["pre_bridge_label"] = result.myeloid_label.copy()
+    result["bridge_applied"] = False
+    if "prediction" not in fine or not CONSENSUS_REQUIRED.isdisjoint(missing):
+        return
+    core = x[list(DC_CORE)].gt(0).sum(axis=1)
+    sorted_hit = result.sorted_margin.gt(.05)
+    atlas_hit = result.atlas_label.eq("DC2") & result.sorted_margin.ge(0)
+    anchor = x.CD1C.gt(0) | x.CD1E.gt(0) | core.ge(2)
+    unanimous = result.dc2_votes.eq(3) & result.myeloid_score.ge(.85)
+    evidence = ((anchor & (sorted_hit | atlas_hit) & result.myeloid_score.ge(.65))
+                | (unanimous & sorted_hit & core.ge(1)))
+    revise = (result.myeloid_label.isin(["Unknown", "DC", "MNP", "Mono-mac", "DC precursor"])
+              & result.rare_rule.eq("") & ~result.myeloid_applied & fine.prediction.isin(BRIDGE_FINE)
+              & result.myeloid_prediction.eq("DC2") & result.dc2_votes.ge(2) & evidence
+              & f.APC_hits.ge(2) & f.myeloid_hits.ge(2) & ~x[COMPETING].gt(0).any(axis=1)
+              & x.C5AR1.eq(0) & x[list(RESIDENT)].gt(0).sum(axis=1).lt(3))
+    if not revise.any():
+        return
+    result.loc[revise, ["bridge_applied", "myeloid_applied"]] = True
+    result.loc[revise, "myeloid_label"] = "DC2"
+    result.loc[revise, "cell_type"] = "DC"
+    result.loc[revise, "rare_rule"] = "cross:DC2"
+    result.loc[revise & sorted_hit, "sorted_review"] = "supported"
+    markers = x.loc[revise, (PANELS["DC2"] + " " + PANELS["APC"] + " " + PANELS["myeloid"]).split()]
+    result.loc[revise, "rare_markers"] = [";".join(markers.columns[row]) for row in markers.to_numpy() > 0]
+
+
+def apply_review(x, result, fine, tissue, *, missing=(), allow_cross=True):
     """Narrow broad calls without recycling a model score as a subtype score."""
     f = features(x)
     if tissue == "cross_tissue":
@@ -280,6 +313,8 @@ def apply_review(x, result, fine, tissue, *, missing=()):
     _compare_sorted(x, result, eligible, tissue, missing)
     _consensus(x, f, result, fine, tissue, missing)
     _atlas_review(x, f, result, fine, missing)
+    if tissue == "cross_tissue" and allow_cross:
+        _cross_review(x, f, result, fine, missing)
     if tissue == "lung":
         # Co-expression is common even in reference DC2. Flag, never veto.
         overlap = result.myeloid_label.eq("DC2") & resident.ge(3)

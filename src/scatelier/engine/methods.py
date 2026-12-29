@@ -161,6 +161,11 @@ def render_methods(snapshot, installed, *, lang):
                 lines.append(tr(
                     f"Repeated pair fits (refit-v1; seeds 42, 73, 109) scored {scored} cells and added {extra} joint calls. Residual candidates required all scores ≥0.85, simulated P60, co-expression P95, simulation AUC ≥0.75, ≥1,000 observed and simulated each and <10% simulations above the automatic cutoff (additional cap 0.25%, combined 1%).",
                     f"重复配对拟合（refit-v1；种子 42、73、109）覆盖 {scored} 个细胞，补检 {extra} 个。剩余候选须三次均 ≥0.85、模拟 ≥P60、共表达 ≥P95、模拟 AUC ≥0.75，实测与模拟各至少 1,000 个，模拟超自动阈值不足 10%（新增上限 0.25%，合计 1%）。"))
+            if dbl.get("mix_version") == "profile-mix-v1" and dbl.get("mix_cells"):
+                scored, extra = nums(dbl, "mix_cells", "mix_recovered")
+                lines.append(tr(
+                    f"Two-profile fitting (profile-mix-v1) scored {scored} cells and added {extra} joint calls. With <1% simulated coverage and AUC ≥0.80, residual candidates required simulated P75, co-expression and mixture gain P95, and all three pair scores ≥0.75 (additional cap 0.25%, combined 1%). Gain compares a pair of expression centroids with the best single cosine fit.",
+                    f"双表达谱拟合（profile-mix-v1）覆盖 {scored} 个细胞，补检 {extra} 个。模拟超阈值不足 1% 且 AUC ≥0.80 时，剩余候选要求模拟 ≥P75、共表达和混合拟合增益均 ≥P95、三次配对分均 ≥0.75（新增上限 0.25%，合计 1%）。增益为两个表达中心混合后相对最佳单中心的余弦相似度提升。"))
             if dbl.get("fallback_libraries"):
                 fallback, cells = nums(dbl, "fallback_calls", "fallback_cells")
                 lines.append(tr(
@@ -202,6 +207,10 @@ def render_methods(snapshot, installed, *, lang):
             extra = _number(filt["excluded_recovered"])
             lines.append(tr(f"The doublet exclusion total includes {extra} joint calls.",
                             f"双细胞排除数中包含 {extra} 个联合判定。"))
+        if filt.get("retained_mixture") or filt.get("excluded_mixture"):
+            kept, excluded = nums(filt, "retained_mixture", "excluded_mixture")
+            lines.append(tr(f"Among mixture calls, {kept} were retained and {excluded} were removed by doublet filtering.",
+                            f"混合拟合判定中保留 {kept} 个，按双细胞过滤移除 {excluded} 个。"))
         if filt.get("filter_candidates"):
             extra = _number(filt.get("excluded_candidates"))
             lines.append(tr(f"The doublet exclusion total includes {extra} additional review candidates removed by choice.",
@@ -327,6 +336,16 @@ def render_methods(snapshot, installed, *, lang):
                         f"Donor-balanced rank mapping (atlas-v1, 118 genes, Joseph et al., doi:10.1002/path.5751) matched {mapped} cells. Of the final DC2 calls, {added} required atlas, tissue, sorted-reference and marker agreement on unresolved cells. Spearman margins are not probabilities.",
                         f"用供体等权的秩图谱（atlas-v1，118 基因，Joseph 等，doi:10.1002/path.5751）匹配 {mapped} 个细胞。最终 DC2 中有 {added} 个由图谱、组织模型、分选参考和标记共同支持补注，仅限未定型细胞。Spearman 相关差值不是概率。"))
                     fingerprint("atlas-v1", ann.get("atlas_sha256"))
+            if ann.get("precursor_version") == "precursor-v1":
+                n = _number(ann.get("precursor_updates"))
+                lines.append(tr(
+                    f"Of the state additions, {n} required the FLT3 alternative (precursor-v1): two tissue votes, lineage checks, support ≥0.90, margin ≥2, and agreement under all eight omissions.",
+                    f"血液映射补注中有 {n} 个依赖 FLT3 备选规则（precursor-v1）：至少两个组织模型、谱系检查、支持分 ≥0.90、分差 ≥2 且八次扰动全部一致。"))
+            if ann.get("bridge_version") == "cross-review-v1" and not ann.get("bridge_missing"):
+                n = _number(ann.get("bridge_updates"))
+                lines.append(tr(
+                    f"Cross-reference review (cross-review-v1) added {n} unresolved DC2 calls before optional blood mapping. At least two tissue votes, marker checks and sorted-reference or rank-atlas agreement were required. The independent audit did not vote.",
+                    f"跨组织复核（cross-review-v1）在可选血液映射前从未定型细胞中补注 {n} 个 DC2。要求至少两个组织模型、标记检查以及分选参考或秩图谱支持。独立复核不参与决策。"))
             if ann.get("dc2_audit_version") == "dc2-audit-v1":
                 if ann.get("dc2_audit_missing"):
                     lines.append(tr("Independent DC2 review was skipped due to missing panel genes.",

@@ -343,7 +343,7 @@ class MainWindow(QMainWindow):
     def _create_page(self, page_key: str, title: str) -> QWidget:
         """Create a placeholder page widget."""
         from scatelier.gui.pages import (
-            HomePage, SetupPage, QCPage, ClusterPage, AnnotationPage,
+            HomePage, SetupPage, QCPage, FilterPage, ClusterPage, AnnotationPage,
             SubclusterPage, BatchPage, DEGPage, GSEAPage, TrajectoryPage,
             CellChatPage, KNKPage, ExportPage, AnalysisPage, ModuleScorePage,
         )
@@ -352,6 +352,7 @@ class MainWindow(QMainWindow):
             "home": HomePage,
             "setup": SetupPage,
             "s02_qc": QCPage,
+            "s04_filter": FilterPage,
             "s08_clustering": ClusterPage,
             "s10_annotation": AnnotationPage,
             "s12_subcluster": SubclusterPage,

@@ -116,10 +116,11 @@ def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="gener
         frame = pd.DataFrame(x, index=broad.index[sl], columns=genes)
         result = _decide(frame, broad.iloc[sl], fine.iloc[sl], absent, disabled)
         if tissue != "general":
-            myeloid.apply_review(frame, result, fine.iloc[sl], tissue, missing=absent_genes)
+            myeloid.apply_review(frame, result, fine.iloc[sl], tissue, missing=absent_genes,
+                                  allow_cross="cDC2" not in disabled)
             if mapped is not None:
                 state_mapping.review(frame, result, fine.iloc[sl], mapped.iloc[sl], absent_genes,
-                                     enabled="cDC2" not in disabled)
+                                     enabled="cDC2" not in disabled, cross_tissue=tissue == "cross_tissue")
             dc2_audit.review(frame, result, fine.iloc[sl], absent_genes)
         blocks.append(result)
     info["disabled_rules"] = " ".join(sorted(disabled))

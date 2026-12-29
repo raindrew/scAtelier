@@ -502,6 +502,37 @@ def test_rare_review_keeps_evidence_and_hides_irrelevant_fields(material_window,
     assert model.index(1, 3).data() == "保留原判"
 
 
+def test_mixture_filter_only_shown_for_detected_calls(material_window):
+    material_window._navigate_to_page("s04_filter")
+    page = material_window._pages["s04_filter"]
+    assert "filter_mixture" not in page.get_params()
+    material_window.context.adata.uns["scatelier_doublets"] = {"mix_recovered": 2}
+    page.refresh_data()
+    assert page.get_params()["filter_mixture"] is False
+    page._param_editor.set_values({"filter_mixture": True})
+    assert page.get_params()["filter_mixture"] is True
+    page._param_editor.set_values({"filter_recovered": False})
+    assert "filter_mixture" not in page.get_params()
+    page._param_editor.set_values({"filter_recovered": True, "filter_doublets": False})
+    assert "filter_mixture" not in page.get_params()
+    assert "filter_candidates" not in page.get_params()
+
+
+def test_filter_thresholds_follow_effective_mode(material_window):
+    material_window.context.adata.obs["qc_pass"] = True
+    material_window._navigate_to_page("s04_filter")
+    page = material_window._pages["s04_filter"]
+    assert "min_genes" not in page.get_params()
+    page._param_editor.set_values({"filter_mode": "manual", "min_genes": 321})
+    assert page.get_params()["min_genes"] == 321
+    mode = page._param_editor._widgets["filter_mode"]
+    mode.setCurrentIndex(mode.findData("qc_recommendations"))
+    assert "min_genes" not in page.get_params()
+    del material_window.context.adata.obs["qc_pass"]
+    page.refresh_data()
+    assert page.get_params()["min_genes"] == 321
+
+
 def test_dc2_audit_is_read_only_and_bilingual(material_window, tmp_path, monkeypatch):
     window = material_window
     window._navigate_to_page("s10_annotation")

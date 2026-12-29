@@ -1,5 +1,9 @@
 # scAtelier benchmarks · 真实数据基准
 
+[Protein and sample-tag checks · 蛋白和样本标签验证](PROTEIN_REVIEW.md)
+reports the latest paired comparison, including unchanged results and
+the distinction between **flagged** and **removed** cells.
+
 [Independent checks · 独立参考与交叉验证](CROSS_CHECKS.md) covers scaled QC,
 doublet candidates and DC2. [Local review](DECISION_REVIEW.md)
 documents raw MAD and multi-tissue scoring. Older runs below

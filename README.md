@@ -105,6 +105,9 @@ See [paired validation](docs/PAIRED_VALIDATION.md) for Linux/Mac checks,
 disease-specific recall and the tradeoffs of additional doublet calls.
 [Atlas mapping and co-expression](docs/ATLAS_COEX.md) document the newer
 Mac checks, including disease subsets with little or no improvement.
+[Protein and sample-tag checks](docs/PROTEIN_REVIEW.md) compare cross-tissue
+DC2 labels and doublet decisions in 17 disease captures. Results vary by
+capture; neither the protein gates nor sample tags are definitive labels.
 Model scores are not calibrated probabilities. Check rare calls and model
 version warnings in the project. Old runs need to be repeated on a branch
 to generate new plots or tables. A missing doublet call is not a singlet.
@@ -157,7 +160,9 @@ branch without these limits before deciding whether to keep high-RNA cells.
 separate extra doublet candidates from default exclusions, and document the
 sorted-cell DC2 comparison. [Sensitivity checks](docs/SENSITIVITY.md) cover
 cross-tissue DC2 review, optional guarded QC and automatic joint doublet
-calls. Joint calls are filtered by default; candidates and watch flags are not.
+calls. Joint calls are filtered by default **except for mixture-only additions**.
+These, review candidates and watch flags are kept by default. A positive
+prediction is not a record of removal. Check the filtering report.
 
 **Export Results** includes `Methods.en.md` and `Methods.zh-CN.md` with the
 parameter snapshot by default. These drafts describe recorded steps through

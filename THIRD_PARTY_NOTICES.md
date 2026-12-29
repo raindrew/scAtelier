@@ -42,6 +42,15 @@ itself permission to redistribute another project's code, data or model weights.
 
 ## Design References
 
+The [protein review](docs/PROTEIN_REVIEW.md) uses public
+[GSE284727](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE284727)
+and [GSE234610](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE234610)
+as external tests. [Seurat HTODemux](https://satijalab.org/seurat/reference/htodemux)
+was run separately for sample tags, not as an application dependency.
+Two-profile fitting is a project implementation, not a port of DoubletDecon;
+see [Xi and Li](https://doi.org/10.1016/j.cels.2020.11.008) for background.
+No study matrices, participant records or Seurat code are bundled.
+
 The optional [blood state mapping](docs/BLIND_MAPPING.md) uses the separately
 downloaded [CellTypist model](https://www.celltypist.org/models)
 `COVID19_HumanChallenge_Blood.pkl` ([Lindeboom et al.](https://doi.org/10.1038/s41586-024-07575-x)).

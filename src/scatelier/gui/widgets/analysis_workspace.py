@@ -174,7 +174,10 @@ def _analysis_notes(module, info):
     if module == "s02_qc" and info.get("qc_mt_kept"):
         lines.append(t("Skewed MT%: {n:,} retained for review.").format(n=info["qc_mt_kept"]))
     if module == "s03_doublets" and info.get("doublet_recovered"):
-        if info.get("refit_recovered"):
+        if info.get("mix_recovered"):
+            lines.append(t("{n:,} joint calls; {k:,} mixture calls kept by default.").format(
+                n=info["doublet_recovered"], k=info["mix_recovered"]))
+        elif info.get("refit_recovered"):
             lines.append(t("{n:,} joint calls, including {k:,} from repeat fits.").format(
                 n=info["doublet_recovered"], k=info["refit_recovered"]))
         elif info.get("coex_recovered"):
@@ -186,6 +189,9 @@ def _analysis_notes(module, info):
         lines.append(t("{n:,} watch only, kept.").format(n=info["doublet_watch"]))
     if module == "s03_doublets" and info.get("doublet_candidates"):
         lines.append(t("{n:,} additional candidates in Table. Kept by default.").format(n=info["doublet_candidates"]))
+    if module == "s04_filter" and (info.get("excluded_mixture") or info.get("retained_mixture")):
+        lines.append(t("Mixture review: {n:,} kept, {k:,} removed.").format(
+            n=info.get("retained_mixture", 0), k=info.get("excluded_mixture", 0)))
     if module == "s04_filter" and info.get("excluded_candidates"):
         lines.append(t("Includes {n:,} review candidates.").format(n=info["excluded_candidates"]))
     if module == "s02_qc" and info.get("qc_rna_review"):
@@ -474,7 +480,10 @@ class AnalysisWorkspace(QWidget):
                     check = sum(states.get(key, 0) for key in ("uncertain", "discordant", "insufficient"))
                     lines.append(t("Blood reference: {n:,} DC2 added, {k:,} need review.").format(
                         n=info["state_updates"], k=check))
-                if info.get("atlas_updates"):
+                if info.get("bridge_updates"):
+                    lines.append(t("DC2 added: {n:,} by consensus, {k:,} by atlas, {m:,} by cross-tissue review.").format(
+                        n=info.get("dc2_consensus_updates", 0), k=info.get("atlas_updates", 0), m=info["bridge_updates"]))
+                elif info.get("atlas_updates"):
                     lines.append(t("DC2 added: {n:,} by consensus, {k:,} by atlas.").format(
                         n=info.get("dc2_consensus_updates", 0), k=info["atlas_updates"]))
                 elif info.get("dc2_consensus_updates"):

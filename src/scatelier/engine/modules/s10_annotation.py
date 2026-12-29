@@ -367,7 +367,14 @@ class S10Annotation(BaseModule):
                 rules = adata.uns["scatelier_annotation"]["rare_review"]
                 if "myeloid" in rules:
                     model_info = rules["myeloid"]
+                    if "bridge_applied" in adata.obs:
+                        review.update(bridge_version=myeloid.BRIDGE,
+                                      bridge_updates=int(adata.obs.bridge_applied.sum()),
+                                      bridge_missing=model_info["consensus_missing"])
                     if "state_review" in adata.obs:
+                        if "precursor_applied" in adata.obs:
+                            review.update(precursor_version=state_mapping.PRECURSOR_VERSION,
+                                          precursor_updates=int(adata.obs.precursor_applied.sum()))
                         model = adata.uns["scatelier_annotation"]["state_model"]
                         review.update(state_version=model["state_version"], state_coverage=model["feature_coverage"],
                                       state_updates=int(adata.obs.state_applied.sum()),
@@ -509,6 +516,8 @@ class S10Annotation(BaseModule):
                                            ["dc2_review", "myeloid_label", "dc2_tail", "non_dc2_tail",
                                             "sorted_review", "celltypist_subtype_prediction",
                                             "atlas_label", "atlas_margin", "pre_atlas_label", "atlas_applied",
+                                            *[key for key in ("pre_bridge_label", "bridge_applied", "precursor_applied")
+                                              if key in evidence],
                                             *[key for key in state_mapping.COLUMNS if key in evidence]]]
                     if not focused.empty:
                         order = ["conflict", "candidate", "ambiguous", "insufficient", "supported"]

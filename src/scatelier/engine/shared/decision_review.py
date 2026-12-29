@@ -202,12 +202,20 @@ def review_project(context):
         else:
             notes.append(_tr(f"Scrublet flagged {called:,}/{tested:,} tested cells. Negative calls do not prove singlets.",
                              f"Scrublet 在 {tested:,} 个受检细胞中标记 {called:,} 个。阴性不等于确认是单细胞。"))
+    if doublets.get("mix_recovered"):
+        n = int(doublets["mix_recovered"])
+        notes.append(_tr(f"{n:,} joint calls depended on mixture fitting. These are kept by default. Review before removing.",
+                         f"{n:,} 个联合判定依赖表达谱混合拟合，默认保留。请先核对再决定是否移除。"))
     if doublets.get("doublet_candidates"):
         n = int(doublets["doublet_candidates"])
         removed = int(filt.get("excluded_candidates", 0))
         notes.append(_tr(f"Secondary review: {n:,} extra candidates, {removed:,} removed as candidates. Check high-RNA singlets.",
                          f"二次复核另有 {n:,} 个候选，其中按候选规则移除 {removed:,} 个。请核对高 RNA 单细胞。"))
     ann = evidence("s10_annotation")
+    if ann.get("bridge_updates"):
+        n = int(ann["bridge_updates"])
+        notes.append(_tr(f"Cross-tissue evidence added {n:,} DC2 calls. Check by donor against monocyte and macrophage markers.",
+                         f"跨组织证据补注 {n:,} 个 DC2。请按供体对照单核和巨噬细胞标记。"))
     states = ann.get("state_counts") or {}
     if states:
         check = sum(int(states.get(key, 0)) for key in ("uncertain", "discordant", "insufficient"))

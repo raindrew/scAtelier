@@ -29,6 +29,7 @@ class S04FilterCells(BaseModule):
             "filter_mode": ParamDefinition("filter_mode", "Filtering Method", "choice", "qc_recommendations", choices=["qc_recommendations", "manual"]),
             "filter_doublets": ParamDefinition("filter_doublets", "Remove Doublets", "bool", True),
             "filter_recovered": ParamDefinition("filter_recovered", "Remove joint calls", "bool", True, advanced=True),
+            "filter_mixture": ParamDefinition("filter_mixture", "Remove mixture calls", "bool", False, advanced=True),
             "filter_candidates": ParamDefinition("filter_candidates", "Also remove review candidates", "bool", False, advanced=True),
             "min_genes": ParamDefinition("min_genes", "Min Genes per Cell", "int", 500, 0, 5000, advanced=True),
             "min_counts": ParamDefinition("min_counts", "Min Counts per Cell", "int", 1000, 0, 50000, advanced=True),
@@ -81,6 +82,9 @@ class S04FilterCells(BaseModule):
         excluded_qc = int((~keep).sum())
         remove_candidates = params.get("filter_candidates", False)
         remove_joint = params.get("filter_recovered", True)
+        remove_mix = bool(params.get("filter_doublets", True) and remove_joint
+                          and params.get("filter_mixture") is True)
+        mixture = np.zeros(adata.n_obs, dtype=bool)
         if remove_candidates and not params.get("filter_doublets", True):
             return StepResult.fail([t("Enable Remove Doublets before removing review candidates.")])
         extra = np.zeros(adata.n_obs, dtype=bool)
@@ -100,6 +104,15 @@ class S04FilterCells(BaseModule):
                 if "doublet_recovered" not in adata.obs:
                     return StepResult.fail([t("Missing joint call records. Run doublet detection again.")])
                 recovered = adata.obs["doublet_recovered"].to_numpy(dtype=bool, na_value=False)
+                record = adata.uns["scatelier_doublets"]
+                if "mix_version" in record or "doublet_mix_call" in adata.obs:
+                    if record.get("mix_version") != "profile-mix-v1" or "doublet_mix_call" not in adata.obs:
+                        return StepResult.fail([t("Missing joint call records. Run doublet detection again.")])
+                    mixture = adata.obs["doublet_mix_call"].to_numpy(dtype=bool, na_value=False)
+                    if mixture.sum() != record.get("mix_recovered") or (mixture & ~(doublets & recovered)).any():
+                        return StepResult.fail([t("Missing joint call records. Run doublet detection again.")])
+                    if not remove_mix:
+                        doublets &= ~mixture
                 if not remove_joint:
                     if remove_candidates and (keep & recovered).any():
                         return StepResult.fail([t("Enable joint call removal before removing review candidates.")])
@@ -142,13 +155,15 @@ class S04FilterCells(BaseModule):
             "removed_features": np.unique(np.concatenate((removed, removed_symbols)).astype(str)),
             "filter_doublets": bool(params.get("filter_doublets", True)),
             "filter_recovered": bool(remove_joint),
+            "filter_mixture": remove_mix,
             "filter_candidates": bool(remove_candidates),
         }
         directory = ensure_dir(f"{output_dir}/01-qc")
         audit = pd.DataFrame({"retained": keep, "reason": reasons}, index=adata.obs_names)
         if "doublet_candidate" in adata.obs:
             audit["doublet_candidate"] = adata.obs["doublet_candidate"].array
-        for key in ("doublet_watch", "doublet_recovered", "scrublet_call", "qc_mt_kept", "qc_mt_limit"):
+        for key in ("doublet_watch", "doublet_recovered", "scrublet_call", "doublet_refit_call",
+                    "doublet_mix_call", "doublet_coex_call", "qc_mt_kept", "qc_mt_limit"):
             if key in adata.obs:
                 audit[key] = adata.obs[key].array
         if "qc_rna_review" in adata.obs:
@@ -175,6 +190,9 @@ class S04FilterCells(BaseModule):
                 "excluded_qc": excluded_qc,
                 "low_rna_retained": int(filtered.obs["qc_low_rna_kept"].sum()) if "qc_low_rna_kept" in filtered.obs else 0,
                 "excluded_recovered": int((reasons == "doublet_recovered").sum()),
+                "filter_mixture": remove_mix,
+                "excluded_mixture": int(((reasons == "doublet_recovered") & mixture).sum()),
+                "retained_mixture": int((keep & mixture).sum()),
                 "filter_recovered": bool(remove_joint),
                 "retained_recovered": int(filtered.obs["doublet_recovered"].sum()) if "doublet_recovered" in filtered.obs else 0,
                 "filter_candidates": bool(remove_candidates), "excluded_candidates": int(extra.sum()),

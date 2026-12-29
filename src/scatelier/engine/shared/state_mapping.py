@@ -8,6 +8,7 @@ from scipy.sparse import issparse
 MODEL = "COVID19_HumanChallenge_Blood.pkl"
 SHA256 = "a293767c8e988b456b1255e2104703777bee40f14e33045234ef12d63d36f21b"
 VERSION = "state-map-v1"
+PRECURSOR_VERSION = "precursor-v1"
 TARGET = ("cDC2", "cDC2 CD14+", "cDC2 IFN stim")
 FOLDS = 8
 MIN_COVERAGE = .8
@@ -61,7 +62,7 @@ def evidence(work, model, decision):
     return result, coverage
 
 
-def review(x, result, fine, mapped, missing, *, enabled=True):
+def review(x, result, fine, mapped, missing, *, enabled=True, cross_tissue=False):
     """Refine unresolved calls only. The downstream tree audit does not vote."""
     from scatelier.engine.shared import myeloid
 
@@ -97,6 +98,22 @@ def review(x, result, fine, mapped, missing, *, enabled=True):
                 & x[myeloid.PANELS["APC"].split()].gt(0).sum(axis=1).ge(2)
                 & x[myeloid.PANELS["myeloid"].split()].gt(0).sum(axis=1).ge(2))
     revise = eligible & agrees
+    # FLT3 alone does not distinguish precursors or granulocyte progenitors.
+    # Allow it only with unanimous perturbations and independent lineage evidence.
+    if cross_tissue and myeloid.CONSENSUS_REQUIRED.isdisjoint(missing):
+        precursor = (result.myeloid_label.isin(["Unknown", "DC", "DC precursor", "MNP", "Mono-mac"])
+                     & result.rare_rule.eq("") & ~result.myeloid_applied
+                     & fine.prediction.isin(myeloid.BRIDGE_FINE)
+                     & (fine.prediction.isin(["DC", "DC2", "DC precursor"]) | core.ge(2))
+                     & result.dc2_votes.ge(2) & result.myeloid_prediction.eq("DC2")
+                     & agrees & result.state_stability.eq(1) & result.state_margin.ge(2)
+                     & result.state_support.ge(.90) & x.FLT3.gt(0) & x.C5AR1.eq(0)
+                     & ~x[myeloid.COMPETING].gt(0).any(axis=1)
+                     & x[list(myeloid.RESIDENT)].gt(0).sum(axis=1).lt(2)
+                     & x[myeloid.PANELS["APC"].split()].gt(0).sum(axis=1).ge(3)
+                     & x[myeloid.PANELS["myeloid"].split()].gt(0).sum(axis=1).ge(2))
+        result["precursor_applied"] = precursor & ~revise
+        revise |= precursor
     if not revise.any():
         return
     result.loc[revise, "state_applied"] = True
