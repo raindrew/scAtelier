@@ -4,7 +4,7 @@ import numpy as np
 from scipy import sparse
 
 
-def cross_scores(counts, cell_ids):
+def cross_scores(counts, cell_ids, *, seed=42):
     """Return relative pair evidence, not calibrated doublet probabilities."""
     from sklearn.decomposition import TruncatedSVD
     from sklearn.ensemble import ExtraTreesClassifier
@@ -21,10 +21,10 @@ def cross_scores(counts, cell_ids):
     x.sort_indices()
     x.eliminate_zeros()
     scores = np.empty(n)
-    rng = np.random.default_rng(42)
+    rng = np.random.default_rng(seed)
     # Fit even the feature panel on training cells only. Cap training and
     # project held-out cells in chunks to bound extra memory on large runs.
-    for train, test in KFold(3, shuffle=True, random_state=42).split(order):
+    for train, test in KFold(3, shuffle=True, random_state=seed).split(order):
         indices = rng.permutation(train)[:6000]
         real = x[indices]
         m = len(indices)
@@ -47,14 +47,35 @@ def cross_scores(counts, cell_ids):
             pcs = np.round(fit(log), 7)
             return np.column_stack((pcs, np.log1p(depth), np.log1p(detected)))
 
-        svd = TruncatedSVD(n_components=12, random_state=42)
+        svd = TruncatedSVD(n_components=12, random_state=seed)
         model = ExtraTreesClassifier(n_estimators=64, max_depth=12, min_samples_leaf=5,
-                                     n_jobs=1, random_state=42)
+                                     n_jobs=1, random_state=seed)
         model.fit(features(data, svd.fit_transform), np.arange(2 * m) >= m)
         for start in range(0, len(test), 4096):
             batch = test[start:start + 4096]
             scores[order[batch]] = model.predict_proba(features(x[batch], svd.transform))[:, 1]
     return scores
+
+
+def refit_candidates(counts, cell_ids, cross, joint, recovered, sim_pct, coex, fraction, auc, n_sim):
+    """Recheck residual candidates under two new train/test and pairing draws."""
+    empty = np.zeros(len(joint), dtype=bool)
+    if not (len(joint) >= 1000 and n_sim >= 1000 and 0 <= fraction < .10 and .75 <= auc <= 1):
+        return None, empty, "not_applicable"
+    eligible = joint & ~recovered & (cross >= .85) & (coex >= 95) & (sim_pct >= 60)
+    if not eligible.any():
+        return None, empty, "no_candidates"
+    floor = cross.copy()
+    for seed in (73, 109):
+        score = cross_scores(counts, cell_ids, seed=seed)
+        if score is None or not np.isfinite(score).all() or np.ptp(score) == 0:
+            return None, empty, "insufficient_panel"
+        floor = np.minimum(floor, score)
+    extra = eligible & (floor >= .85)
+    # Do not pick an arbitrary subset to satisfy the library safety limits.
+    if extra.mean() > .0025 or (extra | recovered).mean() > .01:
+        return floor, empty, "over_limit"
+    return floor, extra, "tested"
 
 
 def joint_candidates(observed, simulated, cross):

@@ -4,6 +4,13 @@
   "scope": "Source traceability record, not a clean-room or legal clearance claim. Historical statements are evidence to investigate, not proof they were accurate.",
   "records": [
     {
+      "id": "state_mapping_v1",
+      "status": "documented_reference",
+      "paths": ["src/scatelier/engine/shared/state_mapping.py", "src/scatelier/engine/shared/reference_labels.py", "src/scatelier/engine/shared/doublet_review.py"],
+      "origin": "Project-authored uncertainty checks, restricted DC2 review and repeated synthetic-pair scoring. Optional CellTypist COVID19_HumanChallenge_Blood.pkl loaded separately with a pinned digest, not redistributed.",
+      "references": ["https://www.celltypist.org/models", "https://doi.org/10.1038/s41586-024-07575-x", "https://github.com/Teichlab/celltypist", "https://github.com/scikit-learn/scikit-learn"]
+    },
+    {
       "id": "historical_analysis_helpers",
       "status": "owner_confirmed",
       "paths": ["src/scatelier/engine/modules/s02_qc.py", "src/scatelier/engine/modules/s07_batch.py", "src/scatelier/engine/modules/s13_deg.py", "src/scatelier/engine/modules/s15_gene_panel.py", "src/scatelier/engine/shared/annotation.py"],

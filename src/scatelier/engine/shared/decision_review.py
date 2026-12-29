@@ -208,6 +208,13 @@ def review_project(context):
         notes.append(_tr(f"Secondary review: {n:,} extra candidates, {removed:,} removed as candidates. Check high-RNA singlets.",
                          f"二次复核另有 {n:,} 个候选，其中按候选规则移除 {removed:,} 个。请核对高 RNA 单细胞。"))
     ann = evidence("s10_annotation")
+    states = ann.get("state_counts") or {}
+    if states:
+        check = sum(int(states.get(key, 0)) for key in ("uncertain", "discordant", "insufficient"))
+        if check:
+            notes.append(_tr(
+                f"Blood mapping left {check:,} DC2 calls unresolved. Check tissue markers by donor; stability under gene omission is not accuracy.",
+                f"血液映射仍有 {check:,} 个 DC2 需复核。请按供体检查组织标记，去除部分基因后的稳定性不代表准确率。"))
     if ann.get("atlas_updates"):
         n = int(ann["atlas_updates"])
         notes.append(_tr(f"Atlas agreement added {n:,} DC2 labels. Check these cells by donor and tissue; rank margins are not probabilities.",

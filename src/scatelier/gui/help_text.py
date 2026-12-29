@@ -292,6 +292,9 @@ GENERIC_PARAM_HELP = {
 
 
 SPECIFIC_PARAM_HELP = {
+    ("s10_annotation", "state_mapping"): (
+        "默认关闭。额外下载人血液预训练模型，在本机复核 DC2。依次去掉八组基因中的一组，至少七次方向一致且组织和标记支持时才可能补注。稳定性不是正确率，患病组织请按供体复核。",
+        "Off by default. Downloads a human blood model for local DC2 review. Additions require tissue and marker support plus agreement in at least seven of eight gene omissions. Stability is not accuracy. Review diseased tissue by donor."),
     ("s10_annotation", "immune_tissue"): (
         "仅用于人免疫细胞。优先选匹配组织，混合样本选通用。组织与跨组织模式还会用独立图谱复核未定型细胞，需组织模型、分选参考和多个标记同时支持才补注 DC2。另列的结直肠参考只复核，不改标签。尾部占比越低，越不符合对应组。",
         "Human immune cells only. Prefer a matched tissue, or General for mixed samples. Tissue and cross-tissue modes also map unresolved cells to an independent atlas. DC2 additions require tissue, sorted reference and marker support. The separate colon check keeps labels; low tail ranks indicate poor fit."),

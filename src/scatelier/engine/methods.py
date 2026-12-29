@@ -4,6 +4,7 @@ import math
 import re
 
 from scatelier import __version__
+from scatelier.engine.shared import state_mapping
 from scatelier.engine.shared.reference_labels import MODEL_NAMES
 
 _VERSION = r"[0-9][0-9a-zA-Z.+-]{0,39}"
@@ -155,6 +156,11 @@ def render_methods(snapshot, installed, *, lang):
                 lines.append(tr(
                     f"Unexpected within-library gene co-detection (coex-v1) scored {scored} cells. An alternative path added {extra} joint calls from candidates at or above the simulated median (≥1,000 observed and simulated each, AUC ≥0.80, additional cap 0.25%, combined cap 1%). For <10% simulations above the automatic cutoff, minimum simulated percentile/pair score/co-expression percentile were 75/0.90/98; below 1% an alternative was 50/0.70/99.75.",
                     f"另对 {scored} 个细胞计算文库内异常共表达（coex-v1），联合判定中有 {extra} 个来自此路径。分数不低于模拟中位数、实测与模拟各至少 1,000 个、AUC ≥0.80（额外上限 0.25%，合计上限 1%）。模拟超自动阈值不足 10% 时，模拟百分位、配对分数、共表达百分位下限分别为 75、0.90、98；不足 1% 时也可为 50、0.70、99.75。"))
+            if dbl.get("refit_version") == "refit-v1" and dbl.get("refit_cells"):
+                scored, extra = nums(dbl, "refit_cells", "refit_recovered")
+                lines.append(tr(
+                    f"Repeated pair fits (refit-v1; seeds 42, 73, 109) scored {scored} cells and added {extra} joint calls. Residual candidates required all scores ≥0.85, simulated P60, co-expression P95, simulation AUC ≥0.75, ≥1,000 observed and simulated each and <10% simulations above the automatic cutoff (additional cap 0.25%, combined 1%).",
+                    f"重复配对拟合（refit-v1；种子 42、73、109）覆盖 {scored} 个细胞，补检 {extra} 个。剩余候选须三次均 ≥0.85、模拟 ≥P60、共表达 ≥P95、模拟 AUC ≥0.75，实测与模拟各至少 1,000 个，模拟超自动阈值不足 10%（新增上限 0.25%，合计 1%）。"))
             if dbl.get("fallback_libraries"):
                 fallback, cells = nums(dbl, "fallback_calls", "fallback_cells")
                 lines.append(tr(
@@ -305,6 +311,13 @@ def render_methods(snapshot, installed, *, lang):
             lines.append(tr(
                 f"After independent broad and fine predictions, per-cell marker rules ({rule}, log1p CP10K) reassigned {changed} cells. Labels were retained for {conflicts} DC/monocyte conflicts. Subtypes were withheld on changed calls. Scores describe original predictions only. See reference_model.json for gene panels and disabled rules.",
                 f"两套模型分别预测大类与亚型后，用逐细胞标记规则（{rule}，log1p CP10K）调整 {changed} 个细胞。另有 {conflicts} 个 DC 与单核证据冲突，保留原标签。变更后不沿用原亚型，分数仅代表原始预测。标记集和未启用的规则见 reference_model.json。"))
+            if ann.get("state_version") == "state-map-v1":
+                added = _number(ann.get("state_updates"))
+                counts = _record(ann.get("state_counts"))
+                uncertain, conflict, missing = (_number(counts.get(k, 0)) for k in ("uncertain", "discordant", "insufficient"))
+                lines.append(tr(
+                    f"Human blood mapping (state-map-v1; doi:10.1038/s41586-024-07575-x) added {added} DC2 calls with tissue and marker support (≥80% features matched, ≥20 detected per cell, family score ≥0.75, decision margin ≥1, stable in ≥7/8 gene omissions). Uncertain: {uncertain}; conflicts: {conflict}; insufficient: {missing}. Stability is not accuracy.",
+                    f"人血液映射（state-map-v1；doi:10.1038/s41586-024-07575-x）与组织和标记共同支持补注 {added} 个 DC2（基因匹配 ≥80%，每细胞检出 ≥20 个，家族分数 ≥0.75，决策分差 ≥1，轮换去除基因组后至少 7/8 次一致）。不确定 {uncertain}，冲突 {conflict}，不足 {missing}。稳定性不代表准确率。"))
             if ann.get("atlas_version") == "atlas-v1":
                 if ann.get("atlas_missing"):
                     lines.append(tr("Atlas mapping skipped: incomplete panel.", "图谱标记不全，跳过映射。"))
@@ -363,9 +376,9 @@ def render_methods(snapshot, installed, *, lang):
                         f"上述调整中有 {added} 个依赖分选细胞中心复核（sorted-v1，DC2 相对单核、巨噬细胞的余弦相似度差 > 0.05，组织模型分数 ≥ 0.85 且有标记支持）。保留 {conflicts} 个冲突 DC2 原判；{skipped} 个细胞标记覆盖不足。相似度不等于概率。"))
                     fingerprint("sorted-v1", ann.get("sorted_sha256"))
         models = ann.get("reference_models")
-        for item in models[:2] if isinstance(models, list) else []:
+        for item in models[:3] if isinstance(models, list) else []:
             model = _record(item)
-            name = _choice(model.get("model"), MODEL_NAMES)
+            name = _choice(model.get("model"), (*MODEL_NAMES, state_mapping.MODEL))
             v = _version(model.get("celltypist_version"))
             cutoff = _number(model.get("min_confidence"))
             trained, runtime = (_version(model.get(k)) for k in ("sklearn_training", "sklearn_runtime"))

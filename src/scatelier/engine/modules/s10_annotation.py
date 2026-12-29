@@ -30,7 +30,7 @@ from scatelier.engine.shared.markers import (
     schwannoma_major_markers,
     schwannoma_primary_labels,
 )
-from scatelier.engine.shared import dc2_audit, myeloid
+from scatelier.engine.shared import dc2_audit, myeloid, state_mapping
 from scatelier.engine.shared.rare_immune import REVIEW_COLUMNS, refine
 from scatelier.engine.shared.reference_labels import (
     EVIDENCE_COLUMNS, IMMUNE_MODELS, MODEL_NAMES, _symbols, cluster_summary, predict, subtype_review,
@@ -89,6 +89,7 @@ def run_celltypist_annotation(
     include_subtypes: bool = False,
     rare_immune: bool = False,
     tissue: str = "general",
+    map_states: bool = False,
 ) -> dict[str, str]:
     """Use the installed reference, preserving individual labels and optional subtypes."""
     if cluster_key not in adata.obs:
@@ -97,6 +98,8 @@ def run_celltypist_annotation(
         raise ValueError(t("Choose a supported tissue reference."))
     if rare_immune and (not include_subtypes or majority_voting or model != IMMUNE_MODELS[0] or min_confidence != 0.5):
         raise ValueError(t("Rare immune review requires both immune models, no voting and the 0.5 reference cutoff."))
+    if map_states and tissue == "general":
+        raise ValueError(t("Select a tissue reference for state mapping."))
     # Check coverage before downloading or scoring either reference.
     if tissue != "general":
         symbols = _symbols(adata.var)
@@ -111,7 +114,11 @@ def run_celltypist_annotation(
             calls["subtype"] = fine.label.where(calls.label.ne("Unknown"), "Unknown")
             info["subtype_model"] = subtype_info
             if rare_immune:
-                reviewed, info["rare_review"] = refine(adata, _symbols(adata.var), info["input"], calls, fine, tissue=tissue)
+                mapped = None
+                if map_states:
+                    mapped, info["state_model"] = predict(adata, state_mapping.MODEL, .75)
+                reviewed, info["rare_review"] = refine(adata, _symbols(adata.var), info["input"], calls, fine,
+                                                       tissue=tissue, mapped=mapped)
                 final = reviewed["cell_type"]
                 # Keep original scores for audit, but not the superseded subtype.
                 changed = final.ne(calls.label)
@@ -122,7 +129,7 @@ def run_celltypist_annotation(
         raise RuntimeError(t("CellTypist could not annotate this data: {reason}").format(reason=exc)) from exc
     mapping, agreement, _ = cluster_summary(adata.obs[cluster_key], final)
     calls["cluster_agreement"] = agreement
-    adata.obs.drop(columns=[*REVIEW_COLUMNS, *myeloid.COLUMNS], errors="ignore", inplace=True)
+    adata.obs.drop(columns=[*REVIEW_COLUMNS, *myeloid.COLUMNS, *state_mapping.COLUMNS], errors="ignore", inplace=True)
     if rare_immune:
         adata.obs[reviewed.columns] = reviewed
     for col in calls:
@@ -173,6 +180,7 @@ class S10Annotation(BaseModule):
             ),
             "immune_tissue": ParamDefinition("immune_tissue", "Tissue reference", "choice", "general",
                                             choices=list(myeloid.REVIEW_MODES)),
+            "state_mapping": ParamDefinition("state_mapping", "Blood state mapping", "bool", False, advanced=True),
             "cluster_key": ParamDefinition("cluster_key", "Cluster Key", "str", "leiden"),
             "marker_set": ParamDefinition(
                 "marker_set", "Marker Set",
@@ -311,6 +319,8 @@ class S10Annotation(BaseModule):
                     include_subtypes=dual,
                     rare_immune=rare,
                     tissue=params.get("immune_tissue", "general") if rare else "general",
+                    map_states=rare and params.get("immune_tissue", "general") != "general"
+                    and params.get("state_mapping", False),
                     cluster_key=cluster_key,
                     min_confidence=float(params.get("min_confidence", 0.5)),
                 )
@@ -357,6 +367,13 @@ class S10Annotation(BaseModule):
                 rules = adata.uns["scatelier_annotation"]["rare_review"]
                 if "myeloid" in rules:
                     model_info = rules["myeloid"]
+                    if "state_review" in adata.obs:
+                        model = adata.uns["scatelier_annotation"]["state_model"]
+                        review.update(state_version=model["state_version"], state_coverage=model["feature_coverage"],
+                                      state_updates=int(adata.obs.state_applied.sum()),
+                                      state_counts={str(k): int(v) for k, v in adata.obs.state_review.value_counts().items() if k})
+                        if model["feature_coverage"] < state_mapping.MIN_COVERAGE:
+                            warnings.append(t("Blood state mapping skipped: fewer than 80% of model genes matched."))
                     atlas = rules["dc2_atlas"]
                     review.update(atlas_version=atlas["version"], atlas_sha256=atlas["sha256"],
                                   atlas_missing=atlas["missing"], atlas_updates=int(adata.obs.atlas_applied.sum()),
@@ -417,9 +434,9 @@ class S10Annotation(BaseModule):
             review["reference_models"] = [
                 {k: m[k] for k in ("model", "model_sha256", "celltypist_version", "min_confidence",
                                    "sklearn_training", "sklearn_runtime") if k in m}
-                for m in (info, info.get("subtype_model")) if m
+                for m in (info, info.get("subtype_model"), info.get("state_model")) if m
             ]
-            versions = sorted({m["sklearn_training"] for m in (info, info.get("subtype_model", {}))
+            versions = sorted({m["sklearn_training"] for m in review["reference_models"]
                                if "sklearn_training" in m})
             if versions:
                 review["sklearn_training"] = ", ".join(versions)
@@ -491,7 +508,8 @@ class S10Annotation(BaseModule):
                     focused = evidence.loc[evidence.dc2_review.ne(""),
                                            ["dc2_review", "myeloid_label", "dc2_tail", "non_dc2_tail",
                                             "sorted_review", "celltypist_subtype_prediction",
-                                            "atlas_label", "atlas_margin", "pre_atlas_label", "atlas_applied"]]
+                                            "atlas_label", "atlas_margin", "pre_atlas_label", "atlas_applied",
+                                            *[key for key in state_mapping.COLUMNS if key in evidence]]]
                     if not focused.empty:
                         order = ["conflict", "candidate", "ambiguous", "insufficient", "supported"]
                         ranked = pd.Categorical(focused.dc2_review, categories=order, ordered=True)

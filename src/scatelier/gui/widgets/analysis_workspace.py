@@ -174,7 +174,10 @@ def _analysis_notes(module, info):
     if module == "s02_qc" and info.get("qc_mt_kept"):
         lines.append(t("Skewed MT%: {n:,} retained for review.").format(n=info["qc_mt_kept"]))
     if module == "s03_doublets" and info.get("doublet_recovered"):
-        if info.get("coex_recovered"):
+        if info.get("refit_recovered"):
+            lines.append(t("{n:,} joint calls, including {k:,} from repeat fits.").format(
+                n=info["doublet_recovered"], k=info["refit_recovered"]))
+        elif info.get("coex_recovered"):
             lines.append(t("{n:,} joint calls, including {k:,} from co-expression review.").format(
                 n=info["doublet_recovered"], k=info["coex_recovered"]))
         else:
@@ -466,6 +469,11 @@ class AnalysisWorkspace(QWidget):
                     tissue=t(info["immune_tissue"]), count=info["dc2_calls"], updates=info["tissue_updates"]))
                 if info.get("sorted_skipped"):
                     lines.insert(2, t("Insufficient markers for sorted reference."))
+                if info.get("state_version"):
+                    states = info.get("state_counts", {})
+                    check = sum(states.get(key, 0) for key in ("uncertain", "discordant", "insufficient"))
+                    lines.append(t("Blood reference: {n:,} DC2 added, {k:,} need review.").format(
+                        n=info["state_updates"], k=check))
                 if info.get("atlas_updates"):
                     lines.append(t("DC2 added: {n:,} by consensus, {k:,} by atlas.").format(
                         n=info.get("dc2_consensus_updates", 0), k=info["atlas_updates"]))

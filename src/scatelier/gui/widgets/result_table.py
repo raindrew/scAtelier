@@ -85,6 +85,18 @@ class ResultModel(QAbstractTableModel):
             return t("Unusual co-expression within this library. A high percentile alone never removes cells.")
         if key == "atlas_margin" and role == Qt.ToolTipRole:
             return t("DC2 rank similarity minus the closest alternative. Not a probability.")
+        if key == "doublet_refit_min" and role == Qt.ToolTipRole:
+            return t("Lowest pair score across three fits, not a probability.")
+        if key == "state_review":
+            return t({"revised": "Revised", "discordant": "Conflict: kept", "supported": "Supported",
+                      "uncertain": "Inconclusive", "insufficient": "Insufficient evidence"}.get(value, value))
+        if key == "state_stability" and value:
+            if role == Qt.ToolTipRole:
+                return t("Agreement on DC2 vs other across eight gene omissions. Not accuracy.")
+            try:
+                return f"{float(value):.1%}"
+            except ValueError:
+                return value
         if key == "dc2_review":
             return t({"supported": "Reference supports DC2", "ambiguous": "Inconclusive",
                       "conflict": "Conflict: kept", "insufficient": "Insufficient evidence",
@@ -109,6 +121,8 @@ class ResultModel(QAbstractTableModel):
         if key == "names" and role == Qt.DisplayRole:
             return self.rows[index.row()].get("display_name") or value
         if key == "tier":
+            if value == "recovered" and self.rows[index.row()].get("doublet_refit_call") == "True":
+                return t("Joint + repeat fits")
             if value == "recovered" and self.rows[index.row()].get("doublet_coex_call") == "True":
                 return t("Joint + co-expression")
             return t({"recovered": "Joint call", "candidate": "Review candidate", "watch": "Watch only"}.get(value, value))
@@ -119,6 +133,8 @@ class ResultModel(QAbstractTableModel):
             return t("Tissue agreement")
         if key == "rare_rule" and value == "atlas:DC2":
             return t("Atlas agreement")
+        if key == "rare_rule" and value == "state:DC2":
+            return t("Blood state mapping")
         if key == "rare_rule" and value == "sorted:DC2":
             return t("Sorted reference")
         if key == "rare_rule" and value == "monocyte":
@@ -131,7 +147,8 @@ class ResultModel(QAbstractTableModel):
             return value.replace(";", ", ")
         if role == Qt.DisplayRole and key in {"logfoldchanges", "pvals_adj", "scores", "best_score", "margin", "pass_pct",
                                                "celltypist_confidence", "celltypist_subtype_score", "myeloid_score",
-                                               "sorted_margin", "atlas_margin", "doublet_coex_pct",
+                                               "sorted_margin", "atlas_margin", "state_margin", "doublet_coex_pct",
+                                               "doublet_refit_min",
                                                "doublet_score", "doublet_cross_score", "doublet_sim_pct"}:
             try:
                 number = float(value)
@@ -277,13 +294,15 @@ class ResultTable(QTableView):
         elif filename == "doublet_candidates.csv":
             fields = [("cell_id", "Cell ID"), ("sample", "Sample"), ("tier", "Decision"), ("doublet_score", "Scrublet"),
                       ("doublet_cross_score", "Pair score"), ("doublet_sim_pct", "Sim. percentile"),
-                      ("doublet_coex_pct", "Co-expr. percentile")]
+                      ("doublet_coex_pct", "Co-expr. percentile"), ("doublet_refit_min", "Min. pair score")]
         elif filename == "dc2_review.csv":
             fields = [("dc2_review", "Independent check"), ("myeloid_label", "Myeloid detail"),
+                      ("state_review", "Blood reference"), ("state_stability", "Stability"),
                       ("dc2_tail", "DC2 tail"), ("non_dc2_tail", "Other tail"),
                       ("cell_id", "Cell ID"), ("sorted_review", "Sorted reference"),
                       ("celltypist_subtype_prediction", "Original subtype"),
-                      ("atlas_label", "Atlas match"), ("atlas_margin", "Atlas margin")]
+                      ("atlas_label", "Atlas match"), ("atlas_margin", "Atlas margin"),
+                      ("state_match", "Closest state"), ("state_margin", "State margin")]
         elif filename == "rare_review.csv":
             after = ("myeloid_label", "Myeloid detail") if self._tissue_review else ("cell_type", "After")
             fields = [("celltypist_label", "Before"), after, ("resident_markers", "Macrophage markers"),

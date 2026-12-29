@@ -1034,6 +1034,8 @@ class AnnotationPage(AnalysisPage):
         method = params.get("method", "score_cluster")
         self._param_editor.set_field_visible("celltypist_model", method == "celltypist")
         self._param_editor.set_field_visible("immune_tissue", method == "rare_immune")
+        self._param_editor.set_field_visible("state_mapping", method == "rare_immune"
+                                             and params.get("immune_tissue", "general") != "general")
         self._param_editor.set_field_visible("min_confidence", method in {"celltypist", "pbmc_reference"})
         scoring = method in {"score_cluster", "score_cell"}
         self._param_editor.set_field_visible("marker_set", scoring)

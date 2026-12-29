@@ -7,6 +7,12 @@ baseline, not a published release or a reconstructed release history.
 
 ### Included
 
+- [Blood reference and uncertainty](docs/BLIND_MAPPING.md): optional
+  pretrained DC2 state review, gene omission checks and repeated pair
+  fits for doublet candidates in low-coverage libraries. Repeated-fit
+  calls count as joint calls in default filtering. See the paired checks
+  for conflicting reference labels and limits on generalization.
+
 - [Atlas mapping and co-expression](docs/ATLAS_COEX.md): donor-balanced
   human DC2 rank comparisons and a per-library doublet check without
   synthetic training pairs. Both expose cell-level decisions, coverage

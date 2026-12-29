@@ -32,7 +32,44 @@ def digest(frame):
     return hashlib.sha256(data.encode("utf-8")).hexdigest()
 
 
-def audit(evidence, reference, baseline=None):
+def mapping_check(calls, before, truth):
+    from scatelier.engine.shared.state_mapping import COLUMNS, FOLDS, TARGET
+
+    labels = ["cell_type", "myeloid_label"]
+    old = aligned(read(before, labels), calls.index)
+    if not {*COLUMNS, "rare_rule"}.issubset(calls.columns) or not old.myeloid_label.equals(calls.pre_state_label):
+        raise ValueError("Incomplete mapping evidence or wrong prior labels.")
+    changed = calls.state_applied.eq("True")
+    if (not calls.state_applied.isin(["True", "False"]).all()
+            or not changed.equals(calls.state_review.eq("revised"))
+            or not changed.equals(calls.rare_rule.eq("state:DC2"))
+            or not changed.equals(calls.myeloid_label.ne(old.myeloid_label))
+            or not calls.loc[~changed, labels].equals(old.loc[~changed, labels])
+            or not calls.loc[changed, "myeloid_label"].eq("DC2").all()):
+        raise ValueError("Unexpected change outside state mapping.")
+    fields = ["state_support", "state_margin", "state_stability"]
+    present = calls[fields].ne("")
+    scored = present.all(axis=1)
+    values = calls.loc[scored, fields].astype(float)
+    if (not scored.equals(present.any(axis=1)) or not np.isfinite(values).all().all()
+            or not values.state_support.between(0, 1).all()
+            or not values.state_stability.isin(np.arange(FOLDS + 1) / FOLDS).all()):
+        raise ValueError("Invalid mapping scores.")
+    states = ["uncertain", "discordant", "insufficient", "supported", "revised"]
+    if (not calls.state_review.isin(["", *states]).all()
+            or not calls.state_review.ne("").equals(calls.myeloid_label.eq("DC2"))):
+        raise ValueError("Invalid state review classification.")
+    strong = values.state_stability.ge(.875) & values.state_margin.ge(1) & values.state_support.ge(.75)
+    valid = strong.reindex(calls.index, fill_value=False) & calls.state_match.isin(TARGET)
+    if (calls.state_review.isin(["supported", "revised"]) & ~valid).any():
+        raise ValueError("Unsupported state agreement.")
+    return {"mapping_sha256": digest(calls[list(COLUMNS)]),
+            "before": _metrics(truth, old.loc[truth.index, "myeloid_label"].eq("DC2")),
+            "reviews": {key: {"cells": int(mask.sum()), "reference_dc2": int((mask & truth).sum())}
+                        for key in states if (mask := calls.loc[truth.index, "state_review"].eq(key)).any()}}
+
+
+def audit(evidence, reference, baseline=None, *, before_mapping=None):
     labels = ["cell_type", "myeloid_label"]
     calls = read(evidence, labels)
     ref = aligned(read(reference, ["target"]), calls.index)
@@ -73,6 +110,8 @@ def audit(evidence, reference, baseline=None):
               "ranks_sha256": digest(values.round(10))}
     truth = ref.loc[labeled, "target"].eq("DC2")
     report["all_calls"] = _metrics(truth, classified[labeled])
+    if before_mapping is not None:
+        report["state_mapping"] = mapping_check(calls, before_mapping, truth)
     report["supported_only"] = _metrics(truth, state[labeled].eq("supported"))
     report["strata"] = {
         k: {"cells": len(group), "reference_dc2": int(truth.loc[group.index].sum())}
@@ -86,5 +125,7 @@ if __name__ == "__main__":
     parser.add_argument("evidence", type=Path)
     parser.add_argument("reference", type=Path)
     parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--before-mapping", type=Path, help="Evidence from the same run without blood mapping.")
     args = parser.parse_args()
-    print(json.dumps(audit(args.evidence, args.reference, args.baseline), allow_nan=False, indent=2))
+    print(json.dumps(audit(args.evidence, args.reference, args.baseline, before_mapping=args.before_mapping),
+                     allow_nan=False, indent=2))

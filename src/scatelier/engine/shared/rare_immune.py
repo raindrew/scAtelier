@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 from scipy.sparse import issparse
 
-from scatelier.engine.shared import dc2_atlas, dc2_audit, myeloid
+from scatelier.engine.shared import dc2_atlas, dc2_audit, myeloid, state_mapping
 from scatelier.engine.shared.i18n import t
 
 RULESET = "immune-review-v1"
@@ -79,7 +79,7 @@ def _decide(x, broad, fine, absent, disabled):
     return result
 
 
-def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="general"):
+def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="general", mapped=None):
     if not (data.obs_names.is_unique and broad.index.equals(data.obs_names) and fine.index.equals(data.obs_names)):
         raise ValueError(t("Model output does not match the cell IDs. No labels applied."))
     genes = GENES if tissue == "general" else tuple(dict.fromkeys(GENES + myeloid.GENES + dc2_audit.GENES))
@@ -117,6 +117,9 @@ def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="gener
         result = _decide(frame, broad.iloc[sl], fine.iloc[sl], absent, disabled)
         if tissue != "general":
             myeloid.apply_review(frame, result, fine.iloc[sl], tissue, missing=absent_genes)
+            if mapped is not None:
+                state_mapping.review(frame, result, fine.iloc[sl], mapped.iloc[sl], absent_genes,
+                                     enabled="cDC2" not in disabled)
             dc2_audit.review(frame, result, fine.iloc[sl], absent_genes)
         blocks.append(result)
     info["disabled_rules"] = " ".join(sorted(disabled))

@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 from scipy.sparse import issparse
 
+from scatelier.engine.shared import state_mapping
 from scatelier.engine.shared.i18n import t
 from scatelier.engine.shared.myeloid import COLUMNS as MYELOID_COLUMNS
 from scatelier.engine.shared.rare_immune import REVIEW_COLUMNS
@@ -20,7 +21,8 @@ MODEL_NAMES = (*IMMUNE_MODELS, "Developing_Human_Thymus.pkl", "Human_Colon_Atlas
 EVIDENCE_COLUMNS = ("celltypist_prediction", "celltypist_max_score", "celltypist_confidence",
                     "celltypist_label", "celltypist_cluster_agreement", "celltypist_subtype",
                     "celltypist_subtype_score", "celltypist_subtype_prediction",
-                    "celltypist_runner_up", "celltypist_score_gap", *REVIEW_COLUMNS, *MYELOID_COLUMNS)
+                    "celltypist_runner_up", "celltypist_score_gap", *REVIEW_COLUMNS, *MYELOID_COLUMNS,
+                    *state_mapping.COLUMNS)
 
 
 def missing_models(params):
@@ -28,7 +30,10 @@ def missing_models(params):
         return []
     folder = Path(os.environ.get("CELLTYPIST_FOLDER", Path.home() / ".celltypist")) / "data" / "models"
     names = [params.get("celltypist_model", IMMUNE_MODELS[1])] if params["method"] == "celltypist" else IMMUNE_MODELS
-    return [name for name in names if name in MODEL_NAMES and not (folder / name).is_file()]
+    if (params["method"] == "rare_immune" and params.get("state_mapping")
+            and params.get("immune_tissue", "general") != "general"):
+        names = (*names, state_mapping.MODEL)
+    return [name for name in names if name in (*MODEL_NAMES, state_mapping.MODEL) and not (folder / name).is_file()]
 
 
 def _symbols(var):
@@ -83,7 +88,7 @@ def predict(data, model, threshold, majority_voting=False, block_size=2048):
 
     if block_size <= 0:
         raise ValueError("Invalid inference block size.")
-    if model not in MODEL_NAMES:
+    if model not in (*MODEL_NAMES, state_mapping.MODEL):
         raise ValueError(t("Choose a supported CellTypist model."))
     if not 0 <= threshold <= 1 or not data.n_obs or not data.obs_names.is_unique:
         raise ValueError(t("Use unique cell IDs and a model threshold between 0 and 1."))
@@ -108,6 +113,8 @@ def predict(data, model, threshold, majority_voting=False, block_size=2048):
             "min_confidence": threshold, "majority_voting": majority_voting}
     if path.is_file():
         info["model_sha256"] = sha256(path.read_bytes()).hexdigest()
+    if model == state_mapping.MODEL and info.get("model_sha256") != state_mapping.SHA256:
+        raise ValueError(t("Unexpected blood state model version. Check the reference or disable state mapping."))
     # Keep the legacy explicit majority-vote helper whole. Voting on arbitrary
     # chunks would change the neighborhood graph and the predicted labels.
     if majority_voting:
@@ -142,6 +149,11 @@ def predict(data, model, threshold, majority_voting=False, block_size=2048):
         scores = np.full(len(ids), np.nan)
         maxima = scores.copy()
         diagnostics = {}
+        if model == state_mapping.MODEL:
+            values, coverage = state_mapping.evidence(work, classifier, _aligned(prediction.decision_matrix, ids))
+            info.update(state_version=state_mapping.VERSION, feature_coverage=coverage,
+                        stability_folds=state_mapping.FOLDS)
+            diagnostics.update(values.items())
         if probability is not None:
             prob = _aligned(probability, ids)
             col = prob.columns.get_indexer(assigned)

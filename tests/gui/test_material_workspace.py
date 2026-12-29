@@ -463,6 +463,12 @@ def test_rare_review_keeps_evidence_and_hides_irrelevant_fields(material_window,
     assert page.get_params()["cluster_key"] == "leiden"
     page._param_editor.set_values({"immune_tissue": "lung"})
     assert page.get_params()["immune_tissue"] == "lung"
+    assert page.get_params()["state_mapping"] is False
+    page._param_editor.set_values({"state_mapping": True})
+    assert page.get_params()["state_mapping"] is True
+    page._param_editor.set_values({"immune_tissue": "general"})
+    assert "state_mapping" not in page.get_params()
+    page._param_editor.set_values({"immune_tissue": "lung"})
     assert page.get_params()["cluster_key"] == "leiden"
     assert "实验性" in page._reference_note.text()
     ws = page._workspace
