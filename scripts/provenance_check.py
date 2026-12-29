@@ -125,6 +125,21 @@ def wheel_issues(root, artifact):
     return sorted(set(issues))
 
 
+def source_revision(root):
+    # A source archive can be extracted inside a different checkout.
+    if not (root / ".git").exists():
+        return None
+    try:
+        git = subprocess.run(["git", "rev-parse", "--show-toplevel", "--verify", "HEAD"],
+                             cwd=root, capture_output=True, text=True, timeout=10)
+        lines = git.stdout.splitlines()
+        if git.returncode == 0 and len(lines) == 2 and Path(lines[0]).resolve() == root:
+            return lines[1]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
 def check(root, artifact=None):
     root = Path(root).resolve()
     blockers = []
@@ -140,11 +155,7 @@ def check(root, artifact=None):
         blockers.append("dependency_closure_inventory_required")
     for item in inventory.get("dependencies", []):
         blockers.extend("dependency_evidence:" + item["name"] + ":" + issue for issue in item.get("issues", []))
-    try:
-        git = subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=root, capture_output=True, text=True, timeout=10)
-        revision = git.stdout.strip() if git.returncode == 0 else None
-    except (OSError, subprocess.SubprocessError):
-        revision = None
+    revision = source_revision(root)
     baseline_path = root / "docs/SOURCE_BASELINE.json"
     baseline_hash = None
     if baseline_path.is_file():

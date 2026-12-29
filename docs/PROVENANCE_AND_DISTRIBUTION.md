@@ -79,7 +79,8 @@ and unpublished cohort results are not part of the import. Dated technical
 notes describe the conditions of those checks, not the release status of
 each revision. The [demo image](workspace-demo.png) shows the application
 using synthetic counts, not a research project. No demo matrix, checkpoint
-or model is shipped. The [maintainer checks](../CONTRIBUTING.md) compare the clean index,
+or CellTypist weights are shipped. See the [reference notices](../THIRD_PARTY_NOTICES.md)
+for included coefficients and aggregate profiles. The [maintainer checks](../CONTRIBUTING.md) compare the clean index,
 inventory, archive and inspection wheel. They do not grant legal clearance.
 The binary review blocker is expected for a source-only preview and remains
 enforced by the separate binary release gate. Never attach a local wheel, app,

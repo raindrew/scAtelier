@@ -12,6 +12,20 @@ inspect_index = runpy.run_path(str(SCRIPTS / "check_index.py"))["inspect_index"]
 baseline = runpy.run_path(str(SCRIPTS / "provenance_check.py"))["baseline"]
 
 
+def test_nested_source_archive_does_not_inherit_parent_revision(tmp_path):
+    revision = runpy.run_path(str(SCRIPTS / "provenance_check.py"))["source_revision"]
+    root = tmp_path.resolve() / "parent checkout"
+    archive = root / "source"
+    archive.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    assert revision(root) is None
+    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=tester@example.org",
+                    "-c", "commit.gpgSign=false", "commit", "-q", "--allow-empty", "-m", "Parent"],
+                   cwd=root, check=True)
+    assert revision(root) == subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    assert revision(archive) is None
+
+
 def test_private_files_and_drift_in_index(tmp_path):
     def git(*args):
         subprocess.run(["git", *args], cwd=tmp_path, check=True)

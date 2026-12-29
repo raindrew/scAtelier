@@ -56,7 +56,7 @@ downloaded [CellTypist model](https://www.celltypist.org/models)
 `COVID19_HumanChallenge_Blood.pkl` ([Lindeboom et al.](https://doi.org/10.1038/s41586-024-07575-x)).
 The weights and study data are not bundled.
 
-The optional myeloid models contain scAtelier-fitted logistic coefficients
+The optional myeloid models contain scAtelier-fitted logistic coefficients,
 [sorted-cell centroids](docs/CROSS_CHECKS.md#dc2) and an optional
 [DC2 review model](docs/DC2_AUDIT.md) fitted with scikit-learn on the
 [Pelka et al.](https://doi.org/10.1016/j.cell.2021.08.003) myeloid collection,
