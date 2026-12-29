@@ -7,6 +7,9 @@ baseline, not a published release or a reconstructed release history.
 
 ### Included
 
+- [DC2 review](docs/DC2_AUDIT.md) adds a separately fitted second opinion,
+  a review table and a cell-ID audit. QC retention intervals and within-library
+  simulated doublet score percentiles do not change filtering decisions.
 - [Sensitivity checks](docs/SENSITIVITY.md): guarded QC for single-floor
   losses and skewed MT distributions, tissue consensus for human DC2,
   and bounded joint doublet calls. These calls now count toward default

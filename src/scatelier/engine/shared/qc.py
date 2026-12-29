@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 from scipy.sparse import issparse
-from scipy.stats import median_abs_deviation
+from scipy.stats import binomtest, median_abs_deviation
 
 
 def count_source(adata):
@@ -77,6 +77,10 @@ def retention_audit(obs, batch_key):
         mt_kept=("mt_kept", "sum"),
     ).reset_index()
     summary["pass_pct"] = 100 * summary.passing / summary.cells
+    # Sampling uncertainty within a capture, not inference across donors.
+    intervals = [binomtest(int(k), int(n)).proportion_ci(method="wilson")
+                 for k, n in zip(summary.passing, summary.cells, strict=True)]
+    summary[["pass_low_pct", "pass_high_pct"]] = 100 * np.asarray(intervals)
     summary["fixed_failed"] = summary.cells - summary.passing - summary.adaptive_only
     summary["fixed_pass_pct"] = 100 * (summary.cells - summary.fixed_failed - summary.low_rna_kept) / summary.cells
     # Small strata remain visible but are not used for the comparison banner.

@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import softmax
 
+from scatelier.engine.shared import dc2_audit
 from scatelier.engine.shared.i18n import t
 
 VERSION = "myeloid-v1"
@@ -16,7 +17,7 @@ TISSUES = ("general", "blood", "lung", "gut")
 REVIEW_MODES = (*TISSUES, "cross_tissue")
 COLUMNS = ("myeloid_label", "myeloid_prediction", "myeloid_score", "myeloid_applied",
            "resident_markers", "myeloid_initial", "sorted_prediction", "sorted_margin", "sorted_review",
-           "dc2_votes", "dc2_before_consensus", "dc2_consensus")
+           "dc2_votes", "dc2_before_consensus", "dc2_consensus", *dc2_audit.COLUMNS)
 CONSENSUS = "dc2-consensus-v1"
 COMPETING = "CLEC9A XCR1 LAMP3 LILRA4 CLEC4C TPSAB1 MS4A1 CD79A NKG7 MZB1".split()
 EXCLUSION = "LAMP3 XCR1 CLEC9A CLEC4C S100A8 S100A9 C5AR1 VCAN FCGR1A".split()

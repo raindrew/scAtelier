@@ -99,6 +99,8 @@ For human immune subsets, optional [rare cell review](docs/RARE_IMMUNE.md)
 compares DC, mast and plasma cell calls with markers. It can add false positives.
 [Tissue references](docs/MYELOID.md) distinguish DC2, monocytes and macrophages
 in matched immune subsets. Lung DC2 precision was only 59% on one held-out study.
+[DC2 review](docs/DC2_AUDIT.md) flags disagreements and potential misses
+without rewriting labels. A conflict is not a reason to discard a cell.
 Model scores are not calibrated probabilities. Check rare calls and model
 version warnings in the project. Old runs need to be repeated on a branch
 to generate new plots or tables. A missing doublet call is not a singlet.

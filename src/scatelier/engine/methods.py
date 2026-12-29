@@ -104,6 +104,9 @@ def render_methods(snapshot, installed, *, lang):
         elif qc.get("cap_high_rna") is True:
             lines.append(tr(f"Upper limits on counts or detected genes alone flagged {high} distinct cells.",
                             f"仅因总计数或检测基因数超过上限而被标记的细胞共 {high} 个（去重后）。"))
+        if qc.get("qc_retention_interval") == "wilson95":
+            lines.append(tr("Reference-group pass rates include descriptive within-sample 95% Wilson intervals, not donor-level estimates.",
+                            "参考组通过率附样本内 95% Wilson 区间，仅用于描述，不代表供体间变异。"))
         if qc.get("qc_mt_available") is False:
             lines.append(tr("Mitochondrial percentage was unavailable and not used.", "线粒体比例不可用，未参与质控。"))
         bounds = []
@@ -146,6 +149,9 @@ def render_methods(snapshot, installed, *, lang):
             cells, candidates = nums(dbl, "cross_cells", "doublet_candidates")
             lines.append(tr(f"Within-library three-fold synthetic-pair Extra Trees review (pair-trees-v1) covered {cells} cells and flagged {candidates} additional candidates (simulation AUC >= 0.70, Scrublet score at least the simulated median and pair score >= 0.50). These were separate from primary calls.",
                             f"文库内三折留出模拟配对极端随机树复核（pair-trees-v1）覆盖 {cells} 个细胞，另标记 {candidates} 个候选（模拟区分 AUC ≥ 0.70、Scrublet 分数不低于模拟中位数且配对分数 ≥ 0.50），与主判定分开记录。"))
+        if dbl.get("simulated_ranks"):
+            lines.append(tr("Doublet scores were ranked against simulations within each library (midranks, ≥100 nonconstant simulated scores); these percentiles are not probabilities.",
+                            "双细胞分数与文库内模拟分数比较（至少 100 个且不全相同，平分取中间秩），百分位不代表概率。"))
         if dbl.get("threshold_review_libraries"):
             n = _number(dbl["threshold_review_libraries"])
             lines.append(tr(f"Threshold review flagged {n} libraries (<1% simulated or >30% observed above cutoff).",
@@ -280,6 +286,17 @@ def render_methods(snapshot, installed, *, lang):
             lines.append(tr(
                 f"After independent broad and fine predictions, per-cell marker rules ({rule}, log1p CP10K) reassigned {changed} cells. Labels were retained for {conflicts} DC/monocyte conflicts. Subtypes were withheld on changed calls. Scores describe original predictions only. See reference_model.json for gene panels and disabled rules.",
                 f"两套模型分别预测大类与亚型后，用逐细胞标记规则（{rule}，log1p CP10K）调整 {changed} 个细胞。另有 {conflicts} 个 DC 与单核证据冲突，保留原标签。变更后不沿用原亚型，分数仅代表原始预测。标记集和未启用的规则见 reference_model.json。"))
+            if ann.get("dc2_audit_version") == "dc2-audit-v1":
+                if ann.get("dc2_audit_missing"):
+                    lines.append(tr("Independent DC2 review was skipped due to missing panel genes.",
+                                    "因缺少所需基因，未进行独立 DC2 复核。"))
+                else:
+                    values = _record(ann.get("dc2_audit_counts"))
+                    a, b, c, d, e = nums(values, "supported", "ambiguous", "conflict", "insufficient", "candidate")
+                    lines.append(tr(
+                        f"An independent 68-gene boosted-tree review (dc2-audit-v1; Pelka et al., doi:10.1016/j.cell.2021.08.003) compared scores with both classes in separate calibration donors. Of DC2 calls, {a} were supported, {b} ambiguous, {c} conflicting and {d} insufficient. Additional candidates: {e}. Empirical tail ranks do not estimate identity probabilities. No labels changed.",
+                        f"用独立的 68 基因提升树（dc2-audit-v1；Pelka 等，doi:10.1016/j.cell.2021.08.003）将分数与独立校准供体的两组参考分布比较。DC2 中支持 {a} 个、模糊 {b} 个、冲突 {c} 个、证据不足 {d} 个，另有候选 {e} 个。经验尾部占比并非身份概率，未据此修改标签。"))
+                    fingerprint("dc2-audit-v1", ann.get("dc2_audit_sha256"))
             if ann.get("dc2_consensus_missing"):
                 lines.append(tr("DC2 consensus was skipped due to missing markers.", "因缺少标记，未进行 DC2 一致性复核。"))
             elif ann.get("immune_tissue") == "cross_tissue":

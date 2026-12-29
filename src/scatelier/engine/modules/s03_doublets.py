@@ -68,6 +68,7 @@ class S03DoubletDetection(BaseModule):
         samples = pd.unique(batches)
         scores = np.full(adata.n_obs, np.nan)
         evidence = np.full(adata.n_obs, np.nan)
+        simulated_rank = np.full(adata.n_obs, np.nan)
         candidates = np.zeros(adata.n_obs, dtype=bool)
         rescued = np.zeros(adata.n_obs, dtype=bool)
         fallback = np.zeros(adata.n_obs, dtype=bool)
@@ -151,6 +152,11 @@ class S03DoubletDetection(BaseModule):
                 fraction = float(np.mean(simulated > threshold)) if simulated.size and not used_fallback else np.nan
                 row["simulated_above_threshold"] = fraction
                 row["threshold_review"] = bool(fraction < .01 or row["n_doublets"] > .30 * n_cells)
+                if simulated.size >= 100 and np.ptp(simulated) > 0:
+                    ordered = np.sort(simulated)
+                    left = np.searchsorted(ordered, dscores, side="left")
+                    right = np.searchsorted(ordered, dscores, side="right")
+                    simulated_rank[indices] = 50 * (left + right) / simulated.size
                 if manual_threshold > 0:
                     row["cross_status"] = "manual"
                 elif simulated.size < 100:
@@ -223,6 +229,7 @@ class S03DoubletDetection(BaseModule):
         calls = pd.array(predictions, dtype="boolean", copy=True)
         calls[statuses != "tested"] = pd.NA
         adata.obs["doublet_score"] = scores
+        adata.obs["doublet_sim_pct"] = simulated_rank
         adata.obs["predicted_doublet"] = calls
         adata.obs["doublet_status"] = statuses
         reviewed = pd.array(candidates, dtype="boolean", copy=True)
@@ -240,11 +247,13 @@ class S03DoubletDetection(BaseModule):
             tier = np.select([rescued[selected], candidates[selected]], ["recovered", "candidate"], "watch")
             frame = pd.DataFrame({"cell_id": adata.obs_names[selected], "sample": batches[selected],
                                   "tier": pd.Categorical(tier, ["recovered", "candidate", "watch"], ordered=True),
-                                  "doublet_score": scores[selected], "doublet_cross_score": evidence[selected]})
+                                  "doublet_score": scores[selected], "doublet_cross_score": evidence[selected],
+                                  "doublet_sim_pct": simulated_rank[selected]})
             frame.sort_values(["tier", "doublet_cross_score"], ascending=[True, False]).to_csv(
                 f"{directory}/doublet_candidates.csv", index=False)
             candidate_tables.append("doublet_candidates.csv")
         pd.DataFrame({"cell_id": adata.obs_names, "sample": batches, "doublet_score": scores,
+                      "doublet_sim_pct": simulated_rank,
                       "doublet_cross_score": evidence, "doublet_candidate": reviewed,
                       "scrublet_call": adata.obs["scrublet_call"].array,
                       "doublet_recovered": adata.obs["doublet_recovered"].array,
@@ -273,6 +282,7 @@ class S03DoubletDetection(BaseModule):
         }
         artifacts = {
             **cross_info,
+            "simulated_ranks": int(np.isfinite(simulated_rank).sum()),
             "threshold_review_libraries": review_count,
             "expected_doublet_rate": expected_rate,
             "total_doublets": total_doublets, "tested_cells": tested,

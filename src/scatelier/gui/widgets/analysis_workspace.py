@@ -469,6 +469,11 @@ class AnalysisWorkspace(QWidget):
                         n=info["sorted_updates"], k=info["sorted_conflicts"]))
                 if info.get("dc2_overlap"):
                     lines.insert(2, t("Review {n:,} DC2 calls with macrophage markers.").format(n=info["dc2_overlap"]))
+                audit = info.get("dc2_audit_counts")
+                if audit and not info.get("dc2_audit_missing") and any(audit.values()):
+                    lines.insert(2, t("DC2 review: {a:,} supported, {b:,} unclear, {c:,} conflicts, {d:,} candidates.").format(
+                        a=audit["supported"], b=audit["ambiguous"] + audit["insufficient"],
+                        c=audit["conflict"], d=audit["candidate"]))
         if self.module_id == "s03_doublets" and artifacts.get("qc_excluded"):
             lines.append(t("{count:,} untested cells were flagged by QC. Apply exclusions in Filter Cells.").format(
                 count=artifacts["qc_excluded"]))

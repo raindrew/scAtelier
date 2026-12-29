@@ -37,6 +37,7 @@ def test_low_rna_protects_one_default_floor_only():
     audit = retention_audit(a.obs, "sample")[0]
     assert audit.low_rna_kept.sum() == 2 and audit.above_mt_limit.sum() == 1
     assert audit.fixed_pass_pct.equals(old.fixed_pass_pct)
+    assert audit.pass_low_pct.iloc[0] < audit.pass_pct.iloc[0] < audit.pass_high_pct.iloc[0]
     a.obs.drop(columns="reference_label", inplace=True)
     recommend_qc(a, dict(options, _sample_qc_params={"s": {"min_ncount": 500}}))
     assert a.obs.qc_low_rna_kept.iloc[-6:-4].tolist() == [False, True]
@@ -95,6 +96,8 @@ def test_joint_calls_and_watch_survive_checkpoint(monkeypatch, tmp_path, thresho
     a.write_h5ad(tmp_path / "checkpoint.h5ad")
     a = ad.read_h5ad(tmp_path / "checkpoint.h5ad")
     assert a.obs.doublet_recovered.iloc[-1] and a.obs.doublet_candidate.iloc[-2] and a.obs.doublet_watch.iloc[-3]
+    assert a.obs.doublet_sim_pct.iloc[-3:].tolist() == [35., 70., 100.]
+    assert result.artifacts["simulated_ranks"] == a.n_obs
     assert pd.read_csv(tmp_path / "03-doublets/doublet_candidates.csv").tier.tolist() == [
         "recovered", "candidate", "watch"]
     result = S04FilterCells().run(a, {}, str(tmp_path))

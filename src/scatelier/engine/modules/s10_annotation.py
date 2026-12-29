@@ -30,7 +30,7 @@ from scatelier.engine.shared.markers import (
     schwannoma_major_markers,
     schwannoma_primary_labels,
 )
-from scatelier.engine.shared import myeloid
+from scatelier.engine.shared import dc2_audit, myeloid
 from scatelier.engine.shared.rare_immune import REVIEW_COLUMNS, refine
 from scatelier.engine.shared.reference_labels import (
     EVIDENCE_COLUMNS, IMMUNE_MODELS, MODEL_NAMES, _symbols, cluster_summary, predict, subtype_review,
@@ -353,6 +353,13 @@ class S10Annotation(BaseModule):
                 rules = adata.uns["scatelier_annotation"]["rare_review"]
                 if "myeloid" in rules:
                     model_info = rules["myeloid"]
+                    audit = rules["dc2_audit"]
+                    counts = adata.obs.dc2_review.value_counts()
+                    review.update(dc2_audit_version=audit["version"], dc2_audit_sha256=audit["sha256"],
+                                  dc2_audit_missing=audit["missing"],
+                                  dc2_audit_counts={k: int(counts.get(k, 0)) for k in dc2_audit.STATES})
+                    if audit["missing"]:
+                        warnings.append(t("Independent DC2 check unavailable: incomplete panel."))
                     if model_info["consensus_missing"]:
                         warnings.append(t("DC2 consensus skipped. Missing markers: {genes}.").format(
                             genes=model_info["consensus_missing"]))
@@ -470,6 +477,16 @@ class S10Annotation(BaseModule):
             evidence.to_csv(f"{ann_dir}/celltypist_evidence.csv", index_label="cell_id")
             all_tables.append("celltypist_evidence.csv")
             if rare:
+                if "dc2_review" in evidence:
+                    focused = evidence.loc[evidence.dc2_review.ne(""),
+                                           ["dc2_review", "myeloid_label", "dc2_tail", "non_dc2_tail",
+                                            "sorted_review", "celltypist_subtype_prediction"]]
+                    if not focused.empty:
+                        order = ["conflict", "candidate", "ambiguous", "insufficient", "supported"]
+                        ranked = pd.Categorical(focused.dc2_review, categories=order, ordered=True)
+                        focused.iloc[ranked.argsort(kind="stable")].to_csv(
+                            f"{ann_dir}/dc2_review.csv", index_label="cell_id")
+                        all_tables.append("dc2_review.csv")
                 flagged = evidence.rare_rule.ne("")
                 if "sorted_review" in evidence:
                     flagged |= evidence.sorted_review.eq("discordant")

@@ -17,6 +17,7 @@ ANNOTATION_TABLES = {
     "cell_type_summary.csv": "Broad types",
     "cluster_annotation_labels.csv": "Cluster evidence",
     "lineage_review.csv": "Lineage review",
+    "dc2_review.csv": "DC2 review",
     "rare_review.csv": "Rare cell review",
     "subtype_summary.csv": "Reference subtypes",
     "celltypist_evidence.csv": "Individual cells",
@@ -70,6 +71,27 @@ class ResultModel(QAbstractTableModel):
             return None
         key = self.fields[index.column()][0]
         value = self.rows[index.row()].get(key) or ""
+        if key == "pass_low_pct" and value:
+            if role == Qt.ToolTipRole:
+                return t("Within-sample Wilson interval, not donor uncertainty.")
+            try:
+                upper = float(self.rows[index.row()]["pass_high_pct"])
+                return f"{float(value):.1f}–{upper:.1f}"
+            except (KeyError, TypeError, ValueError):
+                return ""
+        if key == "doublet_sim_pct" and role == Qt.ToolTipRole:
+            return t("Rank among simulated doublet scores in this library, not doublet probability.")
+        if key == "dc2_review":
+            return t({"supported": "Reference supports DC2", "ambiguous": "Inconclusive",
+                      "conflict": "Conflict: kept", "insufficient": "Insufficient evidence",
+                      "candidate": "Possible missed DC2"}.get(value, value))
+        if key in {"dc2_tail", "non_dc2_tail"} and value:
+            if role == Qt.ToolTipRole:
+                return t("Lower values mean less compatible. Not a probability of cell identity.")
+            try:
+                return f"{float(value):.3%}"
+            except ValueError:
+                return value
         if key == "decision" and role == Qt.ToolTipRole:
             row = self.rows[index.row()]
             hits = [f"{name}: {row[name]}" for name in ("T Cells", "NK Cells", "Dendritic Cells",
@@ -101,7 +123,7 @@ class ResultModel(QAbstractTableModel):
             return value.replace(";", ", ")
         if role == Qt.DisplayRole and key in {"logfoldchanges", "pvals_adj", "scores", "best_score", "margin", "pass_pct",
                                                "celltypist_confidence", "celltypist_subtype_score", "myeloid_score",
-                                               "sorted_margin", "doublet_score", "doublet_cross_score"}:
+                                               "sorted_margin", "doublet_score", "doublet_cross_score", "doublet_sim_pct"}:
             try:
                 number = float(value)
                 rounded = f"{number:.4g}"
@@ -236,15 +258,20 @@ class ResultTable(QTableView):
         if filename not in self.sources:
             return False
         path = self.sources[filename]
-        detail = filename in {"celltypist_evidence.csv", "atypical_pairs.csv", "rare_review.csv"}
+        detail = filename in {"celltypist_evidence.csv", "atypical_pairs.csv", "rare_review.csv", "dc2_review.csv"}
         if filename == "qc_reference_retention.csv":
             fields = [("sample", "Sample"), ("reference", "Reference group"), ("cells", "Cells"),
-                      ("pass_pct", "Pass (%)"), ("fixed_failed", "Fixed exclusions"),
+                      ("pass_pct", "Pass (%)"), ("pass_low_pct", "95% interval (%)"), ("fixed_failed", "Fixed exclusions"),
                       ("adaptive_only", "Adaptive only"), ("boundary_retained", "Borderline kept"),
                       ("low_rna_kept", "Low RNA kept"), ("mt_kept", "MT review kept"), ("above_mt_limit", "Above MT cap")]
         elif filename == "doublet_candidates.csv":
             fields = [("cell_id", "Cell ID"), ("sample", "Sample"), ("tier", "Decision"), ("doublet_score", "Scrublet"),
-                      ("doublet_cross_score", "Pair score")]
+                      ("doublet_cross_score", "Pair score"), ("doublet_sim_pct", "Sim. percentile")]
+        elif filename == "dc2_review.csv":
+            fields = [("dc2_review", "Independent check"), ("myeloid_label", "Myeloid detail"),
+                      ("dc2_tail", "DC2 tail"), ("non_dc2_tail", "Other tail"),
+                      ("cell_id", "Cell ID"), ("sorted_review", "Sorted reference"),
+                      ("celltypist_subtype_prediction", "Original subtype")]
         elif filename == "rare_review.csv":
             after = ("myeloid_label", "Myeloid detail") if self._tissue_review else ("cell_type", "After")
             fields = [("celltypist_label", "Before"), after, ("resident_markers", "Macrophage markers"),
@@ -301,7 +328,7 @@ class ResultTable(QTableView):
         self.available.emit(True)
         self.empty.setText(t("No cells in this score range."))
         self.empty.setVisible(not model.rows)
-        fit = detail or filename in {"subtype_pairs.csv", "qc_reference_retention.csv"}
+        fit = detail or filename in {"subtype_pairs.csv", "qc_reference_retention.csv", "doublet_candidates.csv"}
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents if fit else QHeaderView.Stretch)
         if not detail:
             self.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)

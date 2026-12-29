@@ -30,7 +30,9 @@ itself permission to redistribute another project's code, data or model weights.
 ## Design References
 
 The optional myeloid models contain scAtelier-fitted logistic coefficients
-and [sorted-cell centroids](docs/CROSS_CHECKS.md#dc2),
+[sorted-cell centroids](docs/CROSS_CHECKS.md#dc2) and an optional
+[DC2 review model](docs/DC2_AUDIT.md) fitted with scikit-learn on the
+[Pelka et al.](https://doi.org/10.1016/j.cell.2021.08.003) myeloid collection,
 not copied CellTypist weights or reference matrices. See the
 [training sources, validation cohorts and limitations](docs/MYELOID.md)
 for attribution. Data and separately obtained models retain their own terms.

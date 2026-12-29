@@ -43,6 +43,13 @@
       "references": ["https://doi.org/10.1126/science.aah4573", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE115006"]
     },
     {
+      "id": "dc2_audit_v1",
+      "status": "documented_reference",
+      "paths": ["scripts/fit_dc2_audit.py", "scripts/check_dc2_audit.py", "src/scatelier/engine/shared/dc2_audit.py", "src/scatelier/engine/shared/dc2_audit_v1.json"],
+      "origin": "Project-fitted numeric trees and pooled calibration histograms from Pelka et al. human myeloid data. Separate Crohn cohort for evaluation only. No expression matrix, cell ID or upstream model is bundled.",
+      "references": ["https://doi.org/10.1016/j.cell.2021.08.003", "https://doi.org/10.1016/j.immuni.2023.01.002", "https://scikit-learn.org/"]
+    },
+    {
       "id": "pair_trees_v1",
       "status": "documented_reference",
       "paths": ["src/scatelier/engine/shared/doublet_review.py", "src/scatelier/engine/modules/s03_doublets.py"],

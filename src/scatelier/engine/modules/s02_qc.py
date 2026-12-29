@@ -620,6 +620,7 @@ class S02QC(BaseModule):
                 "mt_pattern_used": pattern, "species": species, "qc_dir": qc_dir,
                 "figures": ["loaded_qc_violin.png", "loaded_qc_scatter.png", "loaded_qc_violin.pdf", "loaded_qc_scatter.pdf"],
                 "tables": tables, "qc_retention_gap_pp": gap, "qc_fixed_gap_pp": fixed_gap,
+                "qc_retention_interval": "wilson95" if not by_type.empty else "",
             },
         )
 

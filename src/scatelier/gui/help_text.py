@@ -293,8 +293,8 @@ GENERIC_PARAM_HELP = {
 
 SPECIFIC_PARAM_HELP = {
     ("s10_annotation", "immune_tissue"): (
-        "仅用于人免疫细胞。优先选择匹配组织，混合样本选通用。无匹配组织时可选跨组织复核：需 CD1C、至少两个参考及分选细胞支持。请复核冲突，分数不是概率。",
-        "Human immune cells only. Prefer a matched tissue, or General for mixed samples. Cross-tissue review requires CD1C, at least two tissue models and sorted-cell support. Inspect conflicts; scores are not probabilities."),
+        "仅用于人免疫细胞。优先选匹配组织，混合样本选通用。跨组织补注需 CD1C、至少两个组织模型和分选参考支持。DC2 复核另用结直肠髓系参考，不改标签。尾部占比越低，越不符合对应组，换组织时尤需核对。",
+        "Human immune cells only. Prefer a matched tissue, or General for mixed samples. Cross-tissue calls need CD1C, two tissue votes and sorted support. The separate colon-based DC2 check preserves labels. Low tail ranks indicate poor fit to a group; review tissue differences."),
     ("s18_knk", "population"): ("精确选择至少 20 个细胞的一个复核群；不会把找不到的标签替换为全部细胞。合并供者的网络仍可能受样本/批次混杂影响。", "Exact reviewed population with at least 20 cells; a missing label never falls back to all cells. Pooled donors may confound the network."),
     ("s18_knk", "annotation_col"): ("使用已有标签列，不会改动原注释。只有输入本来就是同一合理细胞群时，才选择“输入已是单一群”。", "Existing label column, preserved unchanged. Choose preselected-input mode only when input already represents one coherent population."),
     ("s18_knk", "n_top_genes"): ("默认 500，允许 20-1500。在实际抽样群内按文库归一化 log1p 方差排序，强制保留目标；后端仍接收原始 counts。基因面板影响网络，内存随基因数平方增长。", "Default 500, allowed 20-1500. Rank library-normalized log1p variance within the actual sample and force targets into the panel; send raw counts to the backend. Panel-sensitive; quadratic memory growth."),

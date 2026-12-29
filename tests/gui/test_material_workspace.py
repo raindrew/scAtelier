@@ -496,6 +496,26 @@ def test_rare_review_keeps_evidence_and_hides_irrelevant_fields(material_window,
     assert model.index(1, 3).data() == "保留原判"
 
 
+def test_dc2_audit_is_read_only_and_bilingual(material_window, tmp_path, monkeypatch):
+    window = material_window
+    window._navigate_to_page("s10_annotation")
+    ws = window._pages["s10_annotation"]._workspace
+    directory = tmp_path / "outputs"
+    directory.mkdir(exist_ok=True)
+    path = directory / "dc2_review.csv"
+    path.write_text("cell_id,dc2_review,myeloid_label,dc2_tail,non_dc2_tail\n"
+                    "c01,conflict,DC2,0.01,0.2\nc02,candidate,DC,0.65,0.009\n")
+    for language, label in (("en", "Possible missed DC2"), ("zh", "可能漏注 DC2")):
+        monkeypatch.setattr(i18n, "_current_language", language)
+        ws.set_results(StepResult.ok(artifacts={"tables": [str(path)]}))
+        model = ws.table.model()
+        assert model.index(1, 0).data() == label and model.index(1, 1).data() == "DC"
+        assert model.index(0, 2).data() == "1.000%"
+        assert model.index(1, 3).data(Qt.ToolTipRole)
+        assert ws.table.limit.isHidden()
+        ws.table.clear()
+
+
 def test_unusual_pairs_are_not_hidden_by_score_filter(material_window, tmp_path, monkeypatch):
     monkeypatch.setattr(i18n, "_current_language", "zh")
     material_window._navigate_to_page("s10_annotation")

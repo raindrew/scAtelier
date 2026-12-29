@@ -200,6 +200,16 @@ def review_project(context):
         notes.append(_tr(f"Secondary review: {n:,} extra candidates, {removed:,} removed as candidates. Check high-RNA singlets.",
                          f"二次复核另有 {n:,} 个候选，其中按候选规则移除 {removed:,} 个。请核对高 RNA 单细胞。"))
     ann = evidence("s10_annotation")
+    audit = ann.get("dc2_audit_counts")
+    if ann.get("dc2_audit_missing"):
+        notes.append(_tr("Missing panel genes prevented independent DC2 review. Check feature IDs and filtering.",
+                         "缺少所需基因，无法独立复核 DC2。请检查基因编号及过滤条件。"))
+    elif audit and any(audit.values()):
+        conflicts, leads = int(audit["conflict"]), int(audit["candidate"])
+        unclear = int(audit["ambiguous"]) + int(audit["insufficient"])
+        notes.append(_tr(
+            f"Independent DC2 review: {conflicts:,} conflicts, {unclear:,} unclear and {leads:,} extra leads. Labels unchanged. Check tissue and donor; tail ranks are not probabilities of identity.",
+            f"独立 DC2 复核：冲突 {conflicts:,} 个，不确定 {unclear:,} 个，另有 {leads:,} 个候选。未改标签。请按组织和供体核对，尾部占比不是身份概率。"))
     if ann.get("dc2_consensus_updates"):
         n = int(ann["dc2_consensus_updates"])
         notes.append(_tr(f"Consensus added {n:,} DC2 labels. Check conflicting myeloid markers by sample.",
