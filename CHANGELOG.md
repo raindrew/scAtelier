@@ -2,8 +2,13 @@
 
 ## Unreleased
 
-The package currently identifies itself as 0.1.0. This is a development
-baseline, not a published release or a reconstructed release history.
+- [Dual PBMC regression](docs/BENCHMARK.md): separate current and historical
+  QC profiles, identity-aware comparisons and per-step analysis environments.
+  This does not change the desktop QC defaults or the published source beta.
+
+## v0.1.0-beta
+
+The source pre-release identifies its Python package as 0.1.0.
 
 ### Included
 

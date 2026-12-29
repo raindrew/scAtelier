@@ -103,6 +103,8 @@ class AnalysisContext:
         checkpoint_label: Optional[str] = None,
     ) -> dict[str, Any]:
         """Store the serializable part of a StepResult in one consistent shape."""
+        from scatelier.runtime import analysis_environment
+
         success = bool(getattr(result, "success", False))
         messages = list(getattr(result, "messages", []) or [])
         warnings = list(getattr(result, "warnings", []) or [])
@@ -123,6 +125,7 @@ class AnalysisContext:
             status = "warning"
 
         summary = {
+            "environment": analysis_environment(),
             "success": success,
             "status": status,
             "messages": messages,

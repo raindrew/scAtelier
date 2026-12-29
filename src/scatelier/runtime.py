@@ -4,6 +4,24 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import platform
+from importlib.metadata import PackageNotFoundError, version
+
+
+def analysis_environment() -> dict:
+    """Record the local runtime, without machine names, install paths or service settings."""
+    from scatelier import __version__
+
+    packages = {}
+    for name in ("anndata", "numpy", "scipy", "pandas", "scanpy", "scrublet", "scikit-learn",
+                 "igraph", "leidenalg", "umap-learn", "numba", "celltypist", "pyside6", "h5py"):
+        try:
+            packages[name] = version(name)
+        except PackageNotFoundError:
+            continue
+    return {"scatelier": __version__, "python": platform.python_version(),
+            "os": platform.system(), "os_release": platform.mac_ver()[0] or platform.release(),
+            "architecture": platform.machine(), "packages": packages}
 
 
 def configure_runtime_environment() -> None:

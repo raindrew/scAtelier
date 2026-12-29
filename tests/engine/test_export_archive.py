@@ -42,6 +42,19 @@ def bundle(result):
     return Path(result.artifacts["output_dir"])
 
 
+def test_export_preserves_original_step_environment_and_parameters(project):
+    step = project.step_results["s09_markers"]
+    assert step["environment"]["architecture"]
+    assert step["environment"]["packages"]["scanpy"]
+    step["environment"]["python"] = "3.11.1"
+    project.save_project_file()
+    with zipfile.ZipFile(run(project).artifacts["archive"]) as archive:
+        record = json.loads(archive.read("parameters.json"))["step_results"]["s09_markers"]
+        assert record["environment"] == step["environment"]
+        assert record["params"]["method"] == "wilcoxon"
+        assert record["params"]["nested"]["api_key"] == "[redacted]"
+
+
 @pytest.mark.parametrize("module,reason,warning,expected_warning", [
     ("s07_batch", "pass_through", "", False),
     ("s07_batch", "skipped", "", False),
