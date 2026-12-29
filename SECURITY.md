@@ -45,7 +45,7 @@ The standard result snapshot retains only its status. Step and retry diagnostics
 are summarized as counts in the snapshot. Never assume that copied
 files, metadata, optional scripts, logs or prior exports are anonymous.
 
-## Known dependency advisory (2026-12-28)
+## Known dependency advisory (2026-12-29)
 
 The Apple Silicon constraints include Pillow 13.0.0. GitHub lists
 [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)

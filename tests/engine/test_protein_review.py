@@ -139,6 +139,14 @@ def test_mixture_detection_never_adds_default_exclusions(tmp_path, monkeypatch, 
     assert default.adata.n_obs == 999
     if mode == "auto":
         assert default.artifacts["retained_mixture"] == 1
+        assert S04FilterCells().run(a, {"filter_doublets": False}, str(tmp_path)).artifacts["retained_mixture"] == 1
+        assert not S04FilterCells().run(a, {"filter_candidates": "False"}, str(tmp_path)).success
+        version = a.uns["scatelier_doublets"].pop("review_version")
+        assert not S04FilterCells().run(a, {}, str(tmp_path)).success
+        a.uns["scatelier_doublets"]["review_version"] = version
+        a.obs.loc[a.obs.doublet_mix_call, "doublet_candidate"] = True
+        assert not S04FilterCells().run(a, {"filter_candidates": True}, str(tmp_path)).success
+        a.obs.loc[a.obs.doublet_mix_call, "doublet_candidate"] = False
         extra = S04FilterCells().run(a, {"filter_mixture": True}, str(tmp_path))
         assert extra.adata.n_obs == 998 and extra.artifacts["excluded_mixture"] == 1
         primary = S04FilterCells().run(a, {"filter_mixture": True, "filter_recovered": False}, str(tmp_path))
@@ -149,7 +157,10 @@ def test_mixture_detection_never_adds_default_exclusions(tmp_path, monkeypatch, 
         a.uns["scatelier_doublets"]["mix_recovered"] = 1
         a.obs["doublet_mix_call"] = False
         assert not S04FilterCells().run(a, {}, str(tmp_path)).success
+    assert a.obs.doublet_priority.sum() == r.artifacts["priority_candidates"] == int(mode == "failed")
+    assert r.artifacts["low_coverage_libraries"] == int(mode != "manual")
     discard_derived_state(a, "s02_qc", {"s03_doublets"})
+    assert "doublet_priority" not in a.obs
     assert "doublet_mix_call" not in a.obs and "doublet_mix_pct" not in a.obs
 
 
@@ -172,6 +183,17 @@ def test_protein_panel_and_hash_alignment(monkeypatch, tmp_path):
                      "01,False,False,,False,False\n02,True,True,,False,False\n")
     tags.write_text("cell_id,hash\n02,Doublet\n01,Singlet\n")
     assert tool["audit"](calls, calls, tags)["calls"]["after"]["tp"] == 1
+    newer = tmp_path / "v3.csv"
+    frame = pd.read_csv(calls, dtype=str, keep_default_na=False)
+    frame["doublet_priority"] = ["True", "False"]
+    frame.to_csv(newer, index=False)
+    with pytest.raises(ValueError, match="Priority"):
+        tool["audit"](calls, newer, tags, refit=True)
+    frame["doublet_candidate"] = frame.doublet_priority
+    frame.to_csv(newer, index=False)
+    report = tool["audit"](calls, newer, tags, refit=True)
+    assert report["priority"]["extra_conflicts"] == 1
+    assert report["default_exclusions_before_qc"]["extra_conflicts"] == 0
     tags.write_text("cell_id,hash\n02,Doublet\n1,Singlet\n")
     with pytest.raises(ValueError):
         tool["audit"](calls, calls, tags)
@@ -181,9 +203,10 @@ def test_bilingual_methods():
     steps = {"s10_annotation": dict(method="rare_immune", bridge_version=myeloid.BRIDGE, bridge_updates=3,
                                     precursor_version=state_mapping.PRECURSOR_VERSION, precursor_updates=1),
              "s03_doublets": dict(tested_cells=1000, review_version="joint-v3", mix_version=profile_mixture.VERSION,
-                                   mix_cells=1000, mix_recovered=2)}
+                                   cross_model=doublet_review.VERSION, cross_cells=1000, priority_candidates=4,
+                                   low_coverage_libraries=1, mix_cells=1000, mix_recovered=2)}
     snap = {"completed_steps": list(steps),
             "step_results": {k: {"status": "success", "artifacts": v} for k, v in steps.items()}}
     for lang in ("zh", "en"):
         assert all(v in render_methods(snap, {}, lang=lang) for v in
-                   (profile_mixture.VERSION, myeloid.BRIDGE, state_mapping.PRECURSOR_VERSION))
+                   (profile_mixture.VERSION, myeloid.BRIDGE, state_mapping.PRECURSOR_VERSION, doublet_review.VERSION, "0.75"))

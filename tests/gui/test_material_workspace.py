@@ -502,6 +502,19 @@ def test_rare_review_keeps_evidence_and_hides_irrelevant_fields(material_window,
     assert model.index(1, 3).data() == "保留原判"
 
 
+def test_review_priority_is_not_a_joint_call(material_window, tmp_path):
+    directory = tmp_path / "outputs"
+    directory.mkdir(exist_ok=True)
+    path = directory / "doublet_candidates.csv"
+    path.write_text("cell_id,tier,doublet_priority\na,candidate,True\nb,candidate,False\n")
+    material_window._navigate_to_page("s03_doublets")
+    ws = material_window._pages["s03_doublets"]._workspace
+    ws.set_results(StepResult.ok(artifacts={"tables": [str(path)], "priority_candidates": 1}))
+    model = ws.table.model()
+    assert model.index(0, 1).data() == i18n.t("Review first")
+    assert model.index(1, 1).data() == i18n.t("Review candidate")
+
+
 def test_mixture_filter_only_shown_for_detected_calls(material_window):
     material_window._navigate_to_page("s04_filter")
     page = material_window._pages["s04_filter"]

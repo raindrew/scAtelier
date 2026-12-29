@@ -59,12 +59,27 @@ def test_review_methods_cover_both_languages_and_do_not_relabel_old_runs():
     assert "1.4826" not in render_methods(snap, {}, lang="en")
 
 
-def test_pair_review_is_sparse_deterministic_and_invariant_to_input_order():
+def test_pair_review_is_sparse_deterministic_and_invariant_to_input_order(monkeypatch):
+    from sklearn.ensemble import ExtraTreesRegressor
+    original = ExtraTreesRegressor.fit
+    folds = []
+
+    def fit(model, features, targets):
+        assert model.criterion == "squared_error" and model.max_features == "sqrt"
+        assert set(targets) == {False, True}
+        folds.append(len(targets))
+        return original(model, features, targets)
+
+    monkeypatch.setattr(ExtraTreesRegressor, "fit", fit)
     rng = np.random.default_rng(21)
     x = sparse.csr_matrix(rng.poisson(.45, size=(215, 64)))
     ids = np.arange(x.shape[0]).astype(str)
     order = rng.permutation(x.shape[0])
     result = cross_scores(x, ids)
+    assert len(folds) == 3
+    assert np.all((result >= 0) & (result <= 1))
+    with pytest.raises(ValueError, match="unique"):
+        cross_scores(x, ["duplicate"] * len(ids))
     np.testing.assert_allclose(cross_scores(x[order].toarray(), ids[order]), result[order])
     assert np.isfinite(result).all() and np.ptp(result) > 0
     assert cross_scores(x[:199], ids[:199]) is None

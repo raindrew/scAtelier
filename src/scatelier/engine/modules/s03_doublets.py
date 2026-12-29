@@ -12,7 +12,7 @@ from scatelier.engine.base import BaseModule, StepResult
 from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
-from scatelier.engine.shared import coexpression, profile_mixture
+from scatelier.engine.shared import coexpression, doublet_review, profile_mixture
 from scatelier.engine.shared.qc import count_source
 from scatelier.engine.shared.doublet_review import cross_scores, fallback_calls, refit_candidates, review_tiers
 from scatelier.engine.shared.i18n import t
@@ -77,6 +77,7 @@ class S03DoubletDetection(BaseModule):
         mixed = np.zeros(adata.n_obs, dtype=bool)
         additional = np.zeros(adata.n_obs, dtype=bool)
         candidates = np.zeros(adata.n_obs, dtype=bool)
+        priority = np.zeros(adata.n_obs, dtype=bool)
         rescued = np.zeros(adata.n_obs, dtype=bool)
         fallback = np.zeros(adata.n_obs, dtype=bool)
         watch = np.zeros(adata.n_obs, dtype=bool)
@@ -149,6 +150,7 @@ class S03DoubletDetection(BaseModule):
                     warnings.append(f"Doublet detection failed for {sample}: {exc}")
             used_fallback = bool(fallback[indices].any())
             row.update(cross_status="not_tested", coex_status="not_tested", n_coex=0,
+                       low_coverage=False, priority_candidates=0,
                        refit_status="not_tested", n_refit=0,
                        mix_status="not_tested", n_mix=0,
                        additional_candidates=0, n_recovered=0,
@@ -241,6 +243,11 @@ class S03DoubletDetection(BaseModule):
                     except (ValueError, RuntimeError, ArithmeticError, np.linalg.LinAlgError) as exc:
                         row["cross_status"] = "failed"
                         warnings.append(f"{sample}: secondary doublet review unavailable: {exc}")
+                # This is a subset of review candidates, never a removal rule.
+                if manual_threshold == 0 and not used_fallback and fraction < .10:
+                    priority[indices] = (candidates[indices] & (evidence[indices] >= .75)
+                                         & (simulated_rank[indices] >= 75))
+                    row.update(low_coverage=True, priority_candidates=int(priority[indices].sum()))
             rows.append(row)
             if progress:
                 progress.step_progress(int((i + 1) / len(samples) * 100), f"{sample}: {row['status']}")
@@ -250,6 +257,9 @@ class S03DoubletDetection(BaseModule):
         if n_fallback:
             warnings.append(t("No Scrublet cutoff in {n} libraries. Joint calls require both scores; review before filtering.").format(n=n_fallback))
         review_count = sum(bool(row.get("threshold_review")) for row in rows)
+        low_coverage = int(table.low_coverage.sum())
+        if any(row["low_coverage"] and not row["threshold_review"] for row in rows):
+            warnings.append(t("Possible missed doublets in {n} libraries: under 10% of simulations exceeded the automatic cutoff. Check candidates before filtering.").format(n=low_coverage))
         if review_count:
             warnings.append(t("Review doublet thresholds in {n} libraries: <1% of simulated scores or >30% of observed scores above cutoff.").format(n=review_count))
         if "threshold_review" in table:
@@ -299,6 +309,8 @@ class S03DoubletDetection(BaseModule):
         reviewed[~cross_tested] = pd.NA
         adata.obs["doublet_cross_score"] = evidence
         adata.obs["doublet_candidate"] = reviewed
+        adata.obs["doublet_priority"] = pd.array(priority, dtype="boolean", copy=True)
+        adata.obs.loc[~cross_tested, "doublet_priority"] = pd.NA
         adata.obs["scrublet_call"] = calls & ~rescued
         adata.obs.loc[fallback, "scrublet_call"] = pd.NA
         adata.obs["doublet_recovered"] = pd.array(rescued, dtype="boolean")
@@ -310,6 +322,7 @@ class S03DoubletDetection(BaseModule):
             tier = np.select([rescued[selected], candidates[selected]], ["recovered", "candidate"], "watch")
             frame = pd.DataFrame({"cell_id": adata.obs_names[selected], "sample": batches[selected],
                                   "tier": pd.Categorical(tier, ["recovered", "candidate", "watch"], ordered=True),
+                                  "doublet_priority": priority[selected],
                                   "doublet_score": scores[selected], "doublet_cross_score": evidence[selected],
                                   "doublet_sim_pct": simulated_rank[selected], "doublet_coex_pct": coex[selected],
                                   "doublet_coex_call": adata.obs["doublet_coex_call"].array[selected],
@@ -317,7 +330,7 @@ class S03DoubletDetection(BaseModule):
                                   "doublet_refit_call": adata.obs["doublet_refit_call"].array[selected],
                                   "doublet_mix_pct": mix_rank[selected],
                                   "doublet_mix_call": adata.obs["doublet_mix_call"].array[selected]})
-            frame.sort_values(["tier", "doublet_cross_score"], ascending=[True, False]).to_csv(
+            frame.sort_values(["tier", "doublet_priority", "doublet_cross_score"], ascending=[True, False, False]).to_csv(
                 f"{directory}/doublet_candidates.csv", index=False)
             candidate_tables.append("doublet_candidates.csv")
         pd.DataFrame({"cell_id": adata.obs_names, "sample": batches, "doublet_score": scores,
@@ -326,6 +339,7 @@ class S03DoubletDetection(BaseModule):
                       "doublet_refit_min": refit, "doublet_refit_call": adata.obs["doublet_refit_call"].array,
                       "doublet_mix_pct": mix_rank, "doublet_mix_call": adata.obs["doublet_mix_call"].array,
                       "doublet_cross_score": evidence, "doublet_candidate": reviewed,
+                      "doublet_priority": adata.obs["doublet_priority"].array,
                       "scrublet_call": adata.obs["scrublet_call"].array,
                       "doublet_recovered": adata.obs["doublet_recovered"].array,
                       "doublet_watch": adata.obs["doublet_watch"].array,
@@ -338,7 +352,8 @@ class S03DoubletDetection(BaseModule):
         tested = int((statuses == "tested").sum())
         total_doublets = int(predictions.sum())
         pct = total_doublets / tested * 100 if tested else 0.0
-        cross_info = {"cross_model": "pair-trees-v2", "cross_cells": int(cross_tested.sum()),
+        cross_info = {"cross_model": doublet_review.VERSION, "cross_cells": int(cross_tested.sum()),
+                      "priority_candidates": int(priority.sum()), "low_coverage_libraries": low_coverage,
                       "coex_version": coexpression.VERSION, "coex_cells": int(np.isfinite(coex).sum()),
                       "coex_recovered": int(additional.sum()),
                       "refit_version": "refit-v1", "refit_cells": int(np.isfinite(refit).sum()),

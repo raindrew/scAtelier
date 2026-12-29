@@ -1,5 +1,9 @@
 # Paired protein and sample-tag checks
 
+The original comparison below is for `7b39dd6` (pair-trees-v2). For
+the updated model, two additional captures and exclusion audit see the
+[cross-platform follow-up](CROSS_PLATFORM_REVIEW.md).
+
 **Research use.** On the last eight captures DC2 agreement improved by one
 protein-positive cell. No new doublets were detected there. Do not infer
 a general sensitivity gain, clinical performance or an optimal removal rate.

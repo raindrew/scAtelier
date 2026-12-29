@@ -52,7 +52,7 @@ def paired(positive, negative, before, after):
             "extra_conflicts": int((~before & after & negative).sum())}
 
 
-def audit(before, after, reference, adt=None):
+def audit(before, after, reference, adt=None, *, refit=False):
     """Reference must include every cell, including negatives and unassigned tags."""
     field = "myeloid_label" if adt is not None else "predicted_doublet"
     new = read(after, [field])
@@ -64,6 +64,8 @@ def audit(before, after, reference, adt=None):
     report = {"cells": len(new), "hash_counts": tags.value_counts().to_dict(),
               "before_sha256": digest(old[[field]]), "after_sha256": digest(new[[field]])}
     if adt is not None:
+        if refit:
+            raise ValueError("Use --refit only for doublet tables.")
         proteins = aligned(read(adt, PANEL), new.index).astype(float)
         before_dc, after_dc = old[field].eq("DC2"), new[field].eq("DC2")
         bridge = boolean(new.bridge_applied)
@@ -93,9 +95,26 @@ def audit(before, after, reference, adt=None):
     else:
         prior, current = boolean(old[field]), boolean(new[field])
         extra = boolean(new.doublet_mix_call, nullable=True)
-        if (not new.scrublet_call.equals(old.scrublet_call) or not current.equals(prior | extra)
-                or not extra.equals(current & ~prior) or (extra & ~boolean(old.doublet_candidate, nullable=True)).any()
-                or (extra & ~boolean(new.doublet_recovered, nullable=True)).any()):
+        if not new.scrublet_call.equals(old.scrublet_call):
+            raise ValueError("Primary calls differ.")
+        if refit:
+            for frame, calls in ((old, prior), (new, current)):
+                primary = boolean(frame.scrublet_call, nullable=True)
+                joint = boolean(frame.doublet_recovered, nullable=True)
+                mix = boolean(frame.doublet_mix_call, nullable=True)
+                candidates = boolean(frame.doublet_candidate, nullable=True)
+                if ((primary & joint).any() or not calls.equals(primary | joint)
+                        or (mix & ~joint).any() or (calls & candidates).any()):
+                    raise ValueError("Contradictory doublet evidence.")
+            priority = boolean(new.doublet_priority, nullable=True)
+            if (priority & ~boolean(new.doublet_candidate, nullable=True)).any():
+                raise ValueError("Priority is not a subset of review candidates.")
+            report["priority"] = paired(tags.eq("Doublet"), single, current, current | priority)
+            report["default_exclusions_before_qc"] = paired(
+                tags.eq("Doublet"), single, prior & ~boolean(old.doublet_mix_call, nullable=True), current & ~extra)
+        elif (not current.equals(prior | extra) or not extra.equals(current & ~prior)
+              or (extra & ~boolean(old.doublet_candidate, nullable=True)).any()
+              or (extra & ~boolean(new.doublet_recovered, nullable=True)).any()):
             raise ValueError("Unexplained doublet changes.")
         report["calls"] = paired(tags.eq("Doublet"), single, prior, current)
         report["mixture_calls"] = int(extra.sum())
@@ -108,4 +127,5 @@ if __name__ == "__main__":
     parser.add_argument("after", type=Path)
     parser.add_argument("reference", type=Path, help="CSV: cell_id,hash")
     parser.add_argument("--adt", type=Path, help="GSE284727 counts, cell_id then antibody columns, without HTO")
+    parser.add_argument("--refit", action="store_true", help="Compare v2 to v3 pair fits, requiring identical primary calls.")
     print(json.dumps(audit(**vars(parser.parse_args())), allow_nan=False, indent=2))

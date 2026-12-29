@@ -4,7 +4,7 @@ import math
 import re
 
 from scatelier import __version__
-from scatelier.engine.shared import state_mapping
+from scatelier.engine.shared import doublet_review, state_mapping
 from scatelier.engine.shared.reference_labels import MODEL_NAMES
 
 _VERSION = r"[0-9][0-9a-zA-Z.+-]{0,39}"
@@ -176,7 +176,12 @@ def render_methods(snapshot, installed, *, lang):
                             f"Scrublet 对 {tested} 个细胞进行检测（预期双细胞比例 {rate}），预测双细胞 {predicted} 个。"))
         if dbl.get("cross_cells"):
             cells, candidates = nums(dbl, "cross_cells", "doublet_candidates")
-            pair = "pair-trees-v2" if dbl.get("cross_model") == "pair-trees-v2" else "pair-trees-v1"
+            pair = dbl.get("cross_model", "pair-trees-v1")
+            if pair not in ("pair-trees-v1", "pair-trees-v2", doublet_review.VERSION):
+                pair = "?"
+            if pair == doublet_review.VERSION:
+                lines.append(tr("Pair scores used squared-error Extra Trees on binary targets with square-root feature sampling.",
+                                "配对评分采用二元目标、平方误差和平方根特征抽样的极端随机树。"))
             lines.append(tr(f"Within-library three-fold synthetic-pair Extra Trees review ({pair}) covered {cells} cells and flagged {candidates} additional candidates (simulation AUC >= 0.70, Scrublet score at least the simulated median and pair score >= 0.50). These were separate from primary calls.",
                             f"文库内三折留出模拟配对极端随机树复核（{pair}）覆盖 {cells} 个细胞，另标记 {candidates} 个候选（模拟区分 AUC ≥ 0.70、Scrublet 分数不低于模拟中位数且配对分数 ≥ 0.50），与主判定分开记录。"))
         if dbl.get("simulated_ranks"):
@@ -186,6 +191,10 @@ def render_methods(snapshot, installed, *, lang):
             n = _number(dbl["threshold_review_libraries"])
             lines.append(tr(f"Threshold review flagged {n} libraries (<1% simulated or >30% observed above cutoff).",
                             f"{n} 个文库需复核阈值（模拟分数超过阈值不足 1% 或实测超过 30%）。"))
+        if dbl.get("low_coverage_libraries"):
+            libraries, count = nums(dbl, "low_coverage_libraries", "priority_candidates")
+            lines.append(tr(f"In {libraries} libraries with <10% simulated scores above the automatic cutoff, {count} candidates were prioritized (pair score ≥0.75, simulated percentile ≥75). Priority alone did not remove cells.",
+                            f"{libraries} 个文库中超过自动阈值的模拟分数不足 10%，优先复核 {count} 个候选（配对分数 ≥0.75、模拟百分位 ≥75）。优先级本身不导致过滤。"))
 
     filt = result("s04_filter")
     if filt:
@@ -254,6 +263,9 @@ def render_methods(snapshot, installed, *, lang):
     clustering = result("s08_clustering")
     graph = _record(clustering.get("clustering"))
     if graph:
+        if graph.get("single_capture") is True and not batch:
+            lines.append(tr("One capture was clustered without batch correction.",
+                            "单文库直接聚类，未应用批次校正。"))
         rep = _choice(graph.get("representation"), ("BBKNN", "X_pca", "X_harmony"))
         if rep == "BBKNN":
             lines.append(tr("Clustering reused the BBKNN graph.", "聚类直接复用 BBKNN 邻接图。"))

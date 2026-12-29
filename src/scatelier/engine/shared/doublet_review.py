@@ -4,10 +4,13 @@ import numpy as np
 from scipy import sparse
 
 
+VERSION = "pair-trees-v3"
+
+
 def cross_scores(counts, cell_ids, *, seed=42):
     """Return relative pair evidence, not calibrated doublet probabilities."""
     from sklearn.decomposition import TruncatedSVD
-    from sklearn.ensemble import ExtraTreesClassifier
+    from sklearn.ensemble import ExtraTreesRegressor
     from sklearn.model_selection import KFold
     from sklearn.preprocessing import normalize
     from sklearn.utils.sparsefuncs import mean_variance_axis
@@ -15,7 +18,10 @@ def cross_scores(counts, cell_ids, *, seed=42):
     n, genes = counts.shape
     if n < 200 or genes < 50:
         return None
-    order = np.argsort(np.asarray(cell_ids, dtype=str), kind="stable")
+    ids = np.asarray(cell_ids, dtype=str)
+    if ids.shape != (n,) or len(np.unique(ids)) != n:
+        raise ValueError("Pair review requires unique cell IDs.")
+    order = np.argsort(ids, kind="stable")
     x = sparse.csr_matrix(counts, dtype=np.float64)[order]
     x.sum_duplicates()
     x.sort_indices()
@@ -48,12 +54,16 @@ def cross_scores(counts, cell_ids, *, seed=42):
             return np.column_stack((pcs, np.log1p(depth), np.log1p(detected)))
 
         svd = TruncatedSVD(n_components=12, random_state=seed)
-        model = ExtraTreesClassifier(n_estimators=64, max_depth=12, min_samples_leaf=5,
-                                     n_jobs=1, random_state=seed)
+        # For 0/1 targets, variance is half the binary Gini impurity and
+        # the leaf mean is the pair fraction. The squared-error split proxy
+        # avoids the platform-sensitive weighted Gini subtraction on ties.
+        model = ExtraTreesRegressor(criterion="squared_error", max_features="sqrt",
+                                    n_estimators=64, max_depth=12, min_samples_leaf=5,
+                                    n_jobs=1, random_state=seed)
         model.fit(features(data, svd.fit_transform), np.arange(2 * m) >= m)
         for start in range(0, len(test), 4096):
             batch = test[start:start + 4096]
-            scores[order[batch]] = model.predict_proba(features(x[batch], svd.transform))[:, 1]
+            scores[order[batch]] = model.predict(features(x[batch], svd.transform))
     return scores
 
 

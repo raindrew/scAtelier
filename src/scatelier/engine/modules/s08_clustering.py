@@ -23,10 +23,20 @@ from scatelier.engine.shared.scanpy_inputs import compute_neighbors
 from scatelier.engine.shared.expression import normalized_subset
 from scatelier.engine.shared.i18n import t
 from scatelier.engine.shared.plot_text import localize_figure
+from scatelier.engine.shared.samples import missing_labels
 from scatelier.engine.shared.utils import ensure_dir, validate_fuzzy_graph
 
 
 _EXACT_MAX_CELLS = 20_000
+
+
+def _single_capture(data):
+    """Do not infer a single library just because one file was loaded."""
+    keys = {"sample", data.uns.get("scatelier_doublets", {}).get("batch_key", "sample"),
+            data.uns.get("scatelier_qc", {}).get("batch_key", "sample")}
+    keys.update(k for k in ("library", "library_id", "capture", "batch") if k in data.obs)
+    return all(k in data.obs and data.obs[k].nunique() == 1 and not missing_labels(data.obs[k]).any()
+               for k in keys)
 
 
 def _fit_pca(adata, selected, n_comps, seed):
@@ -81,6 +91,8 @@ class S08ClusteringUMAP(BaseModule):
         if adata is not None:
             info = adata.uns.get("scatelier_batch", {})
             if "correction_performed" in info and not bool(info["correction_performed"]):
+                return ["s05_normalize"]
+            if not info and _single_capture(adata):
                 return ["s05_normalize"]
         return list(self.dependencies)
 
@@ -171,6 +183,8 @@ class S08ClusteringUMAP(BaseModule):
             "cell_order_sha256": hashlib.sha256(json.dumps(adata.obs_names.tolist()).encode()).hexdigest(),
             "versions": {k: version(k) for k in ("scanpy", "numpy", "scipy", "scikit-learn", "igraph", "pynndescent")},
         }
+        if not batch_info and _single_capture(adata):
+            provenance["single_capture"] = True
         if corrected and batch_info.get("features_sha256"):
             provenance["features_sha256"] = str(batch_info["features_sha256"])
         if not reuse_bbknn:

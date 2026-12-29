@@ -10,6 +10,7 @@ from scatelier.engine.base import BaseModule, StepResult
 from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
+from scatelier.engine.shared import doublet_review
 from scatelier.engine.shared.qc import count_source, gene_symbols
 from scatelier.engine.shared.i18n import t
 from scatelier.engine.shared.utils import ensure_dir
@@ -42,6 +43,11 @@ class S04FilterCells(BaseModule):
         params = params or {}
         if adata is None or not adata.n_obs:
             return StepResult.fail(["Load cells and calculate QC metrics before filtering."])
+        if not adata.obs_names.is_unique:
+            return StepResult.fail([t("Filtering requires unique cell IDs.")])
+        if any(not isinstance(params[k], (bool, np.bool_))
+               for k in ("filter_doublets", "filter_recovered", "filter_candidates") if k in params):
+            return StepResult.fail([t("Invalid doublet filtering options.")])
         mode = params.get("filter_mode", "qc_recommendations")
         if mode not in {"qc_recommendations", "manual"}:
             return StepResult.fail([f"Unknown filtering method: {mode}"])
@@ -98,14 +104,31 @@ class S04FilterCells(BaseModule):
                     "Doublet predictions are unavailable for some retained cells. Complete doublet detection, "
                     "or turn off Remove Doublets to continue without doublet filtering."
                 ])
+            record = adata.uns.get("scatelier_doublets", {})
+            joint_review = record.get("review_version") in ("joint-v2", "joint-v3")
+            fields = (label_col, "doublet_recovered", "doublet_mix_call", "doublet_candidate", "scrublet_call")
+            if any(not adata.obs[k].dropna().isin([False, True]).all() for k in fields if k in adata.obs):
+                return StepResult.fail([t("Invalid doublet flags. Run doublet detection again.")])
+            if not joint_review and ("doublet_mix_call" in adata.obs or "mix_version" in record
+                                     or "doublet_recovered" in adata.obs or "review_version" in record):
+                return StepResult.fail([t("Missing joint call records. Run doublet detection again.")])
             doublets = adata.obs[label_col].to_numpy(dtype=bool, na_value=False, copy=True)
             recovered = np.zeros(adata.n_obs, dtype=bool)
-            if adata.uns.get("scatelier_doublets", {}).get("review_version") in ("joint-v2", "joint-v3"):
+            if joint_review:
                 if "doublet_recovered" not in adata.obs:
                     return StepResult.fail([t("Missing joint call records. Run doublet detection again.")])
+                if record.get("cross_model") == doublet_review.VERSION and not {"scrublet_call", "doublet_candidate"}.issubset(adata.obs):
+                    return StepResult.fail([t("Missing joint call records. Run doublet detection again.")])
                 recovered = adata.obs["doublet_recovered"].to_numpy(dtype=bool, na_value=False)
-                record = adata.uns["scatelier_doublets"]
-                if "mix_version" in record or "doublet_mix_call" in adata.obs:
+                if ((recovered & ~doublets).any()
+                        or recovered.sum() != record.get("doublet_recovered", recovered.sum())):
+                    return StepResult.fail([t("Missing joint call records. Run doublet detection again.")])
+                if "scrublet_call" in adata.obs:
+                    primary = adata.obs["scrublet_call"].to_numpy(dtype=bool, na_value=False)
+                    if (primary & recovered).any() or not np.array_equal(primary | recovered, doublets):
+                        return StepResult.fail([t("Missing joint call records. Run doublet detection again.")])
+                if ("mix_version" in record or "doublet_mix_call" in adata.obs or "mix_recovered" in record
+                        or record.get("cross_model") == doublet_review.VERSION):
                     if record.get("mix_version") != "profile-mix-v1" or "doublet_mix_call" not in adata.obs:
                         return StepResult.fail([t("Missing joint call records. Run doublet detection again.")])
                     mixture = adata.obs["doublet_mix_call"].to_numpy(dtype=bool, na_value=False)
@@ -124,14 +147,19 @@ class S04FilterCells(BaseModule):
             keep &= ~doublets
             if remove_candidates:
                 if ("doublet_candidate" not in adata.obs
-                        or adata.uns.get("scatelier_doublets", {}).get("cross_model") not in ("pair-trees-v1", "pair-trees-v2")
+                        or record.get("cross_model") not in ("pair-trees-v1", "pair-trees-v2", doublet_review.VERSION)
                         or adata.obs.loc[keep, "doublet_candidate"].isna().any()):
                     return StepResult.fail([t("Incomplete secondary review. Turn off candidate removal to continue.")])
                 extra = keep & adata.obs["doublet_candidate"].to_numpy(dtype=bool, na_value=False)
+                if (extra & mixture).any():
+                    return StepResult.fail([t("Invalid doublet flags. Run doublet detection again.")])
                 reasons[extra] = "doublet_candidate"
                 keep &= ~extra
-        elif missing or "doublet_status" not in adata.obs:
-            warnings.append("Some cells have no doublet prediction and were retained without doublet filtering.")
+        else:
+            if "doublet_mix_call" in adata.obs:
+                mixture = adata.obs["doublet_mix_call"].eq(True).fillna(False).to_numpy(dtype=bool)
+            if missing or "doublet_status" not in adata.obs:
+                warnings.append("Some cells have no doublet prediction and were retained without doublet filtering.")
 
         if not keep.any():
             return StepResult.fail(["All cells would be removed. Review the QC recommendations or relax the manual thresholds."])
@@ -159,10 +187,12 @@ class S04FilterCells(BaseModule):
             "filter_candidates": bool(remove_candidates),
         }
         directory = ensure_dir(f"{output_dir}/01-qc")
-        audit = pd.DataFrame({"retained": keep, "reason": reasons}, index=adata.obs_names)
+        audit = pd.DataFrame({"retained": keep, "reason": reasons}, index=adata.obs_names.rename("cell_id"))
+        if label_col is not None:
+            audit["predicted_doublet"] = adata.obs[label_col].array
         if "doublet_candidate" in adata.obs:
             audit["doublet_candidate"] = adata.obs["doublet_candidate"].array
-        for key in ("doublet_watch", "doublet_recovered", "scrublet_call", "doublet_refit_call",
+        for key in ("doublet_watch", "doublet_priority", "doublet_recovered", "scrublet_call", "doublet_refit_call",
                     "doublet_mix_call", "doublet_coex_call", "qc_mt_kept", "qc_mt_limit"):
             if key in adata.obs:
                 audit[key] = adata.obs[key].array

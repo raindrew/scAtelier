@@ -108,6 +108,9 @@ Mac checks, including disease subsets with little or no improvement.
 [Protein and sample-tag checks](docs/PROTEIN_REVIEW.md) compare cross-tissue
 DC2 labels and doublet decisions in 17 disease captures. Results vary by
 capture; neither the protein gates nor sample tags are definitive labels.
+[Follow-up across 19 captures](docs/CROSS_PLATFORM_REVIEW.md): many multi-tag
+cells were missed. Check the new priority queue before filtering. Priority
+is not a confirmed doublet or an instruction to delete.
 Model scores are not calibrated probabilities. Check rare calls and model
 version warnings in the project. Old runs need to be repeated on a branch
 to generate new plots or tables. A missing doublet call is not a singlet.

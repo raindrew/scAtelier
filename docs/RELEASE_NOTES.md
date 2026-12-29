@@ -6,6 +6,13 @@ This is a **source-only** preview for Apple Silicon Macs. Use Python 3.13
 with the included macOS constraints. There is no signed application, binary installer,
 bundled reference model or requirement to use an online AI service.
 
+**Reanalysis:** the updated pair model may change individual doublet
+calls. Use a new branch and compare the filter decisions. The priority
+queue is for review, not automatic removal. See the [paired audit](CROSS_PLATFORM_REVIEW.md).
+
+**复跑提示：** 双细胞评分已更新。请在新分支复跑，对照过滤记录核查实际删除项。
+优先复核不等于确认双细胞。模型可能大量漏检，尤其是自动阈值覆盖率低的文库。
+
 - Double-click `scatelier.command` to set up a user-local environment and try
   the optional demo. See [real-data checks and reproduction steps](BENCHMARK.md).
 - Explore 10x or AnnData in English or Simplified Chinese. Save a project,

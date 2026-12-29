@@ -12,6 +12,30 @@ from scipy import sparse
 from scatelier.engine.modules import s07_batch as module
 
 
+def test_direct_clustering_requires_normalization_and_one_complete_library():
+    from scatelier.engine.context import AnalysisContext
+    from scatelier.engine.modules.s08_clustering import S08ClusteringUMAP
+    from scatelier.engine.preflight import check_module_ready
+    data = anndata.AnnData(np.ones((4, 5)))
+    step = S08ClusteringUMAP()
+    ctx = AnalysisContext(adata=data, completed_steps={"s01_load"})
+    assert step.required_steps(data) == ["s07_batch"]
+    data.obs["sample"] = "one"
+    assert check_module_ready(step, ctx).missing_dependencies == ["s05_normalize"]
+    ctx.completed_steps.add("s05_normalize")
+    assert check_module_ready(step, ctx).ready
+    data.uns["scatelier_batch"] = {"correction_performed": True}
+    assert step.required_steps(data) == ["s07_batch"]
+    del data.uns["scatelier_batch"]
+    for labels in (["A", "B"] * 2, ["A", None] * 2, ["unknown"] * 4):
+        data.obs["library_id"] = labels
+        assert step.required_steps(data) == ["s07_batch"]
+    del data.obs["library_id"]
+    data.uns["scatelier_doublets"] = {"batch_key": "pool"}
+    data.obs["pool"] = ["A", "B"] * 2
+    assert check_module_ready(step, ctx).missing_dependencies == ["s07_batch"]
+
+
 @pytest.mark.parametrize("enabled", [True, False])
 def test_unneeded_correction_skips_pca_and_umap_and_clears_stale_correction(tmp_path, monkeypatch, enabled):
     data = anndata.AnnData(sparse.eye(8, format="csr"),

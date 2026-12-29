@@ -690,6 +690,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Libraries without a primary cutoff had no doublet exclusions.": {"zh": "没有原始阈值的文库未按双细胞排除。"},
     "DC2 consensus skipped. Missing markers: {genes}.": {"zh": "因缺少标记，未进行 DC2 一致性复核：{genes}。"},
     "Missing joint call records. Run doublet detection again.": {"zh": "缺少联合判定记录，请重新检测双细胞。"},
+    "Invalid doublet flags. Run doublet detection again.": {"zh": "双细胞标记异常，请重新检测双细胞。"},
+    "Invalid doublet filtering options.": {"zh": "双细胞过滤设置无效，请重新选择。"},
+    "Filtering requires unique cell IDs.": {"zh": "存在重复的细胞编号，无法安全过滤。"},
+    "Review first": {"zh": "优先复核"},
+    "Possible missed doublets: review {n:,} candidates first. Kept by default.": {
+        "zh": "双细胞可能漏检，建议优先复核 {n:,} 个候选，默认保留。"},
+    "Possible missed doublets in {n} libraries: under 10% of simulations exceeded the automatic cutoff. Check candidates before filtering.": {
+        "zh": "{n} 个文库可能漏检双细胞：超过自动阈值的模拟分数不足 10%。请在过滤前复核候选。"},
     "Enable joint call removal before removing review candidates.": {"zh": "移除复核候选前，请先启用联合判定移除。"},
     "Review candidates": {"zh": "复核候选"},
     "Reference group": {"zh": "参考类型"},

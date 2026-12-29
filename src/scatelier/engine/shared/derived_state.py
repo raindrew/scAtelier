@@ -34,7 +34,7 @@ def discard_derived_state(data, source, invalidated, previous_steps=()):
 
     if "s03_doublets" in invalidated and "scatelier_doublets" in data.uns:
         discard("obs", ("doublet_score", "doublet_status", "predicted_doublet",
-                        "doublet_cross_score", "doublet_candidate", "scrublet_call",
+                        "doublet_cross_score", "doublet_candidate", "doublet_priority", "scrublet_call",
                         "doublet_recovered", "doublet_watch", "doublet_sim_pct",
                         "doublet_coex_pct", "doublet_coex_call", "doublet_refit_min", "doublet_refit_call",
                         "doublet_mix_pct", "doublet_mix_call"))

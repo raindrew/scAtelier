@@ -7,6 +7,11 @@ baseline, not a published release or a reconstructed release history.
 
 ### Included
 
+- [Cross-platform follow-up](docs/CROSS_PLATFORM_REVIEW.md): more stable
+  pair scoring, low-coverage warnings, priority candidates kept by default,
+  stricter doublet evidence checks and explicit cell IDs in filtering output.
+  A normalized single capture can proceed straight to clustering.
+
 - [Protein and sample-tag checks](docs/PROTEIN_REVIEW.md): additional
   cross-tissue DC2 evidence and two-profile doublet review. The latter's
   additions are retained by default. An advanced control appears only

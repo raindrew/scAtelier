@@ -173,6 +173,9 @@ def _analysis_notes(module, info):
         lines.append(t("Low RNA: {n:,} retained for review.").format(n=info["qc_low_rna_kept"]))
     if module == "s02_qc" and info.get("qc_mt_kept"):
         lines.append(t("Skewed MT%: {n:,} retained for review.").format(n=info["qc_mt_kept"]))
+    if module == "s03_doublets" and info.get("priority_candidates"):
+        lines.append(t("Possible missed doublets: review {n:,} candidates first. Kept by default.").format(
+            n=info["priority_candidates"]))
     if module == "s03_doublets" and info.get("doublet_recovered"):
         if info.get("mix_recovered"):
             lines.append(t("{n:,} joint calls; {k:,} mixture calls kept by default.").format(

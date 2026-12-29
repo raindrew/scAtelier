@@ -1,8 +1,9 @@
 # scAtelier benchmarks · 真实数据基准
 
-[Protein and sample-tag checks · 蛋白和样本标签验证](PROTEIN_REVIEW.md)
-reports the latest paired comparison, including unchanged results and
-the distinction between **flagged** and **removed** cells.
+[Cross-platform follow-up · 跨平台复核](CROSS_PLATFORM_REVIEW.md) covers
+19 captures, paired predictions and actual exclusions. See the earlier
+[protein and sample-tag checks · 蛋白和样本标签验证](PROTEIN_REVIEW.md)
+for the protein contrasts and study-specific reference construction.
 
 [Independent checks · 独立参考与交叉验证](CROSS_CHECKS.md) covers scaled QC,
 doublet candidates and DC2. [Local review](DECISION_REVIEW.md)

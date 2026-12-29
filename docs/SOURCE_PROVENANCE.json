@@ -81,7 +81,7 @@
       "id": "pair_trees_v1",
       "status": "documented_reference",
       "paths": ["src/scatelier/engine/shared/doublet_review.py", "src/scatelier/engine/modules/s03_doublets.py"],
-      "origin": "Project implementation using scikit-learn and separate Scrublet scores. Synthetic pair classification is a conceptual reference; the benchmark matrices are not bundled.",
+      "origin": "Project implementation using scikit-learn and separate Scrublet scores. Pair-trees-v3 uses squared-error Extra Trees on binary synthetic-pair targets. Synthetic pair classification is a conceptual reference; no compiled estimators or benchmark matrices bundled.",
       "references": ["https://github.com/bioconductor-source/scDblFinder", "https://github.com/swolock/scrublet", "https://zenodo.org/records/4062232"]
     },
     {

@@ -186,6 +186,10 @@ def review_project(context):
         n = int(qc["qc_low_rna_kept"])
         notes.append(_tr(f"QC retained {n:,} low-RNA cells below a default floor. Review their markers and complexity.",
                          f"质控保留了 {n:,} 个低于默认下限的低 RNA 细胞，请核对标记与复杂度。"))
+    if doublets.get("low_coverage_libraries"):
+        n = int(doublets["low_coverage_libraries"])
+        notes.append(_tr(f"Possible missed doublets in {n} libraries. Check simulated scores and review candidates. Do not treat the expected rate as a removal target.",
+                         f"{n} 个文库可能漏检双细胞。请对照模拟分数复核候选，不要按预期比例凑数删除。"))
     if doublets.get("threshold_review_libraries"):
         n = int(doublets["threshold_review_libraries"])
         notes.append(_tr(f"Review {n} doublet thresholds: unusually few simulated or many observed scores exceed the cutoff. Inspect per-library distributions before filtering.",

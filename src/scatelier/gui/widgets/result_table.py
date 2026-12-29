@@ -123,6 +123,8 @@ class ResultModel(QAbstractTableModel):
         if key == "names" and role == Qt.DisplayRole:
             return self.rows[index.row()].get("display_name") or value
         if key == "tier":
+            if value == "candidate" and self.rows[index.row()].get("doublet_priority") == "True":
+                return t("Review first")
             if value == "recovered" and self.rows[index.row()].get("doublet_mix_call") == "True":
                 return t("Joint + mixture")
             if value == "recovered" and self.rows[index.row()].get("doublet_refit_call") == "True":
