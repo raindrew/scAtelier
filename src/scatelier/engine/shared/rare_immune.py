@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 from scipy.sparse import issparse
 
-from scatelier.engine.shared import dc2_audit, myeloid
+from scatelier.engine.shared import dc2_atlas, dc2_audit, myeloid
 from scatelier.engine.shared.i18n import t
 
 RULESET = "immune-review-v1"
@@ -90,6 +90,7 @@ def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="gener
     if tissue != "general":
         info["myeloid"] = myeloid.describe(tissue, [g for g in myeloid.GENES if g in absent_genes])
         info["dc2_audit"] = dc2_audit.describe(absent_genes)
+        info["dc2_atlas"] = dc2_atlas.describe(absent_genes)
     # Filtering can remove an entire lineage's markers. Disable only rules
     # depending on that panel, including those using it as negative evidence.
     absent = {key: len(set(panel.split()).intersection(missing)) for key, panel in PANELS.items()}

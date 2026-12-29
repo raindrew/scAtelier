@@ -150,6 +150,11 @@ def render_methods(snapshot, installed, *, lang):
                     lines.append(tr(
                         "At simulated P95 or above, pair support could decrease to 0.85 with ≥1,000 simulations and AUC ≥0.80. The other gates and combined 1% cap still applied.",
                         "分数达到模拟 P95、模拟数 ≥1,000 且 AUC ≥0.80 时，配对分数下限可降至 0.85，保留其他条件和合计 1% 上限。"))
+            if dbl.get("coex_version") == "coex-v1" and dbl.get("coex_cells"):
+                scored, extra = nums(dbl, "coex_cells", "coex_recovered")
+                lines.append(tr(
+                    f"Unexpected within-library gene co-detection (coex-v1) scored {scored} cells. An alternative path added {extra} joint calls from candidates at or above the simulated median (≥1,000 observed and simulated each, AUC ≥0.80, additional cap 0.25%, combined cap 1%). For <10% simulations above the automatic cutoff, minimum simulated percentile/pair score/co-expression percentile were 75/0.90/98; below 1% an alternative was 50/0.70/99.75.",
+                    f"另对 {scored} 个细胞计算文库内异常共表达（coex-v1），联合判定中有 {extra} 个来自此路径。分数不低于模拟中位数、实测与模拟各至少 1,000 个、AUC ≥0.80（额外上限 0.25%，合计上限 1%）。模拟超自动阈值不足 10% 时，模拟百分位、配对分数、共表达百分位下限分别为 75、0.90、98；不足 1% 时也可为 50、0.70、99.75。"))
             if dbl.get("fallback_libraries"):
                 fallback, cells = nums(dbl, "fallback_calls", "fallback_cells")
                 lines.append(tr(
@@ -300,6 +305,15 @@ def render_methods(snapshot, installed, *, lang):
             lines.append(tr(
                 f"After independent broad and fine predictions, per-cell marker rules ({rule}, log1p CP10K) reassigned {changed} cells. Labels were retained for {conflicts} DC/monocyte conflicts. Subtypes were withheld on changed calls. Scores describe original predictions only. See reference_model.json for gene panels and disabled rules.",
                 f"两套模型分别预测大类与亚型后，用逐细胞标记规则（{rule}，log1p CP10K）调整 {changed} 个细胞。另有 {conflicts} 个 DC 与单核证据冲突，保留原标签。变更后不沿用原亚型，分数仅代表原始预测。标记集和未启用的规则见 reference_model.json。"))
+            if ann.get("atlas_version") == "atlas-v1":
+                if ann.get("atlas_missing"):
+                    lines.append(tr("Atlas mapping skipped: incomplete panel.", "图谱标记不全，跳过映射。"))
+                else:
+                    mapped, added = nums(ann, "atlas_mapped", "atlas_updates")
+                    lines.append(tr(
+                        f"Donor-balanced rank mapping (atlas-v1, 118 genes, Joseph et al., doi:10.1002/path.5751) matched {mapped} cells. Of the final DC2 calls, {added} required atlas, tissue, sorted-reference and marker agreement on unresolved cells. Spearman margins are not probabilities.",
+                        f"用供体等权的秩图谱（atlas-v1，118 基因，Joseph 等，doi:10.1002/path.5751）匹配 {mapped} 个细胞。最终 DC2 中有 {added} 个由图谱、组织模型、分选参考和标记共同支持补注，仅限未定型细胞。Spearman 相关差值不是概率。"))
+                    fingerprint("atlas-v1", ann.get("atlas_sha256"))
             if ann.get("dc2_audit_version") == "dc2-audit-v1":
                 if ann.get("dc2_audit_missing"):
                     lines.append(tr("Independent DC2 review was skipped due to missing panel genes.",

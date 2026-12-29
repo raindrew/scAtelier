@@ -248,6 +248,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "其中 {n:,} 个 DC2 同时检出多种巨噬细胞标记，建议复核。"},
     "Tissue prediction": {"zh": "组织模型预测"},
     "Choose a supported tissue reference.": {"zh": "请选择受支持的组织参考。"},
+    "Missing: {genes}.": {"zh": "缺少：{genes}。"},
     "Insufficient tissue markers. Use general review or check the gene symbols.": {
         "zh": "组织参考所需标记不足。请选择通用复核，或检查基因符号。"},
     "Experimental. Select the matching human tissue only. General keeps the original review.": {
@@ -620,6 +621,16 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "95% interval (%)": {"zh": "95% 区间 (%)"},
     "Within-sample Wilson interval, not donor uncertainty.": {"zh": "样本内 Wilson 区间，不代表供体间差异。"},
     "Sim. percentile": {"zh": "模拟百分位"},
+    "Co-expr. percentile": {"zh": "共表达百分位"},
+    "Unusual co-expression within this library. A high percentile alone never removes cells.": {"zh": "该文库中不寻常的基因共表达。仅凭高百分位不会删除细胞。"},
+    "Joint + co-expression": {"zh": "联合补检（共表达）"},
+    "Atlas agreement": {"zh": "图谱支持补注"},
+    "DC2 added: {n:,} by consensus, {k:,} by atlas.": {"zh": "DC2 补注：组织一致 {n:,} 个，图谱支持 {k:,} 个。"},
+    "{n:,} joint calls, including {k:,} from co-expression review.": {"zh": "联合判定 {n:,} 个，其中共表达补检 {k:,} 个。"},
+    "Atlas match": {"zh": "图谱匹配"},
+    "Atlas margin": {"zh": "图谱差值"},
+    "DC2 rank similarity minus the closest alternative. Not a probability.": {"zh": "DC2 与最接近的其他类型的秩相似度之差，不是概率。"},
+    "Atlas mapping skipped: incomplete panel.": {"zh": "图谱映射所需标记不全，已跳过。"},
     "Rank among simulated doublet scores in this library, not doublet probability.": {
         "zh": "在本文库模拟双细胞分数中的百分位，不是双细胞概率。"},
     "Independent check": {"zh": "独立复核"},

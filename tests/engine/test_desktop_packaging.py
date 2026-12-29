@@ -79,6 +79,9 @@ def test_desktop_spec_collects_dynamic_modules_and_bibliography_without_obsolete
     compile(spec, "scatelier.spec", "exec")
     assert "collect_submodules('scatelier')" in spec
     assert "scatelier/resources" in spec and "copy_metadata" in spec
+    references = ROOT / "src/scatelier/engine/shared"
+    for profile in references.glob("*_v*.json"):
+        assert f"'scatelier/engine/shared/{profile.name}'), 'scatelier/engine/shared'" in spec
     assert "verify_build_bundle" in spec
     assert "PYZ(a.pure)" in spec and "COLLECT(" in spec
     assert "a.zipped_data" not in spec and "a.zipfiles" not in spec and "cipher=" not in spec

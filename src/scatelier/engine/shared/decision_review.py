@@ -208,6 +208,10 @@ def review_project(context):
         notes.append(_tr(f"Secondary review: {n:,} extra candidates, {removed:,} removed as candidates. Check high-RNA singlets.",
                          f"二次复核另有 {n:,} 个候选，其中按候选规则移除 {removed:,} 个。请核对高 RNA 单细胞。"))
     ann = evidence("s10_annotation")
+    if ann.get("atlas_updates"):
+        n = int(ann["atlas_updates"])
+        notes.append(_tr(f"Atlas agreement added {n:,} DC2 labels. Check these cells by donor and tissue; rank margins are not probabilities.",
+                         f"图谱支持补注 {n:,} 个 DC2。请按供体和组织核对，秩相似度差值不是概率。"))
     audit = ann.get("dc2_audit_counts")
     if ann.get("dc2_audit_missing"):
         notes.append(_tr("Missing panel genes prevented independent DC2 review. Check feature IDs and filtering.",

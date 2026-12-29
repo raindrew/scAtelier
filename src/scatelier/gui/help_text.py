@@ -200,7 +200,7 @@ GENERIC_PARAM_HELP = {
     "raw_data_path": ("同一捕获文库的未过滤 10x H5 或矩阵文件夹，包含细胞外的空滴；多文库请在样本表逐行填写，不能复用混合矩阵。", "Matched unfiltered 10x H5 or matrix folder including empty droplets. For multiple captures, supply one raw path per sample-table row; never reuse a pooled matrix."),
     "library_col": ("独立捕获文库的标识列，通常是 sample；不要使用疾病分组或患者列合并不同捕获。", "Capture-library identity, usually sample. Do not pool distinct captures using disease group or donor ID."),
     "contamination": ("0 表示由 SoupX 自动估计。手动比例通常在 0.01-0.20，最高允许 0.5；仅在有外部证据时指定，不是越高越好。", "0 asks SoupX to estimate automatically. Manual fractions often 0.01-0.20, allowed up to 0.5; specify only with external evidence, not to maximize removal."),
-    "score_threshold": ("0 自动估计。阈值缺失或异常偏高时，证据充分的文库可用双评分联合判定。分数不是概率。手动设 0–1 之间的正数可关闭联合判定。", "0 estimates a cutoff. If absent or unusually high, two scores may jointly flag cells in eligible libraries. Scores are not probabilities. A manual cutoff above 0 (up to 1) disables joint calls."),
+    "score_threshold": ("0 自动估计。阈值缺失或偏高时可联合判定。达到 1,000 个细胞的文库还可检查异常共表达，不能单凭此项移除细胞。手动设置大于 0 且不超过 1 的阈值可关闭联合判定。", "0 estimates a cutoff. Missing or high cutoffs may trigger joint calls. Libraries with at least 1,000 cells may also be checked for unusual co-expression, never used alone for removal. A manual cutoff above 0 (up to 1) disables joint calls."),
     "filter_recovered": ("关闭后只按 Scrublet 原始判定移除，保留联合判定；无原始阈值的文库不会按双细胞过滤。", "Turn off to remove only primary Scrublet calls. Libraries without a primary cutoff will have no doublet exclusions."),
     "filter_candidates": ("复核候选默认保留，启用此项才移除；仅提示的细胞不因此移除。请先核对高 RNA 单细胞。", "This option also removes review candidates, never watch-only cells. Check high-RNA singlets first."),
     "qc_method": ("自适应按样本使用缩放 MAD，高 RNA 单独提示。保守保护可复核一项默认下限或偏斜的 MT 分布，要求复杂度达标、MT ≤ 10% 且不超过用户上限。手动使用固定界限。旧版可选未缩放或严格模式。", "Adaptive uses scaled MAD by sample and flags high RNA for review. Guarded QC reviews a single default floor or skewed MT%, requiring sufficient complexity and MT ≤ 10% within the user cap. Manual fixes limits. Legacy modes use raw MAD or strict filtering."),
@@ -293,8 +293,8 @@ GENERIC_PARAM_HELP = {
 
 SPECIFIC_PARAM_HELP = {
     ("s10_annotation", "immune_tissue"): (
-        "仅用于人免疫细胞。优先选匹配组织，混合样本选通用。跨组织补注需 CD1C、至少两个组织模型和分选参考支持。DC2 复核另用结直肠髓系参考，不改标签。尾部占比越低，越不符合对应组，换组织时尤需核对。",
-        "Human immune cells only. Prefer a matched tissue, or General for mixed samples. Cross-tissue calls need CD1C, two tissue votes and sorted support. The separate colon-based DC2 check preserves labels. Low tail ranks indicate poor fit to a group; review tissue differences."),
+        "仅用于人免疫细胞。优先选匹配组织，混合样本选通用。组织与跨组织模式还会用独立图谱复核未定型细胞，需组织模型、分选参考和多个标记同时支持才补注 DC2。另列的结直肠参考只复核，不改标签。尾部占比越低，越不符合对应组。",
+        "Human immune cells only. Prefer a matched tissue, or General for mixed samples. Tissue and cross-tissue modes also map unresolved cells to an independent atlas. DC2 additions require tissue, sorted reference and marker support. The separate colon check keeps labels; low tail ranks indicate poor fit."),
     ("s18_knk", "population"): ("精确选择至少 20 个细胞的一个复核群；不会把找不到的标签替换为全部细胞。合并供者的网络仍可能受样本/批次混杂影响。", "Exact reviewed population with at least 20 cells; a missing label never falls back to all cells. Pooled donors may confound the network."),
     ("s18_knk", "annotation_col"): ("使用已有标签列，不会改动原注释。只有输入本来就是同一合理细胞群时，才选择“输入已是单一群”。", "Existing label column, preserved unchanged. Choose preselected-input mode only when input already represents one coherent population."),
     ("s18_knk", "n_top_genes"): ("默认 500，允许 20-1500。在实际抽样群内按文库归一化 log1p 方差排序，强制保留目标；后端仍接收原始 counts。基因面板影响网络，内存随基因数平方增长。", "Default 500, allowed 20-1500. Rank library-normalized log1p variance within the actual sample and force targets into the panel; send raw counts to the backend. Panel-sensitive; quadratic memory growth."),

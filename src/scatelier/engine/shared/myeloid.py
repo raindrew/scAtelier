@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import softmax
 
-from scatelier.engine.shared import dc2_audit
+from scatelier.engine.shared import dc2_atlas, dc2_audit
 from scatelier.engine.shared.i18n import t
 
 VERSION = "myeloid-v1"
@@ -17,7 +17,7 @@ TISSUES = ("general", "blood", "lung", "gut")
 REVIEW_MODES = (*TISSUES, "cross_tissue")
 COLUMNS = ("myeloid_label", "myeloid_prediction", "myeloid_score", "myeloid_applied",
            "resident_markers", "myeloid_initial", "sorted_prediction", "sorted_margin", "sorted_review",
-           "dc2_votes", "dc2_before_consensus", "dc2_consensus", *dc2_audit.COLUMNS)
+           "dc2_votes", "dc2_before_consensus", "dc2_consensus", *dc2_atlas.COLUMNS, *dc2_audit.COLUMNS)
 CONSENSUS = "dc2-consensus-v1"
 MATCHED_CONSENSUS = "dc2-consensus-v2"
 COMPETING = "CLEC9A XCR1 LAMP3 LILRA4 CLEC4C TPSAB1 MS4A1 CD79A NKG7 MZB1".split()
@@ -51,12 +51,17 @@ def _sorted_model():
     return json.loads(blob), hashlib.sha256(blob).hexdigest()
 
 
-def describe(tissue, missing):
+def check_panel(tissue, missing):
     if tissue not in REVIEW_MODES[1:]:
         raise ValueError(t("Choose a supported tissue reference."))
     if any(len(set(panel.split()).intersection(missing)) > len(panel.split()) * .25
            for panel in PANELS.values()) or len(set(SINGLE).intersection(missing)) > 2:
-        raise ValueError(t("Insufficient tissue markers. Use general review or check the gene symbols."))
+        raise ValueError(t("Insufficient tissue markers. Use general review or check the gene symbols.")
+                         + " " + t("Missing: {genes}.").format(genes=", ".join(sorted(missing))))
+
+
+def describe(tissue, missing):
+    check_panel(tissue, missing)
     return {"tissue": tissue, "version": VERSION, "sha256": _models()[1],
             "consensus": CONSENSUS if tissue == "cross_tissue" else MATCHED_CONSENSUS,
             "consensus_references": " ".join(TISSUES[1:]),
@@ -187,6 +192,34 @@ def _consensus(x, f, result, fine, tissue, missing):
     result.loc[revise, "rare_markers"] = [";".join(markers.columns[row]) for row in markers.to_numpy() > 0]
 
 
+def _atlas_review(x, f, result, fine, missing):
+    dc2_atlas.map_cells(x, result, missing)
+    if "prediction" not in fine or not result.atlas_label.eq("DC2").any():
+        return
+    # Do not use the independent audit trees to select cells for re-labelling.
+    # Macrophage-rich profiles need much stronger sorted-reference support.
+    revise = (result.myeloid_label.isin(["DC", "Unknown", "Mono-mac", "MNP", "DC precursor"])
+              & result.rare_rule.eq("") & ~result.myeloid_applied
+              & fine.prediction.isin(["DC", "DC2", "DC precursor", "MNP", "Mono-mac"])
+              & result.atlas_label.eq("DC2") & result.myeloid_prediction.eq("DC2")
+              & result.sorted_margin.gt(.05)
+              & (f.Macrophages_hits.lt(3) | (f.Macrophages_hits.lt(4) & fine.prediction.eq("DC2"))
+                 | result.sorted_margin.gt(.35))
+              & f.APC_hits.ge(2) & f.myeloid_hits.ge(2)
+              & (x.CD1C.gt(0) | x.CD1E.gt(0)) & x[list(DC_CORE)].gt(0).sum(axis=1).ge(2)
+              & ~x[COMPETING].gt(0).any(axis=1)
+              & x[list(RESIDENT)].gt(0).sum(axis=1).lt(3))
+    if not revise.any():
+        return
+    result.loc[revise, "atlas_applied"] = True
+    result.loc[revise, "myeloid_applied"] = True
+    result.loc[revise, "myeloid_label"] = "DC2"
+    result.loc[revise, "cell_type"] = "DC"
+    result.loc[revise, "rare_rule"] = "atlas:DC2"
+    markers = x.loc[revise, (PANELS["DC2"] + " " + PANELS["APC"] + " " + PANELS["myeloid"]).split()]
+    result.loc[revise, "rare_markers"] = [";".join(markers.columns[row]) for row in markers.to_numpy() > 0]
+
+
 def apply_review(x, result, fine, tissue, *, missing=()):
     """Narrow broad calls without recycling a model score as a subtype score."""
     f = features(x)
@@ -246,6 +279,7 @@ def apply_review(x, result, fine, tissue, *, missing=()):
         result.loc[mask, "rare_markers"] = [";".join(genes[row]) for row in markers.to_numpy() > 0]
     _compare_sorted(x, result, eligible, tissue, missing)
     _consensus(x, f, result, fine, tissue, missing)
+    _atlas_review(x, f, result, fine, missing)
     if tissue == "lung":
         # Co-expression is common even in reference DC2. Flag, never veto.
         overlap = result.myeloid_label.eq("DC2") & resident.ge(3)

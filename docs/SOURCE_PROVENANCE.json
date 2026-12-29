@@ -50,6 +50,20 @@
       "references": ["https://doi.org/10.1016/j.cell.2021.08.003", "https://doi.org/10.1016/j.immuni.2023.01.002", "https://scikit-learn.org/"]
     },
     {
+      "id": "atlas_v1",
+      "status": "documented_reference",
+      "paths": ["src/scatelier/engine/shared/dc2_atlas.py", "src/scatelier/engine/shared/atlas_v1.json", "scripts/fit_dc2_atlas.py"],
+      "origin": "Project-computed aggregate gene ranks from Joseph et al. human leukocytes distributed via CZ CELLxGENE Discover. Rank matching is a conceptual reference, not the SingleR implementation. No source cell profiles or donor IDs included.",
+      "references": ["https://doi.org/10.1002/path.5751", "https://cellxgene.cziscience.com/collections/4b54248f-2165-477c-a027-dd55082e8818", "https://bioconductor.org/books/release/SingleRBook/introduction.html"]
+    },
+    {
+      "id": "coex_v1",
+      "status": "documented_reference",
+      "paths": ["src/scatelier/engine/shared/coexpression.py"],
+      "origin": "Independent Python score for depleted co-detection. Conceptual reference: scds/cxds. Uses distinct weights, normalization and decision rules, not upstream code or weights.",
+      "references": ["https://github.com/kostkalab/scds", "https://pmc.ncbi.nlm.nih.gov/articles/PMC7703774/"]
+    },
+    {
       "id": "pair_trees_v1",
       "status": "documented_reference",
       "paths": ["src/scatelier/engine/shared/doublet_review.py", "src/scatelier/engine/modules/s03_doublets.py"],

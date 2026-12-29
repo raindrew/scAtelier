@@ -97,6 +97,10 @@ def run_celltypist_annotation(
         raise ValueError(t("Choose a supported tissue reference."))
     if rare_immune and (not include_subtypes or majority_voting or model != IMMUNE_MODELS[0] or min_confidence != 0.5):
         raise ValueError(t("Rare immune review requires both immune models, no voting and the 0.5 reference cutoff."))
+    # Check coverage before downloading or scoring either reference.
+    if tissue != "general":
+        symbols = _symbols(adata.var)
+        myeloid.check_panel(tissue, [gene for gene in myeloid.GENES if gene not in symbols])
     try:
         calls, info = predict(adata, model, min_confidence, majority_voting)
         final = calls.label
@@ -353,6 +357,12 @@ class S10Annotation(BaseModule):
                 rules = adata.uns["scatelier_annotation"]["rare_review"]
                 if "myeloid" in rules:
                     model_info = rules["myeloid"]
+                    atlas = rules["dc2_atlas"]
+                    review.update(atlas_version=atlas["version"], atlas_sha256=atlas["sha256"],
+                                  atlas_missing=atlas["missing"], atlas_updates=int(adata.obs.atlas_applied.sum()),
+                                  atlas_mapped=int(adata.obs.atlas_label.ne("").sum()))
+                    if atlas["missing"]:
+                        warnings.append(t("Atlas mapping skipped: incomplete panel."))
                     audit = rules["dc2_audit"]
                     counts = adata.obs.dc2_review.value_counts()
                     review.update(dc2_audit_version=audit["version"], dc2_audit_sha256=audit["sha256"],
@@ -480,7 +490,8 @@ class S10Annotation(BaseModule):
                 if "dc2_review" in evidence:
                     focused = evidence.loc[evidence.dc2_review.ne(""),
                                            ["dc2_review", "myeloid_label", "dc2_tail", "non_dc2_tail",
-                                            "sorted_review", "celltypist_subtype_prediction"]]
+                                            "sorted_review", "celltypist_subtype_prediction",
+                                            "atlas_label", "atlas_margin", "pre_atlas_label", "atlas_applied"]]
                     if not focused.empty:
                         order = ["conflict", "candidate", "ambiguous", "insufficient", "supported"]
                         ranked = pd.Categorical(focused.dc2_review, categories=order, ordered=True)

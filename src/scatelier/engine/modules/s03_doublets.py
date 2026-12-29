@@ -12,6 +12,7 @@ from scatelier.engine.base import BaseModule, StepResult
 from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
+from scatelier.engine.shared import coexpression
 from scatelier.engine.shared.qc import count_source
 from scatelier.engine.shared.doublet_review import cross_scores, fallback_calls, review_tiers
 from scatelier.engine.shared.i18n import t
@@ -69,6 +70,8 @@ class S03DoubletDetection(BaseModule):
         scores = np.full(adata.n_obs, np.nan)
         evidence = np.full(adata.n_obs, np.nan)
         simulated_rank = np.full(adata.n_obs, np.nan)
+        coex = np.full(adata.n_obs, np.nan)
+        additional = np.zeros(adata.n_obs, dtype=bool)
         candidates = np.zeros(adata.n_obs, dtype=bool)
         rescued = np.zeros(adata.n_obs, dtype=bool)
         fallback = np.zeros(adata.n_obs, dtype=bool)
@@ -141,7 +144,8 @@ class S03DoubletDetection(BaseModule):
                         row["status"] = "needs_threshold"
                     warnings.append(f"Doublet detection failed for {sample}: {exc}")
             used_fallback = bool(fallback[indices].any())
-            row.update(cross_status="not_tested", additional_candidates=0, n_recovered=0,
+            row.update(cross_status="not_tested", coex_status="not_tested", n_coex=0,
+                       additional_candidates=0, n_recovered=0,
                        call_source="joint_fallback" if used_fallback else "scrublet" if row["status"] == "tested" else "",
                        n_scrublet=0 if used_fallback else row["n_doublets"], n_watch=0,
                        simulation_auc=np.nan, simulation_median=np.nan, simulation_q25=np.nan,
@@ -170,6 +174,22 @@ class S03DoubletDetection(BaseModule):
                         else:
                             recovery, joint, weak, auc = review_tiers(
                                 dscores, simulated, cross, predictions[indices], fraction)
+                            if auc >= .70 and not used_fallback and n_cells >= 1000:
+                                try:
+                                    pct = coexpression.percentiles(counts[indices, :])
+                                    row["coex_status"] = "insufficient_panel"
+                                    if pct is not None:
+                                        extra, flagged = coexpression.corroborate(
+                                            pct, dscores, simulated, cross, simulated_rank[indices],
+                                            predictions[indices], recovery, joint, fraction, auc)
+                                        coex[indices], additional[indices] = pct, extra
+                                        recovery |= extra
+                                        joint &= ~extra
+                                        weak |= flagged
+                                        row.update(coex_status="tested", n_coex=int(extra.sum()))
+                                except (ValueError, RuntimeError, ArithmeticError, MemoryError) as exc:
+                                    row["coex_status"] = "failed"
+                                    warnings.append(f"{sample}: co-expression review unavailable: {exc}")
                             evidence[indices] = cross
                             cross_tested[indices] = auc >= .70
                             candidates[indices] = joint
@@ -230,6 +250,9 @@ class S03DoubletDetection(BaseModule):
         calls[statuses != "tested"] = pd.NA
         adata.obs["doublet_score"] = scores
         adata.obs["doublet_sim_pct"] = simulated_rank
+        adata.obs["doublet_coex_pct"] = coex
+        adata.obs["doublet_coex_call"] = pd.array(additional, dtype="boolean", copy=True)
+        adata.obs.loc[~np.isfinite(coex), "doublet_coex_call"] = pd.NA
         adata.obs["predicted_doublet"] = calls
         adata.obs["doublet_status"] = statuses
         reviewed = pd.array(candidates, dtype="boolean", copy=True)
@@ -248,12 +271,14 @@ class S03DoubletDetection(BaseModule):
             frame = pd.DataFrame({"cell_id": adata.obs_names[selected], "sample": batches[selected],
                                   "tier": pd.Categorical(tier, ["recovered", "candidate", "watch"], ordered=True),
                                   "doublet_score": scores[selected], "doublet_cross_score": evidence[selected],
-                                  "doublet_sim_pct": simulated_rank[selected]})
+                                  "doublet_sim_pct": simulated_rank[selected], "doublet_coex_pct": coex[selected],
+                                  "doublet_coex_call": adata.obs["doublet_coex_call"].array[selected]})
             frame.sort_values(["tier", "doublet_cross_score"], ascending=[True, False]).to_csv(
                 f"{directory}/doublet_candidates.csv", index=False)
             candidate_tables.append("doublet_candidates.csv")
         pd.DataFrame({"cell_id": adata.obs_names, "sample": batches, "doublet_score": scores,
                       "doublet_sim_pct": simulated_rank,
+                      "doublet_coex_pct": coex, "doublet_coex_call": adata.obs["doublet_coex_call"].array,
                       "doublet_cross_score": evidence, "doublet_candidate": reviewed,
                       "scrublet_call": adata.obs["scrublet_call"].array,
                       "doublet_recovered": adata.obs["doublet_recovered"].array,
@@ -268,6 +293,8 @@ class S03DoubletDetection(BaseModule):
         total_doublets = int(predictions.sum())
         pct = total_doublets / tested * 100 if tested else 0.0
         cross_info = {"cross_model": "pair-trees-v2", "cross_cells": int(cross_tested.sum()),
+                      "coex_version": coexpression.VERSION, "coex_cells": int(np.isfinite(coex).sum()),
+                      "coex_recovered": int(additional.sum()),
                       "review_version": "joint-v3", "scrublet_calls": total_doublets - int(rescued.sum()),
                       "fallback_libraries": n_fallback, "fallback_cells": int(fallback.sum()),
                       "fallback_calls": int((fallback & rescued).sum()),

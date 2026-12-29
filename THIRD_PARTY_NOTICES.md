@@ -5,6 +5,19 @@ the scientific algorithms below are its original inventions. Refer to the actual
 method/version recorded by each completed run and cite the original authors.
 An unavailable method is not replaced by another algorithm under the same name.
 
+## Reference Mapping And Co-detection
+
+The [local rank profiles](docs/ATLAS_COEX.md) are derived from the human
+leukocyte data of [Joseph et al.](https://doi.org/10.1002/path.5751),
+curated and distributed by [CZ CELLxGENE Discover](https://cellxgene.cziscience.com/collections/4b54248f-2165-477c-a027-dd55082e8818)
+([Census attribution terms](https://registry.opendata.aws/biohub-cellxgene-census/),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). We selected
+populations and genes, aggregated ranks across donors and excluded raw cells.
+The underlying data are not relicensed under the software license.
+[SingleR](https://bioconductor.org/books/release/SingleRBook/introduction.html)
+and [scds/cxds](https://github.com/kostkalab/scds) inform the rank-comparison
+and co-expression ideas. Neither package is bundled or executed here.
+
 ## Installed Backends
 
 | Component | Actual use | Official source |

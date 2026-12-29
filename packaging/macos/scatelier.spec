@@ -21,6 +21,10 @@ for dependency in inventory['dependencies']:
 app_data = [
     (str(ROOT / 'r_scripts'), 'r_scripts'),
     (str(SRC / 'scatelier/resources'), 'scatelier/resources'),
+    (str(SRC / 'scatelier/engine/shared/atlas_v1.json'), 'scatelier/engine/shared'),
+    (str(SRC / 'scatelier/engine/shared/dc2_audit_v1.json'), 'scatelier/engine/shared'),
+    (str(SRC / 'scatelier/engine/shared/myeloid_v1.json'), 'scatelier/engine/shared'),
+    (str(SRC / 'scatelier/engine/shared/sorted_v1.json'), 'scatelier/engine/shared'),
     (str(ROOT / 'LICENSE'), '.'),
     (str(ROOT / 'THIRD_PARTY_NOTICES.md'), '.'),
     (str(ROOT / 'docs/SOURCE_PROVENANCE.json'), 'docs'),

@@ -7,6 +7,10 @@ baseline, not a published release or a reconstructed release history.
 
 ### Included
 
+- [Atlas mapping and co-expression](docs/ATLAS_COEX.md): donor-balanced
+  human DC2 rank comparisons and a per-library doublet check without
+  synthetic training pairs. Both expose cell-level decisions, coverage
+  and bilingual Methods; neither acts on a single score alone.
 - [Paired checks](docs/PAIRED_VALIDATION.md): matched-tissue DC2 consensus,
   bounded doublet recovery, zero-MT capture warnings, fixed-floor accounting
   and reference coverage. Targeted filtering schedules required detection.

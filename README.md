@@ -103,6 +103,8 @@ in matched immune subsets. Lung DC2 precision was only 59% on one held-out study
 without rewriting labels. A conflict is not a reason to discard a cell.
 See [paired validation](docs/PAIRED_VALIDATION.md) for Linux/Mac checks,
 disease-specific recall and the tradeoffs of additional doublet calls.
+[Atlas mapping and co-expression](docs/ATLAS_COEX.md) document the newer
+Mac checks, including disease subsets with little or no improvement.
 Model scores are not calibrated probabilities. Check rare calls and model
 version warnings in the project. Old runs need to be repeated on a branch
 to generate new plots or tables. A missing doublet call is not a singlet.
