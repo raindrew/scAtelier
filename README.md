@@ -70,14 +70,23 @@ destination each time; existing folders are never replaced.
 
 ## What we tested
 
-| Public input | Imported | Retained | Clusters | MS4A1 positive |
-| --- | ---: | ---: | ---: | ---: |
-| 10x PBMC 3k | 2,700 | 2,528 | 6 | 397 |
-| 10x Next GEM PBMC 5k (RNA) | 5,527 | 4,238 | 10 | 397 |
+The desktop uses `adaptive` QC. Use `strict_adaptive` only to replay the older
+policy. These Apple Silicon runs check reproducibility, not label accuracy.
 
-The two Mac runs check the workflow, not label accuracy. In a separate eight-donor
+| Public input | QC profile | Imported | Retained | Clusters | MS4A1 positive |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 10x PBMC 3k | default | 2,700 | 2,642 | 8 | 412 |
+| 10x PBMC 3k | legacy | 2,700 | 2,528 | 6 | 397 |
+| 10x Next GEM PBMC 5k (RNA) | default | 5,527 | 4,326 | 12 | 404 |
+| 10x Next GEM PBMC 5k (RNA) | legacy | 5,527 | 4,238 | 10 | 397 |
+
+MS4A1 positivity is not a B-cell label. In a separate eight-donor
 comparison, adaptive QC improved accuracy among retained labeled cells but reduced
 correct calls per original labeled cell. [Reproduce the workflow and see the trade-offs](docs/BENCHMARK.md).
+
+On `main`, each new step saves its analysis environment alongside its parameters.
+The results ZIP includes these records in `parameters.json` when parameters are
+enabled. Old projects cannot recover missing versions retroactively.
 
 <details>
 <summary>Projects and reference labels</summary>

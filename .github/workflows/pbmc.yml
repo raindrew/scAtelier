@@ -1,0 +1,83 @@
+name: PBMC regression
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '27 4 * * 1'
+  pull_request:
+    paths:
+      - '.github/workflows/pbmc.yml'
+      - 'scripts/*benchmark*.py'
+      - 'scripts/validate_project_userflow.py'
+      - 'docs/PBMC_BASELINES.json'
+      - 'packaging/macos/requirements.txt'
+      - 'src/scatelier/engine/**'
+      - 'src/scatelier/runtime.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pbmc-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [pbmc3k, nextgem]
+    runs-on: macos-latest
+    timeout-minutes: 35
+    env:
+      QT_QPA_PLATFORM: offscreen
+      MPLBACKEND: Agg
+      NUMBA_NUM_THREADS: "2"
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      PYTHONHASHSEED: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: packaging/macos/requirements.txt
+      - name: Install the pinned Apple Silicon environment
+        run: |
+          SCATELIER_PYTHON="$(command -v python)" ./scatelier.command --install-only
+          support="$HOME/Library/Application Support/scAtelier"
+          echo "$support/$(cat "$support/current")/bin" >> "$GITHUB_PATH"
+      - name: Verify public inputs and run both QC profiles
+        env:
+          CASE: ${{ matrix.case }}
+          CELLTYPIST_FOLDER: ${{ runner.temp }}/celltypist
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/src"
+          work="$(mktemp -d "$RUNNER_TEMP/pbmc.XXXXXX")"
+          fetch() {
+            curl -fsSL --proto '=https' --proto-redir '=https' --max-time 180 --retry 3 -o "$work/$2" "$1"
+            (cd "$work" && printf '%s  %s\n' "$3" "$2" | shasum -a 256 -c -)
+          }
+          tenx=https://cf.10xgenomics.com/samples/cell-exp
+          if [[ "$CASE" == pbmc3k ]]; then
+            fetch "$tenx/1.1.0/pbmc3k/pbmc3k_filtered_gene_bc_matrices.tar.gz" pbmc3k.tar.gz 847d6ebd9a1ec9a768f2be7e40ca42cbfe75ebeb6d76a4c24167041699dc28b5
+            tar -xzf "$work/pbmc3k.tar.gz" -C "$work"
+            args=(--input "$work/filtered_gene_bc_matrices/hg19" --sample-name public_pbmc3k)
+          else
+            fetch "$tenx/3.0.2/5k_pbmc_protein_v3_nextgem/5k_pbmc_protein_v3_nextgem_filtered_feature_bc_matrix.h5" nextgem.h5 0730b09648e7179316657e99e955dd0a079e5f4244b6a0912cb79a3bafb8809c
+            models=https://celltypist.cog.sanger.ac.uk/models/Pan_Immune_CellTypist/v2
+            fetch "$models/Immune_All_High.pkl" Immune_All_High.pkl a715fec36c2c421f7c4e31cf4cb4bea883eedab7fd7b20a4b76f091c22660448
+            fetch "$models/Immune_All_Low.pkl" Immune_All_Low.pkl 290874d35dac039d4c9218c343fde4aac1077709b72a331ce7266f6828c36502
+            mkdir -p "$CELLTYPIST_FOLDER/data/models"
+            mv "$work"/Immune_All_*.pkl "$CELLTYPIST_FOLDER/data/models/"
+            args=(--input "$work/nextgem.h5" --sample-name public_cite5k --pbmc-reference)
+          fi
+          python scripts/validate_project_userflow.py "${args[@]}" --output "$work/default" > /dev/null
+          python scripts/check_benchmark.py "$CASE" "$work/default/validation.json"
+          python scripts/validate_project_userflow.py "${args[@]}" --qc-method strict_adaptive --output "$work/legacy" > /dev/null
+          python scripts/check_benchmark.py "$CASE" "$work/legacy/validation.json" --profile legacy

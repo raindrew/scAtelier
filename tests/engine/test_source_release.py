@@ -156,22 +156,80 @@ def test_advisory_redirect_cannot_supply_release_evidence(monkeypatch):
         fetch("dummy-value")
 
 
-def test_benchmark_checks_identity_even_when_totals_match():
+@pytest.mark.parametrize("case", ["pbmc3k", "nextgem"])
+@pytest.mark.parametrize("profile", ["default", "legacy"])
+def test_benchmark_checks_identity_even_when_totals_match(case, profile):
     checker = runpy.run_path(str(ROOT / "scripts/check_benchmark.py"))
     compare = checker["compare"]
-    values = checker["BASELINES"]["nextgem"]
-    report = {key: True for key in ("complete", "portable_export", "project_reopened",
-                                   "step_statuses_restored", "checkpoint_unchanged_on_reopen",
-                                   "import_form_restored")}
-    report.update(values, gene="MS4A1", input_sha256_before="same", input_sha256_after="same",
-                  steps=[{"module": "s19_export", "status": "success", "cells": values["retained"]}],
-                  reference_check={"direct_predictions_match": True},
-                  clustering=values.copy(), cross_platform={"sha256": values.copy()})
-    assert not compare("nextgem", report)
+    dataset = checker["BASELINES"][case]
+    values = dataset[profile]
+    modules = list(checker["CORE_STEPS"])
+    if case == "nextgem":
+        modules.extend(["s11_modules", "s15_genepanel"])
+    modules.append("s19_export")
+    params = {"s02_qc": {"qc_method": values["qc_method"]}, "s08_clustering": {"random_seed": 0}}
+    encoded = json.dumps(params, sort_keys=True, separators=(",", ":")).encode()
+    values["parameters_sha256"] = hashlib.sha256(encoded).hexdigest()
+    report = {key: True for key in ("complete", "portable_export", "project_reopened", "step_statuses_restored",
+                                   "checkpoint_unchanged_on_reopen", "import_form_restored", "ready_after_skipped_batch")}
+    report.update(values, input_sha256_before="same", input_sha256_after="same", gene="MS4A1",
+                  loaded_shape=dataset["loaded_shape"], rna_sha256=dataset["rna_sha256"],
+                  environment={"python": "3.13", "os": "Darwin", "architecture": "arm64", "scatelier": "0.1.0",
+                               "packages": {"scanpy": "1.12.1"}, "commit": None},
+                  steps=[{"module": m, "status": "skipped" if m == "s07_batch" else "success",
+                          "cells": values["retained"]} for m in modules],
+                  parameters=params, clustering=values.copy(), model_sha256=dataset.get("model_sha256"),
+                  filtering={"sha256": values["filtering"].copy(), "n_cells": dataset["loaded_shape"][0]},
+                  cross_platform={"sha256": values["labels"].copy(), "n_cells": values["retained"]})
+    report["reference_check"] = {"direct_predictions_match": True}
+    assert not compare(case, report, profile)
+    assert "qc_method" in compare(case, report, "legacy" if profile == "default" else "default")
+    if case == "nextgem":
+        assert "model_sha256" in compare(case, dict(report, model_sha256={}), profile)
+        assert "direct_predictions_match" in compare(case, dict(report, reference_check={}), profile)
+    assert "environment" in compare(case, dict(report, environment={}), profile)
+    assert "input integrity" in compare(case, dict(report, input_sha256_after="changed"), profile)
+    assert "workflow steps" in compare(case, dict(report, steps=report["steps"][1:]), profile)
+    report["filtering"]["sha256"]["retained"] = "swapped"
     report["cross_platform"]["sha256"]["cell_type"] = "changed"
     report["clustering"].pop("partition_sha256")
-    assert set(compare("nextgem", report)) == {"cell_type", "partition_sha256"}
-    assert compare("pbmc3k", {})
+    params["s08_clustering"]["random_seed"] = 1
+    assert set(compare(case, report, profile)) == {
+        "filtering.retained", "cross_platform.cell_type", "partition_sha256", "parameters"}
+    assert compare(case, {})
+
+
+@pytest.mark.parametrize("document", ["README.md", "docs/README.zh-CN.md", "docs/BENCHMARK.md"])
+def test_benchmark_tables_match_both_profiles(document):
+    baselines = json.loads((ROOT / "docs/PBMC_BASELINES.json").read_text(encoding="utf-8"))
+    profiles = {"default": "default", "legacy": "legacy", "当前默认": "default", "历史回放": "legacy"}
+    expected = {}
+    for name, case in (("PBMC 3k", "pbmc3k"), ("Next GEM PBMC 5k", "nextgem")):
+        for profile in ("default", "legacy"):
+            item = baselines[case][profile]
+            expected[name, profile] = (baselines[case]["loaded_shape"][0], item["retained"],
+                                       item["cluster_count"], item["expressing_cells"])
+    for line in (ROOT / document).read_text(encoding="utf-8").splitlines():
+        row = [cell.strip() for cell in line.strip("|").split("|")]
+        if len(row) != 6 or row[1] not in profiles:
+            continue
+        name = row[0].removeprefix("10x ").split(" (")[0].split("（")[0]
+        assert tuple(int(v.replace(",", "")) for v in row[2:]) == expected.pop((name, profiles[row[1]]))
+    assert not expected, f"Missing benchmark rows: {list(expected)}"
+
+
+def test_cell_pairing_is_independent_of_row_order_but_not_identity():
+    import pandas as pd
+
+    fingerprint = runpy.run_path(str(ROOT / "scripts/validate_project_userflow.py"))["cell_digests"]
+    ids = pd.Index(["a", "b"])
+    expected = fingerprint(ids, {"qc_pass": [True, False]})
+    assert fingerprint(ids[::-1], {"qc_pass": [False, True]}) == expected
+    assert fingerprint(ids, {"qc_pass": [False, True]}) != expected
+    with pytest.raises(ValueError, match="unique"):
+        fingerprint(pd.Index(["a", "a"]), {"qc_pass": [True, False]})
+    with pytest.raises(ValueError, match="Incomplete"):
+        fingerprint(ids, {"qc_pass": [True]})
 
 
 def test_demo_reopens_and_will_not_replace_a_folder(tmp_path):

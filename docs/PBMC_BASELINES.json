@@ -1,0 +1,102 @@
+{
+  "pbmc3k": {
+    "loaded_shape": [
+      2700,
+      32738
+    ],
+    "rna_sha256": "6d2e79609b3d639d3dc25ac4ad263970a4313025c70d27f8fdd896bc050e688b",
+    "default": {
+      "qc_method": "adaptive",
+      "retained": 2642,
+      "cluster_count": 8,
+      "expressing_cells": 412,
+      "cell_order_sha256": "8ae3a489a6921d4b8993644f3cd174ff1642a35fd952bfcfc83a013a47b7cd9c",
+      "partition_sha256": "7614293a1629a1846c6f79135ddfd69ccf3fab0353ae6350c45b2b6d120e2ec7",
+      "parameters_sha256": "daf74b55d6ec7b14124d3c52e522425822decc8eb152cb48b21d5b2ff2fd6d01",
+      "filtering": {
+        "qc_pass": "27283db7474fe8894652dffdb0a0723cfcf22ae20df05c4c77b50d8673bf0ddf",
+        "predicted_doublet": "086a6591e0d1db29d7b5d1d36038b200b7435f5b8bf71e8745924e63c560d0c8",
+        "retained": "5172ec34bddfb21b64ba5712f2f8bf7604369925014d87c6f648dcd044563b41"
+      },
+      "labels": {
+        "leiden": "992bb01504578b4bb435f7f9adcc0742d6b0575ec12c4e0e6b5a111805452792",
+        "phase": "718f7a3792d0ff17688b4c4626bac6ba7fb9931d900c289aab1dc0799a8862b2",
+        "cell_type": "982e07f1f9a5e95173facf64f6b5457aa439dc6e8547bc981a280475183205d4",
+        "MS4A1_positive": "5bbe66fc6cfd429f65a3017add46fb25ff67135456083b609e062df11ace3a63"
+      }
+    },
+    "legacy": {
+      "qc_method": "strict_adaptive",
+      "retained": 2528,
+      "cluster_count": 6,
+      "expressing_cells": 397,
+      "cell_order_sha256": "c7a7d4ec6484bb8269f4f0110a76e073387bbc607eb220d9d577fe72f8c546d1",
+      "partition_sha256": "5c9419962a8120c908d6bb12d7920b944228f38d0f9f33a63d850f8780a651b4",
+      "parameters_sha256": "7d2e06c8fe41d7187a88f52f7e7205df5ff28f88dde49c3b0e0ad0136e7e762f",
+      "filtering": {
+        "qc_pass": "eff463291768a7d2d1b4175d50e43f338709ea33a139e2ac43173204a83dff57",
+        "predicted_doublet": "0ac7f1f36e9ddbbf2a9ad2c98c62d0cd3899cae70fca925bf44302af7e420d67",
+        "retained": "2fde7bb92e206862f6bccc522e413fc6d8e79152f0b57dd5d5ce86d0b5113366"
+      },
+      "labels": {
+        "leiden": "33c97540aa6101c83277e7b523a5bc4343c332152426548fbe918ba526784683",
+        "phase": "130e8cb0980ee246b3ad4e22756e948b963ef25528df5caada4f4ae989ec9858",
+        "cell_type": "fcc90e66236ed3bf281af794e4e8b0fd30330dc4ea0fb4737feb53d9b87f3c1c",
+        "MS4A1_positive": "8ec022a6a5b1a23c331478546bc1823baf631964e665d381f6f889413930584c"
+      }
+    }
+  },
+  "nextgem": {
+    "loaded_shape": [
+      5527,
+      33538
+    ],
+    "rna_sha256": "13d239f9997428faa65c598ce41e4959daa35bac45562f1ff2f5007f80302b0e",
+    "model_sha256": {
+      "Immune_All_High.pkl": "a715fec36c2c421f7c4e31cf4cb4bea883eedab7fd7b20a4b76f091c22660448",
+      "Immune_All_Low.pkl": "290874d35dac039d4c9218c343fde4aac1077709b72a331ce7266f6828c36502"
+    },
+    "default": {
+      "qc_method": "adaptive",
+      "retained": 4326,
+      "cluster_count": 12,
+      "expressing_cells": 404,
+      "cell_order_sha256": "6311b989b3482cba82695104e26832c60303b73d05e7373a355190d34a85530b",
+      "partition_sha256": "1f3379679e9dcc0f0ce5dd14ba23e7ec14220fafc5ed1971bbaf984deceb865e",
+      "parameters_sha256": "14991eb2d80780f897e4afc60d3f5d4ec1a2667d85f06801d00dd2cb3b36b534",
+      "filtering": {
+        "qc_pass": "62cce21c800e57c4ee0c5c7b1a428613b8b132eb69de8139febb756b180039f2",
+        "predicted_doublet": "e5db4f298b8f551788fa8eeb6dc1423a60f3a090aec03178f8accafde6b4bf8a",
+        "retained": "b5942e19cfdce5e97cd7106190578fb3a265e57157b3e9254d49779db41e7f16"
+      },
+      "labels": {
+        "leiden": "002f26f3b855f1493e5e63959db3e02ddfdea4bdc5b7927c362dc9a28194c504",
+        "phase": "0dfc43f91c530eb902c8dbb5874e3685499d2805f1825677f442cf4f7075b36b",
+        "cell_type": "3fc073ac0f31389ce6a2de20e9c6697f6ae00824ede9694fb9689d8d5d4e2b69",
+        "celltypist_subtype": "3c6d35865af928103f7c8201c97b0d85e1bf8d72f0635365d1e635a4482affea",
+        "MS4A1_positive": "29f4278df1438630de80f24997b6959c2a32417809d05cd0aaa9bcd9a08b5b31"
+      }
+    },
+    "legacy": {
+      "qc_method": "strict_adaptive",
+      "retained": 4238,
+      "cluster_count": 10,
+      "expressing_cells": 397,
+      "cell_order_sha256": "0b17dbe84b68b4c28b2bfc8168d41698be31c04db58b3320f71a79027b26f9ba",
+      "partition_sha256": "32f483f348f6f0ea079b20b059e2b99b25d7c3121db0e7379089d7b54deb5d1e",
+      "parameters_sha256": "c101ec83fffa18db845832ba7e7e85389f27dcd95ebaa9838c412ad221dea0b9",
+      "filtering": {
+        "qc_pass": "71fccb7ee86930a12d2d99f1e0f93181c202a01c046b2d5ba07a70ce0c6dbc30",
+        "predicted_doublet": "1a5cc49bd00ab23e7eac9ac8cef20b217fddb2caf22aba01b4c7db1125a73225",
+        "retained": "dcdff39d74d5287c0862226bb8b9431e6ddfc0c4e7ea43a853c24c287ee4556d"
+      },
+      "labels": {
+        "leiden": "5cac4040af6f4ed6cf6df1552d03f9300a02e35da587b3e2ad90c2056a7e0140",
+        "phase": "323d68fe093196b389d0d23a1dbc3f594e90d7f0bd974de8b87f35ed853fb42c",
+        "cell_type": "d22a3ef944f8f8a3631c92788f4ad04b057078ee99037bc7ceabc4ec633bf10f",
+        "celltypist_subtype": "cabcf164457f2930b8bcc2441486bd6d9424e9f3af70f0c2149cce647debca97",
+        "MS4A1_positive": "645c4521f61032822881b9eec0e43f120342a8da2d3dc320eab2f76309285afd"
+      }
+    }
+  }
+}

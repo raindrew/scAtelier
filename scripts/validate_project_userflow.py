@@ -3,6 +3,8 @@
 import argparse
 import hashlib
 import json
+import os
+import subprocess
 import time
 import zipfile
 from pathlib import Path
@@ -14,9 +16,11 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from scatelier.engine.context import AnalysisContext
+from scatelier.engine.export_archive import portable_snapshot, redact
 from scatelier.engine.shared import i18n
 from scatelier.engine.shared.expression import rna_counts_digest
 from scatelier.gui.app import MainWindow, create_app
+from scatelier.runtime import analysis_environment
 
 
 def sha256(path):
@@ -30,21 +34,46 @@ def sha256(path):
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-def cell_fingerprints(data, positive):
-    """Independent of row order; includes cell identity and literal cluster IDs."""
-    if not data.obs_names.is_unique or len(positive) != data.n_obs:
-        raise ValueError("A unique ID and a marker call are required for each cell.")
-    order = np.argsort(data.obs_names.to_numpy())
-    columns = {key: data.obs[key].astype(str).to_numpy()
-               for key in ("leiden", "phase", "cell_type", "celltypist_subtype")}
-    columns["MS4A1_positive"] = positive.astype(int)
+def cell_digests(index, columns):
+    """Hash ID/value pairs in ID order. Missing calls are distinct from negative calls."""
+    if not index.is_unique or index.hasnans or not len(index):
+        raise ValueError("Expected unique cell IDs.")
+    order = np.argsort(index.to_numpy())
     result = {}
     for key, values in columns.items():
+        if len(values) != len(index):
+            raise ValueError(f"Incomplete cell evidence for {key}.")
         digest = hashlib.sha256()
-        for index in order:
-            digest.update(f"{data.obs_names[index]}\t{values[index]}\n".encode("utf-8"))
+        for i in order:
+            digest.update(f"{index[i]}\t{values[i]}\n".encode("utf-8"))
         result[key] = digest.hexdigest()
-    return {"n_cells": data.n_obs, "sha256": result}
+    return {"n_cells": len(index), "sha256": result}
+
+
+def cell_fingerprints(data, positive, gene):
+    fields = ["leiden", "phase", "cell_type"]
+    if "celltypist_subtype" in data.obs:
+        fields.append("celltypist_subtype")
+    columns = {key: data.obs[key].astype(str).to_numpy() for key in fields}
+    columns[f"{gene}_positive"] = positive.astype(int)
+    return cell_digests(data.obs_names, columns)
+
+
+def run_environment():
+    from provenance_check import source_revision
+
+    root = Path(__file__).resolve().parents[1]
+    environment = analysis_environment()
+    revision = source_revision(root)
+    dirty = None
+    if revision:
+        state = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"],
+                               cwd=root, text=True, capture_output=True, timeout=10)
+        if state.returncode == 0:
+            dirty = bool(state.stdout)
+    threads = {key: os.environ[key] for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS",
+               "MKL_NUM_THREADS", "NUMBA_NUM_THREADS") if os.environ.get(key, "").isdigit()}
+    return {**environment, "commit": revision, "tracked_changes": dirty, "threads": threads}
 
 
 def check_reference(data, positive, gene):
@@ -83,6 +112,8 @@ def main():
     parser.add_argument("--sample-name", default="public_pbmc")
     parser.add_argument("--output", required=True, help="A new, nonexisting validation directory")
     parser.add_argument("--language", default="zh", choices=["zh", "en"])
+    parser.add_argument("--qc-method", choices=("adaptive", "strict_adaptive"),
+                        help="Override the desktop QC default; strict_adaptive replays legacy limits.")
     parser.add_argument("--pbmc-reference", action="store_true", help="Validate the human PBMC two-model workflow.")
     args = parser.parse_args()
     if args.pbmc_reference:
@@ -102,7 +133,8 @@ def main():
     dialogs = []
     evidence = {"complete": False, "driver": "Qt widget events, not physical mouse control",
                 "platform": app.platformName(), "language": args.language,
-                "input": str(source), "input_sha256_before": sha256(source), "steps": []}
+                "environment": run_environment(), "qc_override": args.qc_method,
+                "input_sha256_before": sha256(source), "steps": []}
 
     def report():
         (output / "validation.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
@@ -152,10 +184,12 @@ def main():
             assert context.samples[0]["name"] == args.sample_name
             evidence["loaded_shape"] = list(context.adata.shape)
             evidence["rna_sha256"] = rna_counts_digest(context.adata)
+            evidence["parameters"] = {"s01_load": portable_snapshot(redact(context.params["s01_load"]), None)}
             window.grab().save(str(output / "loaded.png"))
 
             for module_id, overrides in (
-                ("s02_qc", {}), ("s03_doublets", {}), ("s04_filter", {}),
+                ("s02_qc", {"qc_method": args.qc_method} if args.qc_method else {}),
+                ("s03_doublets", {}), ("s04_filter", {}),
                 ("s05_normalize", {}), ("s06_cell_cycle", {}),
                 ("s07_batch", {} if args.pbmc_reference else {"batch_enabled": False}),
                 ("s08_clustering", {}), ("s09_markers", {}),
@@ -200,9 +234,22 @@ def main():
                 evidence["steps"].append({"module": module_id, "status": result["status"],
                                           "seconds": round(time.perf_counter() - started, 3),
                                           "cells": context.adata.n_obs, "warnings": result["warnings"]})
+                evidence["parameters"][module_id] = portable_snapshot(redact(result["params"]), None)
                 if module_id == "s02_qc":
+                    evidence["qc_method"] = result["params"]["qc_method"]
+                    if args.qc_method:
+                        assert evidence["qc_method"] == args.qc_method
                     qc_summary = window._pages[module_id]._workspace.result_summary.toPlainText().splitlines()[0]
                     assert qc_summary.startswith("质控预览" if args.language == "zh" else "QC preview:")
+                if module_id == "s03_doublets":
+                    before_filter = context.adata.obs[["qc_pass", "predicted_doublet"]].copy()
+                if module_id == "s04_filter":
+                    assert context.adata.obs_names.isin(before_filter.index).all()
+                    before_filter["retained"] = before_filter.index.isin(context.adata.obs_names)
+                    evidence["filtering"] = cell_digests(before_filter.index, {
+                        key: before_filter[key].astype("string").fillna("NA").to_numpy()
+                        for key in before_filter
+                    })
                 if module_id == "s06_cell_cycle":
                     assert "np.int" not in page._workspace.result_summary.toPlainText()
                     if result["artifacts"].get("figures"):
@@ -289,6 +336,7 @@ def main():
                 evidence["portable_export"] = True
                 evidence["export_member_count"] = len(bundle.namelist())
             expected_umap = context.adata.obsm["X_umap"].copy()
+            saved_labels = context.adata.obs[["leiden", "cell_type"]].copy()
             expected_statuses = {key: context.step_status(key) for key in context.step_results}
             window._on_save_project()
             window.close()
@@ -323,6 +371,8 @@ def main():
                     if module_id == "s02_qc":
                         assert summary_text.splitlines()[0] == qc_summary
             data = restored.adata
+            assert saved_labels.equals(data.obs[saved_labels.columns])
+            assert restored.params["s02_qc"]["qc_method"] == evidence["qc_method"]
             gene = "MS4A1" if "MS4A1" in data.var_names else str(data.var_names[0])
             window._navigate_to_page("home")
             window._gene_search.setText(gene.lower())
@@ -351,11 +401,13 @@ def main():
                 labels = data.obs[view.group].astype(str).to_numpy()
                 assert groups == [int(expected[labels == name].sum()) for name in view.names]
             evidence.update(gene=gene, expressing_cells=sum(groups), expressing_by_group=groups)
+            evidence["cross_platform"] = cell_fingerprints(data, expected, gene)
             window.grab().save(str(output / "groups.png"))
             if args.pbmc_reference:
                 assert restored.params["s10_annotation"]["method"] == "pbmc_reference"
-                if gene == "MS4A1":
-                    evidence["cross_platform"] = cell_fingerprints(data, expected)
+                models = data.uns["scatelier_annotation"]
+                evidence["model_sha256"] = {m["model"]: m["model_sha256"]
+                                            for m in (models, models["subtype_model"])}
                 assert data.obs["cell_type"].astype(str).equals(data.obs["celltypist_label"].astype(str))
                 evidence["reference_check"] = check_reference(data, expected, gene)
                 assert view.by.isVisible()
