@@ -101,6 +101,8 @@ compares DC, mast and plasma cell calls with markers. It can add false positives
 in matched immune subsets. Lung DC2 precision was only 59% on one held-out study.
 [DC2 review](docs/DC2_AUDIT.md) flags disagreements and potential misses
 without rewriting labels. A conflict is not a reason to discard a cell.
+See [paired validation](docs/PAIRED_VALIDATION.md) for Linux/Mac checks,
+disease-specific recall and the tradeoffs of additional doublet calls.
 Model scores are not calibrated probabilities. Check rare calls and model
 version warnings in the project. Old runs need to be repeated on a branch
 to generate new plots or tables. A missing doublet call is not a singlet.

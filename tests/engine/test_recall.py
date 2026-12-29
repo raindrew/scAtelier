@@ -36,6 +36,7 @@ def test_low_rna_protects_one_default_floor_only():
     assert a.obs.qc_floor_reason.iloc[-6:-4].tolist() == ["total_counts", "n_genes_by_counts"]
     audit = retention_audit(a.obs, "sample")[0]
     assert audit.low_rna_kept.sum() == 2 and audit.above_mt_limit.sum() == 1
+    assert audit.fixed_failed.equals(old.fixed_failed)
     assert audit.fixed_pass_pct.equals(old.fixed_pass_pct)
     assert audit.pass_low_pct.iloc[0] < audit.pass_pct.iloc[0] < audit.pass_high_pct.iloc[0]
     a.obs.drop(columns="reference_label", inplace=True)
@@ -109,6 +110,10 @@ def test_joint_calls_and_watch_survive_checkpoint(monkeypatch, tmp_path, thresho
     assert bool(result.warnings) == (threshold is None)
     assert a.obs.predicted_doublet.sum() == 1
     assert not S04FilterCells().run(a, {"filter_recovered": False, "filter_candidates": True}, str(tmp_path)).success
+    assert a.uns["scatelier_doublets"]["review_version"] == "joint-v3"
+    a.uns["scatelier_doublets"].update(review_version="joint-v2", cross_model="pair-trees-v1")
+    assert S04FilterCells().run(a, {"filter_recovered": False}, str(tmp_path)).adata.n_obs == 1000
+    assert S04FilterCells().run(a, {"filter_candidates": True}, str(tmp_path)).adata.n_obs == 998
 
 
 def test_joint_review_abstains_on_ties_or_weak_evidence():
@@ -124,6 +129,80 @@ def test_joint_review_abstains_on_ties_or_weak_evidence():
     for bad in (np.ones(1000), np.full(1000, np.nan), cross[:999]):
         assert fallback_calls(observed, sim, bad) is None
         assert not review_tiers(observed, sim, bad, primary, 0)[0].any()
+
+
+def test_joint_extreme_tail_requires_separation_and_never_splits_ties():
+    obs = np.r_[np.linspace(.01, .09, 995), .22, .28, .295, .30, .31]
+    sim = np.linspace(.1, .3, 1000)
+    primary = np.zeros(1000, dtype=bool)
+    cross = np.r_[np.zeros(995), .86, .86, .849, .85, .95]
+    recovered, candidates, watch, _ = review_tiers(obs, sim, cross, primary, .001)
+    assert np.flatnonzero(recovered).tolist() == [998, 999]
+    assert np.flatnonzero(candidates).tolist() == [995, 996, 997]
+    assert not (watch & (recovered | candidates)).any()
+    assert not review_tiers(obs, sim, cross, primary, .01)[0].any()
+    assert review_tiers(obs, sim[:999], cross, primary, 0)[0].sum() == 1
+    cross[-12:-1] = .86
+    obs[-12:] = .31
+    assert np.flatnonzero(review_tiers(obs, sim, cross, primary, 0)[0]).tolist() == [999]
+
+
+def test_zero_mt_per_capture_does_not_authorize_low_rna_protection():
+    a = ad.AnnData(np.ones((204, 1)))
+    a.var["mt"] = True
+    a.obs["sample"] = np.repeat(["missing", "measured"], 102)
+    a.obs["reference_label"] = "external"
+    a.obs["total_counts"] = np.tile(np.r_[np.linspace(520, 2200, 100), 800, 700], 2)
+    a.obs["n_genes_by_counts"] = np.tile(np.r_[np.linspace(220, 800, 100), 180, 40], 2)
+    a.obs["total_counts_mt"] = np.repeat([0, 5], 102)
+    a.obs["pct_counts_mt"] = 100 * a.obs.total_counts_mt / a.obs.total_counts
+    _, warnings = recommend_qc(a, {"qc_method": "low_rna"})
+    assert warnings and a.uns["scatelier_qc"]["zero_mt_libraries"] == 1
+    assert a.uns["scatelier_qc"]["mt_available"]
+    assert np.flatnonzero(a.obs.qc_low_rna_kept).tolist() == [202]
+    table, _ = retention_audit(a.obs, "sample")
+    assert table.set_index("sample").gene_floor_only.to_dict() == {"missing": 2, "measured": 1}
+    assert table.fixed_failed.tolist() == [2, 2]
+    assert table.passing.sum() == 201
+    a.obs["total_counts_mt"] = 0
+    a.obs["pct_counts_mt"] = 0
+    recommend_qc(a, {"qc_method": "low_rna"})
+    assert not a.uns["scatelier_qc"]["mt_available"]
+    assert not a.obs.qc_low_rna_kept.any()
+
+
+def test_matched_resident_overlap_requires_full_consensus(monkeypatch):
+    index = list("abcdefg")
+    x = pd.DataFrame(0., index=index, columns=myeloid.GENES)
+    x.loc[:, ["CD1C", "CD1E", "HLA-DRA", "CD74", "LYZ", "CTSS", "C1QA", "C1QB", "C1QC"]] = 1.
+    x.loc["b", "CD1E"] = 0
+    x.loc["c", "MS4A1"] = 1.
+    result = pd.DataFrame(dict(myeloid_prediction="DC2", myeloid_score=.7, myeloid_applied=False,
+                               myeloid_label=["Unknown"] * 5 + ["Monocytes", "Macrophages"],
+                               rare_rule="", sorted_margin=.01), index=index)
+    fine = pd.DataFrame({"prediction": "DC"}, index=index)
+    fine.loc["e", "prediction"] = "pDC"
+
+    def classify(features, tissue):
+        labels = pd.Series("DC2", index=features.index)
+        if tissue == "blood":
+            labels.loc["d"] = "Monocytes"
+        return labels, None
+
+    monkeypatch.setattr(myeloid, "classify", classify)
+    myeloid._consensus(x, myeloid.features(x), result, fine, "gut", ())
+    assert result.index[result.dc2_consensus].tolist() == ["a"]
+    assert result.dc2_before_consensus.loc["a"] == "Unknown"
+    assert result.dc2_votes.loc["d"] == 2
+    assert result.myeloid_label.tolist() == ["DC2"] + ["Unknown"] * 4 + ["Monocytes", "Macrophages"]
+    x.loc["a", ["CD1C", "CD1E"]] = 0.
+    x.loc["a", ["CLEC10A", "FCER1A"]] = 1.
+    result.loc["a", ["myeloid_label", "rare_rule", "myeloid_applied"]] = ["Unknown", "", False]
+    myeloid._consensus(x, myeloid.features(x), result, fine, "lung", ())
+    assert not result.dc2_consensus.any()
+    x.loc["a", "CD1C"] = 1.
+    myeloid._consensus(x, myeloid.features(x), result, fine, "lung", ())
+    assert result.index[result.dc2_consensus].tolist() == ["a"]
 
 
 @pytest.mark.parametrize("missing", [(), ("C5AR1",)])
@@ -158,3 +237,20 @@ def test_methods_identify_joint_fallback_and_cross_reference():
     for lang in ("zh", "en"):
         text = render_methods(snap, {}, lang=lang)
         assert all(x in text for x in ("joint-v2", "P75", "dc2-consensus-v1", "CD1C", "300–499"))
+        assert "P95" not in text
+
+
+def test_methods_identify_current_rules_and_reference_coverage():
+    inputs = {
+        "s02_qc": dict(qc_reference_cells=1000, n_cells_before=1200, qc_zero_mt_libraries=1),
+        "s03_doublets": dict(tested_cells=1100, cross_cells=1100, review_version="joint-v3",
+                             cross_model="pair-trees-v2", doublet_recovered=3, total_doublets=4),
+        "s10_annotation": dict(method="rare_immune", immune_tissue="gut",
+                               dc2_consensus_version=myeloid.MATCHED_CONSENSUS, dc2_consensus_updates=1),
+    }
+    snap = {"step_results": {k: {"status": "success", "artifacts": v} for k, v in inputs.items()},
+            "completed_steps": list(inputs)}
+    for lang in ("zh", "en"):
+        text = render_methods(snap, {}, lang=lang)
+        assert all(x in text for x in ("1000/1200", "pair-trees-v2", "joint-v3", "P95", "dc2-consensus-v2"))
+        assert "joint-v2" not in text

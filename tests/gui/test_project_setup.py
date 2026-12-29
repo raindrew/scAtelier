@@ -102,8 +102,11 @@ def test_scroll_content_does_not_hide_primary_action_background():
     page._scroll_area.ensureWidgetVisible(page._load_btn)
     app.processEvents()
     image = page._load_btn.grab().toImage()
-    color = image.pixelColor(image.width() // 4, image.height() // 2)
-    assert color.blue() > color.red() + 50, color.name()
+    # A single pixel can land on a glyph with different fonts or DPI.
+    pixels = [image.pixelColor(x, y)
+              for y in range(image.height() // 5, 4 * image.height() // 5)
+              for x in range(image.width() // 8, 7 * image.width() // 8)]
+    assert pixels and sum(c.blue() > c.red() + 50 and c.alpha() > 200 for c in pixels) > len(pixels) / 2
     assert page._load_btn.text()
     window.close()
     window.deleteLater()

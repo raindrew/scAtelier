@@ -518,20 +518,30 @@ class S02QC(BaseModule):
 
         if not mt_available:
             warnings.append(t("No mitochondrial genes matched. MT% is unavailable and was not used for filtering."))
+        mt_available = ad.uns["scatelier_qc"]["mt_available"]
         n_flagged = int((~ad.obs["qc_pass"]).sum())
         # A cell may breach several limits. Count each reason, never sum them as cells.
         reasons = Counter(reason for item in ad.obs["qc_reason"] if item for reason in item.split(";"))
         thresholds = ad.uns["scatelier_qc"]["thresholds"]
-        mt_limits = thresholds.loc[thresholds.metric == "pct_counts_mt", "upper"]
+        mt_limits = thresholds.loc[thresholds.metric.eq("pct_counts_mt") & thresholds.available, "upper"]
         if n_flagged == ad.n_obs:
             warnings.append("Every cell is flagged. Review the thresholds before filtering.")
         qc_dir = ensure_dir(f"{output_dir}/01-qc")
         ad.obs.drop(columns=["ambient_raw_path"], errors="ignore").to_csv(f"{qc_dir}/qc_cell_metrics.csv")
         summary.to_csv(f"{qc_dir}/qc_sample_summary.csv", index=False)
-        from scatelier.engine.shared.qc import retention_audit, retention_gap
+        from scatelier.engine.shared.qc import REFERENCE_COLUMNS, retention_audit, retention_gap
         by_type, gap = retention_audit(ad.obs, ad.uns["scatelier_qc"]["batch_key"])
         tables = ["qc_cell_metrics.csv", "qc_sample_summary.csv", "qc_thresholds.csv"]
         fixed_gap = None
+        reference_keys = [key for key in REFERENCE_COLUMNS if key in ad.obs]
+        reference_cells = None
+        if len(reference_keys) == 1:
+            reference_cells = 0 if by_type.empty else int(by_type.cells.sum())
+            if reference_cells < ad.n_obs:
+                warnings.append(t("QC comparison covers {n:,}/{total:,} labeled cells. Check missing labels and sample prefixes.").format(
+                    n=reference_cells, total=ad.n_obs))
+        elif reference_keys:
+            warnings.append(t("Several reference columns found. QC comparison requires one unambiguous source."))
         if not by_type.empty:
             fixed_gap = retention_gap(by_type, "fixed_pass_pct")
             by_type.to_csv(f"{qc_dir}/qc_reference_retention.csv", index=False)
@@ -614,6 +624,7 @@ class S02QC(BaseModule):
                 "qc_groups": len(summary),
                 "rna_sha256": digest,
                 "qc_mt_available": mt_available,
+                "qc_zero_mt_libraries": ad.uns["scatelier_qc"]["zero_mt_libraries"],
                 "qc_mt_upper": float(mt_limits.iloc[0]) if mt_available and mt_limits.nunique() == 1 else None,
                 "qc_adaptive_only": int(ad.obs["qc_adaptive_only"].sum()),
                 "qc_method": params.get("qc_method", "adaptive"),
@@ -621,6 +632,7 @@ class S02QC(BaseModule):
                 "figures": ["loaded_qc_violin.png", "loaded_qc_scatter.png", "loaded_qc_violin.pdf", "loaded_qc_scatter.pdf"],
                 "tables": tables, "qc_retention_gap_pp": gap, "qc_fixed_gap_pp": fixed_gap,
                 "qc_retention_interval": "wilson95" if not by_type.empty else "",
+                "qc_reference_cells": reference_cells,
             },
         )
 

@@ -46,6 +46,9 @@ for a discovery test or a coverage guarantee under tissue or donor shift.
 
 ## Paired checks
 
+These baseline numbers are for db42032d. See [paired validation](PAIRED_VALIDATION.md)
+for the subsequent matched-tissue consensus, QC and doublet changes.
+
 Exact-ID comparisons, author labels or the specified proxy. Each fraction is
 reference matches / cells in that column. Supported and conflict are subsets
 of all calls, candidates are separate. See [cohorts and modes](SENSITIVITY.md).

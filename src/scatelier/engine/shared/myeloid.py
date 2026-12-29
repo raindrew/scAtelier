@@ -19,6 +19,7 @@ COLUMNS = ("myeloid_label", "myeloid_prediction", "myeloid_score", "myeloid_appl
            "resident_markers", "myeloid_initial", "sorted_prediction", "sorted_margin", "sorted_review",
            "dc2_votes", "dc2_before_consensus", "dc2_consensus", *dc2_audit.COLUMNS)
 CONSENSUS = "dc2-consensus-v1"
+MATCHED_CONSENSUS = "dc2-consensus-v2"
 COMPETING = "CLEC9A XCR1 LAMP3 LILRA4 CLEC4C TPSAB1 MS4A1 CD79A NKG7 MZB1".split()
 EXCLUSION = "LAMP3 XCR1 CLEC9A CLEC4C S100A8 S100A9 C5AR1 VCAN FCGR1A".split()
 SORTED_VERSION = "sorted-v1"
@@ -57,7 +58,8 @@ def describe(tissue, missing):
            for panel in PANELS.values()) or len(set(SINGLE).intersection(missing)) > 2:
         raise ValueError(t("Insufficient tissue markers. Use general review or check the gene symbols."))
     return {"tissue": tissue, "version": VERSION, "sha256": _models()[1],
-            "consensus": CONSENSUS, "consensus_references": " ".join(TISSUES[1:]),
+            "consensus": CONSENSUS if tissue == "cross_tissue" else MATCHED_CONSENSUS,
+            "consensus_references": " ".join(TISSUES[1:]),
             "consensus_missing": " ".join(sorted(CONSENSUS_REQUIRED.intersection(missing))),
             "sorted_version": SORTED_VERSION, "sorted_sha256": _sorted_model()[1],
             "sorted_min_margin": .05, "sorted_min_coverage": .9,
@@ -133,23 +135,37 @@ def _consensus(x, f, result, fine, tissue, missing):
     if tissue != "cross_tissue":
         result["dc2_votes"] = np.nan
     result["dc2_consensus"] = False
-    if not CONSENSUS_REQUIRED.isdisjoint(missing):
+    if "prediction" not in fine or not CONSENSUS_REQUIRED.isdisjoint(missing):
         return
-    eligible = (result.myeloid_prediction.eq("DC2") & ~result.myeloid_applied
+    lineage = (result.myeloid_prediction.eq("DC2") & ~result.myeloid_applied
                 & result.myeloid_label.isin(["DC", "Unknown", "MNP", "Mono-mac", "DC precursor"])
                 & f.APC_hits.ge(2) & f.myeloid_hits.ge(2) & f.Monocytes_hits.lt(4)
-                & x[list(RESIDENT)].gt(0).sum(axis=1).lt(3)
                 & x[COMPETING].gt(0).sum(axis=1).lt(2)
                 & ~x[EXCLUSION].gt(0).any(axis=1))
-    if not eligible.any():
+    resident = x[list(RESIDENT)].gt(0).sum(axis=1).ge(3)
+    eligible = lineage & ~resident
+    hits = x[list(DC_CORE)].gt(0).sum(axis=1)
+    # Resident markers can coexist with DC markers. For unresolved calls
+    # require two core hits and unanimous tissue models, never the audit model.
+    extra = pd.Series(False, index=x.index)
+    if tissue != "cross_tissue":
+        extra = (lineage & result.rare_rule.eq("") & hits.ge(2)
+                 & ~x[COMPETING].gt(0).any(axis=1)
+                 & fine.prediction.isin(["DC", "DC2", "DC precursor", "Macrophages",
+                                          "Monocytes", "MNP", "Mono-mac", "Myelocytes"]))
+        if tissue == "lung":
+            # CLEC10A and FCER1A alone are not enough in resident-rich lung cells.
+            extra &= ~resident | x.CD1C.gt(0) | x.CD1E.gt(0)
+    pool = eligible | extra
+    if not pool.any():
         return
     if tissue != "cross_tissue":
-        votes = pd.Series(1, index=x.index[eligible])
+        votes = pd.Series(1, index=x.index[pool])
         for other in TISSUES[1:]:
             if other != tissue:
-                votes += classify(f.loc[eligible], other)[0].eq("DC2").astype(int)
-        result.loc[eligible, "dc2_votes"] = votes
-    core = x[list(DC_CORE)].gt(0).any(axis=1)
+                votes += classify(f.loc[pool], other)[0].eq("DC2").astype(int)
+        result.loc[pool, "dc2_votes"] = votes
+    core = hits.ge(1)
     strong = result.myeloid_score.ge(MIN_SCORE["DC2"])
     unanimous = result.dc2_votes.eq(3)
     anchor = core | x.FLT3.gt(0)
@@ -158,7 +174,7 @@ def _consensus(x, f, result, fine, tissue, missing):
     if tissue == "cross_tissue":
         supported = (x.CD1C.gt(0) & result.sorted_margin.gt(.05)
                      & (strong | unanimous) & (fine.prediction.eq("DC2") | unanimous))
-    revise = eligible & result.dc2_votes.ge(2) & supported
+    revise = (eligible & result.dc2_votes.ge(2) & supported) | (extra & unanimous)
     if not revise.any():
         return
     result.loc[revise, "dc2_consensus"] = True

@@ -98,6 +98,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Unusual pairs": {"zh": "待复核组合"},
     "Unusual pairs: {n:,} cells differ from the usual broad label for their subtype. Review even high scores.": {
         "zh": "待复核组合：{n:,} 个细胞的大类与该亚型在本次分析中的常见大类不同，高分也需复核。"},
+    "No MT counts in {n} libraries. MT filtering and low-RNA protection skipped there.": {
+        "zh": "{n} 个文库的线粒体计数全部为零，已跳过这些文库的线粒体过滤和低 RNA 保护。"},
     "No mitochondrial genes matched. MT% is unavailable and was not used for filtering.": {
         "zh": "未匹配到线粒体基因。线粒体比例不可用，未用于过滤。"},
     "MT% is unavailable. Check gene symbols or turn off mitochondrial regression.": {
@@ -661,6 +663,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "QC by reference": {"zh": "分类型质控"},
     "Pass (%)": {"zh": "通过率 (%)"},
     "Fixed exclusions": {"zh": "固定界限排除"},
+    "Gene floor only": {"zh": "仅低于基因数下限"},
+    "QC comparison covers {n:,}/{total:,} labeled cells. Check missing labels and sample prefixes.": {
+        "zh": "分类型质控覆盖 {n:,}/{total:,} 个细胞。请核对缺失标签和样本前缀。"},
+    "Several reference columns found. QC comparison requires one unambiguous source.": {
+        "zh": "发现多个参考标签列，无法确定比较依据。请只保留一列参考标签。"},
     "Adaptive only": {"zh": "自适应额外排除"},
     "Borderline kept": {"zh": "边界保留"},
     "Enable Remove Doublets before removing review candidates.": {"zh": "移除复核候选前，请先启用双细胞过滤。"},

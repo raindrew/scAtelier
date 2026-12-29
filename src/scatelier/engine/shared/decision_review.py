@@ -140,9 +140,17 @@ def review_project(context):
             mt = int(reasons.get("pct_counts_mt", 0))
             notes.append(_tr(f"Overlapping flags: counts {counts:,}, genes {genes:,}, MT% {mt:,}. Compare sample thresholds before changing limits.",
                              f"触发项可重叠：总计数 {counts:,}，基因数 {genes:,}，线粒体比例 {mt:,}。调整前先对照各样本阈值。"))
-        if qc.get("qc_mt_available") is False:
+        if qc.get("qc_zero_mt_libraries"):
+            n = int(qc["qc_zero_mt_libraries"])
+            notes.append(_tr(f"{n} libraries had no MT counts. Check feature coverage before interpreting zero MT%.",
+                             f"{n} 个文库的线粒体计数全为零，请检查基因覆盖，不能据此判断质量良好。"))
+        elif qc.get("qc_mt_available") is False:
             notes.append(_tr("MT% unavailable, not zero. Verify species and gene identifiers.",
                              "线粒体比例不可用，不是零。请核对物种和基因编号。"))
+        if qc.get("qc_reference_cells") is not None and int(qc["qc_reference_cells"]) < total:
+            labeled = int(qc["qc_reference_cells"])
+            notes.append(_tr(f"Pre-QC labels cover {labeled:,}/{total:,} cells. Check missing IDs before interpreting retention.",
+                             f"质控前参考标签覆盖 {labeled:,}/{total:,} 个细胞。请先检查缺失的编号，再解释保留率。"))
         if qc.get("qc_retention_gap_pp") is not None:
             gap = float(qc["qc_retention_gap_pp"])
             notes.append(_tr(f"Largest within-sample QC gap: {gap:g} percentage points across reference groups of 20+ cells. Check coverage and depth; this alone does not prove bias.",

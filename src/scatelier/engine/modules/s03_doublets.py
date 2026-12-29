@@ -267,8 +267,8 @@ class S03DoubletDetection(BaseModule):
         tested = int((statuses == "tested").sum())
         total_doublets = int(predictions.sum())
         pct = total_doublets / tested * 100 if tested else 0.0
-        cross_info = {"cross_model": "pair-trees-v1", "cross_cells": int(cross_tested.sum()),
-                      "review_version": "joint-v2", "scrublet_calls": total_doublets - int(rescued.sum()),
+        cross_info = {"cross_model": "pair-trees-v2", "cross_cells": int(cross_tested.sum()),
+                      "review_version": "joint-v3", "scrublet_calls": total_doublets - int(rescued.sum()),
                       "fallback_libraries": n_fallback, "fallback_cells": int(fallback.sum()),
                       "fallback_calls": int((fallback & rescued).sum()),
                       "doublet_recovered": int(rescued.sum()), "doublet_watch": int(watch.sum()),

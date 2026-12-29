@@ -1,5 +1,8 @@
 # Sensitivity checks · 灵敏度与误删复核
 
+Historical comparison. See [paired validation](PAIRED_VALIDATION.md) for
+current matched-tissue DC2, zero-MT capture and joint recovery rules.
+
 **质控 → 保守保护** 仅作为对照，默认仍是自适应。**双细胞 → 表格** 中联合判定默认随原始阳性一起过滤，复核候选默认保留，仅提示不参与删除。可在细胞过滤高级选项关闭联合判定移除。**稀有类型复核 → 组织参考** 优先选匹配的人免疫组织；没有合适参考才考虑跨组织复核。请在分析分支比较，尤其注意单核、巨噬细胞与 DC2 的混淆。
 
 Paired Mac checks against [the previous workflow](CROSS_CHECKS.md), not

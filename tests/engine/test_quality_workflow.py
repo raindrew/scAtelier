@@ -45,6 +45,8 @@ def test_reference_retention_does_not_feed_back_into_qc(tmp_path):
     pd.testing.assert_series_equal(before.adata.obs.qc_pass, after.adata.obs.qc_pass)
     table = pd.read_csv(tmp_path / "01-qc/qc_reference_retention.csv")
     assert table.cells.sum() == 41 and set(table.reference) == {"T", "B", "rare"}
+    assert after.artifacts["qc_reference_cells"] == 41
+    assert any("41/44" in warning for warning in after.warnings)
     assert after.artifacts["qc_retention_gap_pp"] == 5
 
 

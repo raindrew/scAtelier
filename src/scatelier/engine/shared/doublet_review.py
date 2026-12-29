@@ -16,7 +16,9 @@ def cross_scores(counts, cell_ids):
     if n < 200 or genes < 50:
         return None
     order = np.argsort(np.asarray(cell_ids, dtype=str), kind="stable")
-    x = sparse.csr_matrix(counts, dtype=np.float32)[order]
+    x = sparse.csr_matrix(counts, dtype=np.float64)[order]
+    x.sum_duplicates()
+    x.sort_indices()
     x.eliminate_zeros()
     scores = np.empty(n)
     rng = np.random.default_rng(42)
@@ -41,7 +43,8 @@ def cross_scores(counts, cell_ids):
             detected = np.diff(matrix.indptr)
             log = matrix[:, panel].multiply((10000 / np.maximum(depth, 1))[:, None]).tocsr()
             log.data = np.log1p(log.data)
-            pcs = fit(log)
+            # Keep machine-level projection noise out of tree split decisions.
+            pcs = np.round(fit(log), 7)
             return np.column_stack((pcs, np.log1p(depth), np.log1p(detected)))
 
         svd = TruncatedSVD(n_components=12, random_state=42)
@@ -96,8 +99,15 @@ def review_tiers(observed, simulated, cross, primary, fraction):
     # simulations. An extended tie at the upper tail is not enough evidence.
     if (fraction < .01 and auc >= .75 and len(observed) >= 1000
             and all(np.ptp(a) > 0 for a in (observed, simulated, cross))):
-        strong = (candidate & (cross >= .90) & (observed >= np.quantile(observed, .98))
-                  & (observed >= np.quantile(simulated, .75)))
+        tail = (candidate & (observed >= np.quantile(observed, .98))
+                & (observed >= np.quantile(simulated, .75)))
+        strong = tail & (cross >= .90)
         if strong.sum() <= .01 * len(observed):
             rescue = strong
+        # Relax pair support only in the extreme simulated tail. Keep the
+        # stricter rule if a tied block would exceed the safety cap.
+        if auc >= .80 and len(simulated) >= 1000:
+            extended = strong | (tail & (cross >= .85) & (observed >= np.quantile(simulated, .95)))
+            if extended.sum() <= .01 * len(observed):
+                rescue = extended
     return rescue, candidate & ~rescue, watch, auc

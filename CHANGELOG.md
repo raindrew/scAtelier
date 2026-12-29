@@ -7,6 +7,9 @@ baseline, not a published release or a reconstructed release history.
 
 ### Included
 
+- [Paired checks](docs/PAIRED_VALIDATION.md): matched-tissue DC2 consensus,
+  bounded doublet recovery, zero-MT capture warnings, fixed-floor accounting
+  and reference coverage. Targeted filtering schedules required detection.
 - [DC2 review](docs/DC2_AUDIT.md) adds a separately fitted second opinion,
   a review table and a cell-ID audit. QC retention intervals and within-library
   simulated doublet score percentiles do not change filtering decisions.

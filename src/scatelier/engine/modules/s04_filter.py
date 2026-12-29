@@ -71,7 +71,10 @@ class S04FilterCells(BaseModule):
                 & (adata.obs["total_counts"] <= high)
                 & ((adata.obs["pct_counts_mt"] <= params.get("max_pct_mt", 10.0)) if mt_available else True)
             ).to_numpy(dtype=bool)
-            if not mt_available:
+            zero_mt = adata.uns.get("scatelier_qc", {}).get("zero_mt_libraries", 0)
+            if zero_mt:
+                warnings.append(t("No MT counts in {n} libraries. MT filtering and low-RNA protection skipped there.").format(n=zero_mt))
+            elif not mt_available:
                 warnings.append(t("No mitochondrial genes matched. MT% is unavailable and was not used for filtering."))
             reasons = np.where(keep, "", "manual_qc").astype(object)
 
@@ -93,7 +96,7 @@ class S04FilterCells(BaseModule):
                 ])
             doublets = adata.obs[label_col].to_numpy(dtype=bool, na_value=False, copy=True)
             recovered = np.zeros(adata.n_obs, dtype=bool)
-            if adata.uns.get("scatelier_doublets", {}).get("review_version") == "joint-v2":
+            if adata.uns.get("scatelier_doublets", {}).get("review_version") in ("joint-v2", "joint-v3"):
                 if "doublet_recovered" not in adata.obs:
                     return StepResult.fail([t("Missing joint call records. Run doublet detection again.")])
                 recovered = adata.obs["doublet_recovered"].to_numpy(dtype=bool, na_value=False)
@@ -108,7 +111,7 @@ class S04FilterCells(BaseModule):
             keep &= ~doublets
             if remove_candidates:
                 if ("doublet_candidate" not in adata.obs
-                        or adata.uns.get("scatelier_doublets", {}).get("cross_model") != "pair-trees-v1"
+                        or adata.uns.get("scatelier_doublets", {}).get("cross_model") not in ("pair-trees-v1", "pair-trees-v2")
                         or adata.obs.loc[keep, "doublet_candidate"].isna().any()):
                     return StepResult.fail([t("Incomplete secondary review. Turn off candidate removal to continue.")])
                 extra = keep & adata.obs["doublet_candidate"].to_numpy(dtype=bool, na_value=False)

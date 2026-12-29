@@ -120,8 +120,17 @@ class Pipeline:
         Returns:
             Dict mapping module_id -> StepResult for all executed steps.
         """
-        execution_order = self._topological_sort(target)
         params = params or {}
+        execution_order = self._topological_sort(target)
+        # Only schedule the optional detector when filtering needs its calls.
+        # Never retroactively insert it before an already completed filter.
+        filter_id, detector = "s04_filter", "s03_doublets"
+        settings = params.get(filter_id, self.context.params.get(filter_id, {}))
+        if (filter_id in execution_order and detector in self._modules
+                and settings.get("filter_doublets", True)
+                and (force or not self.context.is_complete(filter_id))):
+            required = self._topological_sort(detector)
+            execution_order = required + [mid for mid in execution_order if mid not in required]
         results: dict[str, StepResult] = {}
 
         self._running = True

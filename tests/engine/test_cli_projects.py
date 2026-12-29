@@ -17,6 +17,17 @@ def test_init_never_overwrites_an_existing_project(tmp_path):
     assert (tmp_path / "project.scatelier").read_bytes() == original
 
 
+def test_cli_prints_step_warnings_after_success(tmp_path, monkeypatch):
+    from scatelier.engine.base import StepResult
+
+    runner = CliRunner()
+    assert runner.invoke(cli, ["init", str(tmp_path)]).exit_code == 0
+    monkeypatch.setattr(Pipeline, "execute", lambda *a, **kw: {
+        "s03_doublets": StepResult.ok(adata=None, warnings=["Review doublet thresholds"])})
+    result = runner.invoke(cli, ["run", str(tmp_path), "-t", "s04_filter"])
+    assert result.exit_code == 0 and "[s03_doublets] Warning: Review doublet thresholds" in result.output
+
+
 def test_cli_loads_configured_source_before_building_data_dependent_dag(tmp_path, mini_adata, monkeypatch):
     source = tmp_path / "counts.h5ad"
     mini_adata.write_h5ad(source)

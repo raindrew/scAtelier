@@ -262,7 +262,8 @@ class ResultTable(QTableView):
         if filename == "qc_reference_retention.csv":
             fields = [("sample", "Sample"), ("reference", "Reference group"), ("cells", "Cells"),
                       ("pass_pct", "Pass (%)"), ("pass_low_pct", "95% interval (%)"), ("fixed_failed", "Fixed exclusions"),
-                      ("adaptive_only", "Adaptive only"), ("boundary_retained", "Borderline kept"),
+                      ("gene_floor_only", "Gene floor only"), ("adaptive_only", "Adaptive only"),
+                      ("boundary_retained", "Borderline kept"),
                       ("low_rna_kept", "Low RNA kept"), ("mt_kept", "MT review kept"), ("above_mt_limit", "Above MT cap")]
         elif filename == "doublet_candidates.csv":
             fields = [("cell_id", "Cell ID"), ("sample", "Sample"), ("tier", "Decision"), ("doublet_score", "Scrublet"),

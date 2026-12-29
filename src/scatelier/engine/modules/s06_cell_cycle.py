@@ -56,7 +56,8 @@ class S06CellCycle(BaseModule):
         cc_ok = len(s_present) >= 5 and len(g2m_present) >= 5
         if regress_cc and not cc_ok:
             return StepResult.fail([t("Cell-cycle regression requires at least five markers in each of S and G2M.")])
-        if regress_mt and not adata.uns.get("scatelier_qc", {}).get("mt_available", True):
+        qc = adata.uns.get("scatelier_qc", {})
+        if regress_mt and (not qc.get("mt_available", True) or qc.get("zero_mt_libraries", 0)):
             return StepResult.fail([t("MT% is unavailable. Check gene symbols or turn off mitochondrial regression.")])
         if regress_mt and "pct_counts_mt" not in adata.obs:
             return StepResult.fail([t("Run QC to calculate pct_counts_mt before mitochondrial regression.")])

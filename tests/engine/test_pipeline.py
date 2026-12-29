@@ -127,3 +127,19 @@ def test_pipeline_status():
     assert status["s03"] == "blocked"
 
     assert pipeline.next_ready() == ["s02"]
+
+
+@pytest.mark.parametrize("target", ["s04_filter", "later"])
+@pytest.mark.parametrize("remove", [True, False])
+def test_target_respects_doublet_removal(target, remove, mini_adata):
+    modules = [_make_module("s02_qc", "QC"),
+               _make_module("s04_filter", "Filter", ["s02_qc"]),
+               _make_module("s03_doublets", "Doublets", ["s02_qc"]),
+               _make_module("later", "Later", ["s04_filter"])]
+    ctx = AnalysisContext(adata=mini_adata)
+    pipeline = Pipeline(modules, ctx)
+    options = {} if remove else {"s04_filter": {"filter_doublets": False}}
+    results = pipeline.execute(target=target, params=options)
+    expected = ["s02_qc"] + (["s03_doublets"] if remove else []) + ["s04_filter"]
+    assert list(results) == expected + (["later"] if target == "later" else [])
+    assert not pipeline.execute(target=target, params=options)

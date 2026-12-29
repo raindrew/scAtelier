@@ -165,6 +165,9 @@ def run(project_dir: str, target: str, force: bool):
     try:
         results = pipeline.execute(target=target, force=force)
         ctx.save_project_file()
+        for step_id, result in results.items():
+            for warning in result.warnings:
+                click.echo(f"  [{step_id}] Warning: {warning}", err=True)
         click.echo(f"\nOK: Pipeline complete: {len(results)} steps executed")
     except Exception as e:
         click.echo(f"\nError: Pipeline failed: {e}", err=True)

@@ -7,6 +7,8 @@ import pandas as pd
 from scipy.sparse import issparse
 from scipy.stats import binomtest, median_abs_deviation
 
+REFERENCE_COLUMNS = ("reference_cell_type", "protein_class", "reference_label")
+
 
 def count_source(adata):
     """Return aligned raw counts without densifying a sparse matrix."""
@@ -54,7 +56,7 @@ def retention_audit(obs, batch_key):
     """Describe QC selection within captures. Never use a downstream prediction."""
     from .samples import missing_labels
 
-    columns = [key for key in ("reference_cell_type", "protein_class", "reference_label") if key in obs]
+    columns = [key for key in REFERENCE_COLUMNS if key in obs]
     if len(columns) != 1:
         return pd.DataFrame(), None
     label = obs[columns[0]]
@@ -66,6 +68,7 @@ def retention_audit(obs, batch_key):
     data["protected"] = obs.loc[known, "qc_low_rna_kept"] if "qc_low_rna_kept" in obs else False
     data["mt_limit"] = obs.loc[known, "qc_mt_limit"] if "qc_mt_limit" in obs else False
     data["mt_kept"] = obs.loc[known, "qc_mt_kept"] if "qc_mt_kept" in obs else False
+    data["gene_floor_only"] = obs.loc[known, "qc_gene_floor_only"] if "qc_gene_floor_only" in obs else False
     data["sample"] = obs.loc[known, batch_key] if batch_key in obs else "all_cells"
     data["reference"] = label.loc[known].astype("string").str.strip()
     summary = data.groupby(["sample", "reference"], observed=True).agg(
@@ -75,14 +78,15 @@ def retention_audit(obs, batch_key):
         low_rna_kept=("protected", "sum"),
         above_mt_limit=("mt_limit", "sum"),
         mt_kept=("mt_kept", "sum"),
+        gene_floor_only=("gene_floor_only", "sum"),
     ).reset_index()
     summary["pass_pct"] = 100 * summary.passing / summary.cells
     # Sampling uncertainty within a capture, not inference across donors.
     intervals = [binomtest(int(k), int(n)).proportion_ci(method="wilson")
                  for k, n in zip(summary.passing, summary.cells, strict=True)]
     summary[["pass_low_pct", "pass_high_pct"]] = 100 * np.asarray(intervals)
-    summary["fixed_failed"] = summary.cells - summary.passing - summary.adaptive_only
-    summary["fixed_pass_pct"] = 100 * (summary.cells - summary.fixed_failed - summary.low_rna_kept) / summary.cells
+    summary["fixed_failed"] = summary.cells - summary.passing - summary.adaptive_only + summary.low_rna_kept
+    summary["fixed_pass_pct"] = 100 * (summary.cells - summary.fixed_failed) / summary.cells
     # Small strata remain visible but are not used for the comparison banner.
     summary.insert(1, "reference_column", columns[0])
     return summary, retention_gap(summary, "pass_pct")
@@ -155,6 +159,7 @@ def recommend_qc(adata, params):
     fixed_pass = adata.obs["total_counts"].to_numpy(dtype=float) > 0
     above_mt_limit = np.zeros(adata.n_obs, dtype=bool)
     mt_kept = np.zeros(adata.n_obs, dtype=bool)
+    below_min_genes = np.zeros(adata.n_obs, dtype=bool)
     high_rna = np.zeros(adata.n_obs, dtype=bool)
     boundary = np.zeros(adata.n_obs, dtype=bool)
     protected_reason = np.full(adata.n_obs, "", dtype=object)
@@ -162,6 +167,7 @@ def recommend_qc(adata, params):
     other_failure = ~fixed_pass
     thresholds = []
     small_samples = []
+    zero_mt = 0
     for sample in pd.unique(batches):
         indices = np.flatnonzero(batches == sample)
         overrides = params.get("_sample_qc_params", {}).get(str(sample), {})
@@ -172,13 +178,22 @@ def recommend_qc(adata, params):
             small_samples.append(str(sample))
         adaptive_lower = {}
         mt_review_cap = np.nan
+        # Feature names alone cannot establish that MT was measured.
+        sample_mt = mt_available
+        if mt_available and "total_counts_mt" in adata.obs:
+            signal = adata.obs["total_counts_mt"].to_numpy()[indices]
+            if np.all(signal == 0):
+                sample_mt = False
+                zero_mt += 1
         for metric, (low, high) in sample_limits.items():
             values = adata.obs[metric].to_numpy(dtype=float)[indices]
             is_log = metric != "pct_counts_mt"
-            available = is_log or mt_available
+            available = is_log or sample_mt
             review_only = soft and is_log and cap
             raw_bound = np.nan
             hard_upper = high
+            if metric == "n_genes_by_counts":
+                below_min_genes[indices] = values < low
             if available:
                 fixed_pass[indices] &= np.isfinite(values) & (values >= low)
                 if high is not None:
@@ -240,7 +255,7 @@ def recommend_qc(adata, params):
                 reason_bits[indices[local]].append(metric)
         for index in indices[adata.obs["total_counts"].to_numpy()[indices] <= 0]:
             reason_bits[index].append("empty_cell")
-        if method == "low_rna" and mt_available and len(indices) >= 100 and len(adaptive_lower) == 2:
+        if method == "low_rna" and sample_mt and len(indices) >= 100 and len(adaptive_lower) == 2:
             floor, mt = _protection_masks(adata.obs, indices, sample_limits, overrides, adaptive_lower, mt_review_cap)
             for pos in np.flatnonzero((floor | mt) & ~high_rna[indices]):
                 index = indices[pos]
@@ -265,10 +280,12 @@ def recommend_qc(adata, params):
     adata.obs["qc_high_rna_only"] = high_rna & ~other_failure
     adata.obs["qc_rna_review"] = high_rna & ~other_failure & ~explicit_high & adata.obs["qc_pass"].to_numpy()
     adata.obs["qc_reason"] = [";".join(reasons) for reasons in reason_bits]
+    adata.obs["qc_gene_floor_only"] = below_min_genes & adata.obs.qc_reason.eq("n_genes_by_counts")
     adata.uns["scatelier_qc"] = {
         "method": method,
         "cap_high_rna": bool(cap),
-        "mt_available": mt_available,
+        "mt_available": mt_available and zero_mt < len(pd.unique(batches)),
+        "zero_mt_libraries": zero_mt,
         "batch_key": batch_key,
         "n_mads": n_mads,
         "mad_scale": scale,
@@ -285,9 +302,12 @@ def recommend_qc(adata, params):
         mt_kept=("qc_mt_kept", "sum"),
     ).reset_index(names="sample")
     summary["flagged"] = summary["cells"] - summary["retained"]
+    from scatelier.engine.shared.i18n import t
+
     warnings = []
+    if zero_mt:
+        warnings.append(t("No MT counts in {n} libraries. MT filtering and low-RNA protection skipped there.").format(n=zero_mt))
     if batch_key not in adata.obs:
-        from scatelier.engine.shared.i18n import t
         warnings.append(t("No sample column was found. QC used one group for all cells."))
     if small_samples:
         warnings.append("Samples with fewer than 20 cells use only fixed limits: " + ", ".join(small_samples))
