@@ -54,14 +54,14 @@ PROVIDERS = {
     "openai": {
         "name": "OpenAI GPT",
         "base_url": "",
-        "default_model": "gpt-4o",
+        "default_model": "gpt-5.4-mini",
         "env_key": "OPENAI_API_KEY",
         "requires": "openai",
     },
     "deepseek": {
         "name": "DeepSeek (深度求索)",
         "base_url": "https://api.deepseek.com",
-        "default_model": "deepseek-chat",
+        "default_model": "deepseek-flash",
         "env_key": "DEEPSEEK_API_KEY",
         "requires": "openai",
     },
@@ -75,14 +75,14 @@ PROVIDERS = {
     "zhipu": {
         "name": "GLM 智谱清言",
         "base_url": "https://open.bigmodel.cn/api/paas/v4",
-        "default_model": "glm-4-flash",
+        "default_model": "glm-4.7-flash",
         "env_key": "ZHIPUAI_API_KEY",
         "requires": "openai",
     },
     "moonshot": {
         "name": "Moonshot 月之暗面 (Kimi)",
         "base_url": "https://api.moonshot.cn/v1",
-        "default_model": "moonshot-v1-8k",
+        "default_model": "kimi-k3.2-flash",
         "env_key": "MOONSHOT_API_KEY",
         "requires": "openai",
     },
@@ -119,7 +119,7 @@ def _call_llm(
 
     # Use default model if not specified
     if not model:
-        model = cfg.get("default_model", "gpt-4o")
+        model = cfg["default_model"]
 
     if provider == "offline":
         return _call_offline(prompt, system)
@@ -143,32 +143,40 @@ def _call_llm(
     if provider != "ollama" and (not api_key or api_key == "[redacted]"):
         raise RuntimeError("API key is not configured for this provider and endpoint.")
 
-    if provider == "anthropic":
-        return _call_anthropic(prompt, system, model, api_key, max_tokens, temperature)
+    from scatelier.engine.assistant_harness import ProviderError, provider_error
+    if api_key and len(api_key) >= 8 and any(api_key in value for value in (model, prompt, system)):
+        raise ProviderError("invalid")
+    try:
+        if provider == "anthropic":
+            text = _call_anthropic(prompt, system, model, api_key, max_tokens)
+        elif provider == "ollama":
+            text = _call_ollama(prompt, system, model, base_url, max_tokens)
+        else:
+            text = _call_openai(prompt, system, model, api_key, base_url, max_tokens, temperature)
+    except Exception as exc:
+        raise provider_error(exc) from None
+    if not isinstance(text, str) or not text.strip():
+        raise ProviderError("empty")
+    if api_key and len(api_key) >= 6:
+        text = text.replace(api_key, "[redacted]")
+    return text.strip()
 
-    elif provider == "ollama":
-        return _call_ollama(prompt, system, model, base_url)
 
-    else:
-        # OpenAI + all OpenAI-compatible providers (deepseek, qwen, zhipu, moonshot, openai)
-        return _call_openai(prompt, system, model, api_key, base_url, max_tokens, temperature)
-
-
-def _call_anthropic(prompt, system, model, api_key, max_tokens, temperature):
+def _call_anthropic(prompt, system, model, api_key, max_tokens):
     try:
         import anthropic
     except ImportError:
         raise RuntimeError("anthropic not installed. pip install anthropic")
 
-    client = anthropic.Anthropic(api_key=api_key, base_url="https://api.anthropic.com")
-    msg = client.messages.create(
-        model=model,
-        max_tokens=max_tokens,
-        temperature=temperature,
-        system=system,
-        messages=[{"role": "user", "content": prompt}],
-    )
-    return msg.content[0].text
+    import httpx
+    with anthropic.Anthropic(api_key=api_key, base_url="https://api.anthropic.com", max_retries=0,
+                            http_client=httpx.Client(follow_redirects=False, timeout=60), timeout=60) as client:
+        msg = client.messages.create(model=model, max_tokens=max_tokens, system=system,
+                                     messages=[{"role": "user", "content": prompt}])
+    if msg.stop_reason == "max_tokens":
+        from scatelier.engine.assistant_harness import ProviderError
+        raise ProviderError("truncated")
+    return "\n".join(block.text for block in msg.content if block.type == "text")
 
 
 def _call_openai(prompt, system, model, api_key, base_url, max_tokens, temperature):
@@ -177,32 +185,47 @@ def _call_openai(prompt, system, model, api_key, base_url, max_tokens, temperatu
     except ImportError:
         raise RuntimeError("openai not installed. pip install openai")
 
-    client = openai.OpenAI(
-        api_key=api_key,
-        base_url=base_url or "https://api.openai.com/v1",
-    )
-    resp = client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": system},
-            {"role": "user", "content": prompt},
-        ],
-        max_tokens=max_tokens,
-        temperature=temperature,
-    )
+    import httpx
+    options = {"max_tokens": max_tokens}
+    if not base_url:
+        options = {"max_completion_tokens": max_tokens}
+        if model.startswith("gpt-5.4"):
+            options["reasoning_effort"] = "none"
+    elif base_url == PROVIDERS["moonshot"]["base_url"] and model.startswith("kimi-k3"):
+        options["reasoning_effort"] = "low"
+    elif base_url == PROVIDERS["deepseek"]["base_url"] and model == "deepseek-flash":
+        options["extra_body"] = {"thinking": {"type": "disabled"}}
+    elif base_url == PROVIDERS["qwen"]["base_url"] and model == "qwen-plus":
+        options["extra_body"] = {"enable_thinking": False}
+    elif base_url == PROVIDERS["zhipu"]["base_url"] and model == "glm-4.7-flash":
+        options["extra_body"] = {"thinking": {"type": "disabled"}}
+    elif not model.startswith(("gpt-5", "o1", "o3", "o4", "kimi-")):
+        options["temperature"] = temperature
+    with openai.OpenAI(api_key=api_key, base_url=base_url or "https://api.openai.com/v1", max_retries=0,
+                       http_client=httpx.Client(follow_redirects=False, timeout=60), timeout=60) as client:
+        resp = client.chat.completions.create(
+            model=model, messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+            **options)
+    if not resp.choices:
+        return ""
+    if resp.choices[0].finish_reason == "length":
+        from scatelier.engine.assistant_harness import ProviderError
+        raise ProviderError("truncated")
     return resp.choices[0].message.content
 
 
-def _call_ollama(prompt, system, model, base_url):
+def _call_ollama(prompt, system, model, base_url, max_tokens):
     try:
         import requests
     except ImportError:
         raise RuntimeError("requests not installed")
 
     url = f"{base_url or 'http://localhost:11434'}/api/chat"
-    try:
-        resp = requests.post(url, json={
+    with requests.Session() as session:
+        session.trust_env = False
+        resp = session.post(url, json={
             "model": model,
+            "options": {"num_predict": max_tokens},
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": prompt},
@@ -212,9 +235,11 @@ def _call_ollama(prompt, system, model, base_url):
         if resp.is_redirect:
             raise RuntimeError("Local model requests cannot be redirected.")
         resp.raise_for_status()
-        return resp.json()["message"]["content"]
-    except Exception as exc:
-        raise RuntimeError("Ollama is not reachable. Start Ollama locally or choose Offline helper.") from exc
+        payload = resp.json()
+        if payload.get("done_reason") == "length":
+            from scatelier.engine.assistant_harness import ProviderError
+            raise ProviderError("truncated")
+        return payload["message"]["content"]
 
 
 def _call_offline(prompt, system):
@@ -362,7 +387,7 @@ class S20LLMAnalysis(BaseModule):
             "model": ParamDefinition(
                 "model", "Model Name",
                 "str", default="",
-                help="Leave blank for provider default (e.g. deepseek-chat, qwen-plus, glm-4-flash, moonshot-v1-8k)",
+                help="Leave blank for the provider default.",
             ),
             "api_key": ParamDefinition(
                 "api_key", "API Key",

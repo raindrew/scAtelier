@@ -420,6 +420,9 @@ def main():
             app.processEvents()
             panel = window._llm_panel
             assert panel._explain_btn.isVisible()
+            preview = panel._chat_display.toPlainText()
+            assert f"{data.obs['leiden'].nunique():,}" in preview
+            assert ("验证：" if args.language == "zh" else "Check:") in preview
             QTest.mouseClick(panel._explain_btn, Qt.LeftButton)
             app.processEvents()
             insight = panel._chat_display.toPlainText()
@@ -436,6 +439,30 @@ def main():
             assert window._llm_thread is None
             evidence["local_gene_interpretation"] = True
             window.grab().save(str(output / "interpretation.png"))
+            panel._input.setText("综合解读" if args.language == "zh" else "Key findings across steps")
+            QTest.keyClick(panel._input, Qt.Key_Return)
+            app.processEvents()
+            review = panel._chat_display.toPlainText()[len(insight):]
+            n_before = evidence["loaded_shape"][0]
+            assert f"{n_before - data.n_obs:,}" in review and f"{data.n_obs:,}" in review
+            assert f"{int((data.obs['cell_type'].astype(str) == 'Unknown').sum()):,}" in review
+            gap = restored.step_results["s02_qc"]["artifacts"].get("qc_retention_gap_pp")
+            if gap is None:
+                assert ("留存细胞" if args.language == "zh" else "Surviving cells") in review
+            else:
+                assert ("个百分点" if args.language == "zh" else "pp across reference types") in review
+            mixed = restored.step_results["s10_annotation"]["artifacts"].get("mixed_clusters", [])
+            if mixed and all(str(x).isascii() and str(x).isdecimal() and len(str(x)) <= 4 for x in mixed[:5]):
+                sep = "、" if args.language == "zh" else ", "
+                assert sep.join(map(str, mixed[:5])) in review
+            if "doublet_status" in data.obs:
+                untested = int(data.obs["doublet_status"].astype("string").ne("tested").fillna(True).sum())
+                phrase = "未完成双细胞检测" if args.language == "zh" else "lack a doublet test"
+                assert (phrase in review) == (untested > 0)
+                evidence["retained_untested"] = untested
+            assert window._llm_thread is None
+            evidence["local_project_review"] = True
+            window.grab().save(str(output / "overview.png"))
             window._assistant_btn.click()
             app.processEvents()
             QTest.mouseClick(page._mode, Qt.LeftButton, pos=page._mode.tabRect(1).center())

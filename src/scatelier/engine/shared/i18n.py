@@ -774,6 +774,15 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Settings": {"zh": "设置"},
     "UI Language": {"zh": "界面语言"},
     "LLM Provider": {"zh": "LLM 提供商"},
+    "Test connection": {"zh": "测试连接"},
+    "Checking model response...": {"zh": "正在检查模型响应…"},
+    "Connected. Structured reply verified.": {"zh": "连接成功，已验证结构化回复。"},
+    "Local Ollama. Use an installed model name.": {"zh": "本机 Ollama，请填写已安装的模型名称。"},
+    "Fixed test request only. No project data. API charges may apply.": {"zh": "仅发送固定测试请求，不含项目数据。可能产生少量费用。"},
+    "API key for this session or {env}": {"zh": "本次会话的 API 密钥，或使用 {env}"},
+    "Online: question, recent chat and aggregate results. Testing sends no project data and may incur a small fee.": {
+        "zh": "在线提问会发送问题、近期对话和汇总结果。测试连接不发送项目数据，可能产生少量费用。"},
+    "Project changed. Ask again using the current results.": {"zh": "项目已变化，请基于当前结果重新提问。"},
     "API Key (optional)": {"zh": "API Key（可选）"},
     "Online mode sends your question and a project summary, not the expression matrix.": {
         "zh": "在线模式会发送你的问题和项目摘要，不会上传表达矩阵。"

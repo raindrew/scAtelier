@@ -34,6 +34,7 @@ class LLMPanel(GlassSurface):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._typing = False
+        self._last_insight = ""
         self._setup_ui()
 
     def _setup_ui(self):
@@ -104,6 +105,7 @@ class LLMPanel(GlassSurface):
         self._append_message("assistant", welcome)
 
     def clear_conversation(self):
+        self._last_insight = ""
         self._chat_display.clear()
         self._explain_btn.setEnabled(True)
         self._input.clear()
@@ -114,6 +116,11 @@ class LLMPanel(GlassSurface):
     def showEvent(self, event):
         super().showEvent(event)
         self.visibility_changed.emit(True)
+
+    def preview_insight(self, text):
+        if not self._typing and text and text != self._last_insight:
+            self._last_insight = text
+            self._append_message("local", text)
 
     def hideEvent(self, event):
         super().hideEvent(event)

@@ -1,6 +1,52 @@
-# Assistant Reruns And Execution Boundaries
+# Assistant: From Question To Verified Action
 
-Date: 2026-11-03. Local development only; no publication or signed build.
+## Choose the route
+
+The desktop uses one local router, an optional model and the standard analysis
+workers. It does not run an autonomous agent in the background.
+
+| Request | What happens |
+| --- | --- |
+| Open the assistant, or finish a step with the panel open | One local finding, caution and suggested check when enough linked results exist. No model request. |
+| `/overview` or 综合解读 | Local cross-step evidence, without a new analysis. |
+| `/explain` or 解释结果 | The current step, or a review on Home. A highlighted gene is interpreted locally. |
+| `/ask Why might groups differ?` or 问模型：有哪些替代解释？ | Read-only model response. No skills or plans. Offline mode cannot do this. |
+| Run QC | A simple command can produce a local plan without a key. |
+| Run QC with a fixed minimum of 180 genes | A configured model can propose parameters. Check the method, thresholds and every added prerequisite before confirming. |
+| `/help` or 你能做什么 | Built-in help. |
+
+## Connect a model
+
+The normal desktop installation includes the provider libraries. For a minimal
+source install, add the `llm` extra in the same environment. On **Home → Settings**,
+choose the provider. Leave the model field blank for its displayed default or
+enter a model ID supported by the account and endpoint. Use a session-only key
+or the environment variable shown in the key field. Ollama needs a running local
+server on port 11434 and an installed model, not a cloud key.
+
+**Test connection** makes one small, potentially billable request to return a
+fixed project-status action. The action is never executed. No project or chat
+history is sent. A successful test checks access and structured output for that
+request, not long-context support, interpretation quality or future availability.
+For errors check the provider/key, model access and region, quota, then network.
+The app does not silently retry or switch providers. See [data handling](../SECURITY.md).
+
+The provider adapters target [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create),
+[Anthropic](https://platform.claude.com/docs/en/about-claude/models/overview),
+[DeepSeek](https://api-docs.deepseek.com/quick_start/pricing),
+[Qwen](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope),
+[GLM](https://docs.bigmodel.cn/cn/update/new-releases) and
+[Kimi](https://platform.kimi.com/docs/api/chat). Account and model availability vary.
+
+## Evidence boundaries
+
+Compare QC flags with actual exclusions only for matching denominators. Doublet
+exclusions beyond QC are not all predicted doublets. Retention bias needs labels
+from before filtering; post-filter labels alone cannot establish it. Compare
+mixed clusters with multiple markers and independent evidence. Do not count
+unassigned cells as a known type. Only link enrichment to a gene comparison
+with a matching comparison run ID. Proportions are not gene rankings. Failed
+or interrupted steps take priority over downstream narratives.
 
 ## User Experience
 
@@ -36,13 +82,17 @@ style; finished-run screenshots wait for the layout to settle after logs collaps
   the original model response. Planning does not mutate the actual project.
 - Unknown parameter names, empty plans, duplicate requested modules and dependency
   cycles are rejected. They cannot silently turn into a default or zero-step success.
+- One model turn can return text or one action. Partial actions, duplicate JSON
+  keys, unsupported parameter types and ambiguous plans fail as a unit. A model
+  cannot load files via the import step or call another model through s20_llm.
+  A reply from an older project revision is not applied to the new revision.
 - Every stage checks its current data, required completed steps, parameters and
   packages immediately before running. A skipped prerequisite cannot authorize a
   dependent stage. Data loaded by an earlier stage is checked again at execution.
 - Exceptions invalidate stale downstream status. Failure-status write errors are
   logged without hiding the original calculation error or reporting completion.
-- The model manual is generated from all registered parameters, including advanced
-  choices and declared numeric ranges. It is not a hand-maintained subset.
+- The model manual is generated from the same permitted parameters used for
+  action validation, including advanced choices and declared numeric ranges.
 - Project and branch changes clear the old assistant conversation and interpretation.
   Invalidated results are removed from the current-result summary. On-demand H5AD
   latent representation names are exposed without loading expression.
@@ -56,4 +106,9 @@ object cannot recover cells previously removed; reload original counts for that.
 
 ## Interpretation And Checks
 
-See the agent orchestration and GUI regression tests. Local fixtures exercise confirmation and state handling, not live model quality or external service availability. [Data handling](../SECURITY.md) also applies to chat.
+Run `python -m pytest tests/engine/test_assistant_harness.py tests/gui/test_assistant_harness_gui.py`
+in a full development environment. These tests intercept model traffic and exercise
+the SDK request, provider failures, read-only questions, rejection, cancellation,
+real QC execution after confirmation and project reload. They do not use an account.
+The [PBMC workflows](../scripts/validate_project_userflow.py) separately check
+observed counts, mixed-cluster review and the local path on public data.

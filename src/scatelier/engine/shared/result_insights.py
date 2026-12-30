@@ -178,7 +178,7 @@ def _summary(step, info, params):
         n, total = info["passing_terms"], info["tested_terms"]
         if n > total or not total:
             return ""
-        threshold = params.get("fdr_threshold")
+        threshold = info.get("fdr_threshold", params.get("fdr_threshold"))
         cutoff = f"FDR ≤ {threshold:g}" if _fraction(threshold) else _tr("selected FDR", "所选 FDR 阈值")
         result = _tr(f"{n:,} of {total:,} gene-set tests passed ({cutoff}).",
                      f"{total:,} 项基因集检验中，{n:,} 项通过（{cutoff}）。")

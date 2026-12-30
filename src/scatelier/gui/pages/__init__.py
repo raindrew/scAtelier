@@ -229,25 +229,46 @@ class HomePage(BasePage):
         llm_layout = QVBoxLayout()
         llm_layout.addWidget(QLabel(t("LLM Provider")))
         self._llm_provider = NoWheelComboBox()
-        self._llm_provider.addItems(["offline", "anthropic", "openai", "deepseek", "qwen", "zhipu", "moonshot", "ollama"])
+        from scatelier.engine.modules.s20_llm import PROVIDERS
+        self._llm_provider.addItems(list(PROVIDERS))
         self._llm_provider.setCurrentText(load_config().get("llm_provider", "offline"))
         self._llm_provider.currentTextChanged.connect(self._on_llm_provider_change)
         llm_layout.addWidget(self._llm_provider)
         selectors.addLayout(llm_layout)
 
-        api_layout = QVBoxLayout()
-        api_layout.addWidget(QLabel(t("API Key (optional)")))
+        self._model_settings = QWidget()
+        api_layout = QVBoxLayout(self._model_settings)
+        api_layout.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        self._model_name = QLineEdit()
+        self._model_name.setMaxLength(128)
+        self._model_name.setAccessibleName(t("Model Name"))
+        row.addWidget(QLabel(t("Model Name")))
+        row.addWidget(self._model_name, 1)
+        self._test_model = QToolButton()
+        self._test_model.setText(t("Test connection"))
+        self._test_model.setIcon(icon("Network"))
+        self._test_model.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self._test_model.setToolTip(t("Fixed test request only. No project data. API charges may apply."))
+        row.addWidget(self._test_model)
+        api_layout.addLayout(row)
         self._api_key = QLineEdit()
-        self._api_key.setPlaceholderText(t("Leave blank to use the environment variable"))
+        self._api_key.setAccessibleName(t("API Key"))
         self._api_key.setEchoMode(QLineEdit.Password)
         api_layout.addWidget(self._api_key)
-        privacy_note = QLabel(
-            t("Online mode sends your question and a project summary, not the expression matrix.")
-        )
-        privacy_note.setWordWrap(True)
-        privacy_note.setStyleSheet("color: #6e6e73; font-size: 11px;")
-        api_layout.addWidget(privacy_note)
-        settings_layout.addLayout(api_layout)
+        self._model_note = QLabel()
+        self._model_note.setWordWrap(True)
+        self._model_note.setStyleSheet("color: #44586b; font-size: 12px;")
+        api_layout.addWidget(self._model_note)
+        self._connection_status = QLabel()
+        self._connection_status.setTextFormat(Qt.PlainText)
+        self._connection_status.setWordWrap(True)
+        self._connection_status.hide()
+        api_layout.addWidget(self._connection_status)
+        settings_layout.addWidget(self._model_settings)
+        self._model_name.textChanged.connect(self._connection_status.hide)
+        self._api_key.textChanged.connect(self._connection_status.hide)
+        self._show_model_fields(self._llm_provider.currentText())
 
         self._layout.addWidget(settings_box)
 
@@ -372,6 +393,7 @@ class HomePage(BasePage):
     def llm_settings(self) -> dict[str, str]:
         return {
             "provider": self._llm_provider.currentText(),
+            "model": self._model_name.text().strip(),
             "api_key": self._api_key.text().strip(),
             "language": "zh-Hans" if get_language() == "zh" else "en",
         }
@@ -386,8 +408,28 @@ class HomePage(BasePage):
         if hasattr(w, "_on_open_project"):
             w._on_open_project()
 
+    def _show_model_fields(self, provider):
+        from scatelier.engine.modules.s20_llm import PROVIDERS
+
+        config = PROVIDERS[provider]
+        self._model_settings.setVisible(provider != "offline")
+        self._model_name.clear()
+        self._model_name.setPlaceholderText(config["default_model"])
+        self._api_key.setVisible(bool(config["env_key"]))
+        self._api_key.setPlaceholderText(t("API key for this session or {env}").format(env=config["env_key"]))
+        self._model_note.setText(t("Local Ollama. Use an installed model name.") if provider == "ollama" else
+            t("Online: question, recent chat and aggregate results. Testing sends no project data and may incur a small fee."))
+        self._connection_status.hide()
+
+    def connection_notice(self, message, busy=False):
+        self._connection_status.setText(message)
+        self._connection_status.show()
+        for field in (self._test_model, self._api_key, self._model_name, self._llm_provider):
+            field.setEnabled(not busy)
+
     def _on_llm_provider_change(self, provider: str):
         self._api_key.clear()
+        self._show_model_fields(provider)
         cfg = load_config()
         cfg["llm_provider"] = provider
         save_config(cfg)

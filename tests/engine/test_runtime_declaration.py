@@ -4,6 +4,7 @@ import ast
 from pathlib import Path
 import tomllib
 
+from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 
 
@@ -14,6 +15,17 @@ def test_declared_python_floor_matches_runtime_file_digest_usage():
     assert "3.10" not in supported
     assert "3.11" in supported and "3.13" in supported
     assert "Programming Language :: Python :: 3.10" not in project["classifiers"]
+
+
+def test_provider_adapters_declare_the_http_client_and_match_desktop_constraints():
+    root = Path(__file__).resolve().parents[2]
+    extras = tomllib.loads((root / "pyproject.toml").read_text())["project"]["optional-dependencies"]
+    pins = dict(line.split("==", 1) for line in (root / "packaging/macos/requirements.txt").read_text().splitlines()
+                if "==" in line and not line.startswith("#"))
+    assert set(extras["llm"]) <= set(extras["full"])
+    requirements = {req.name: req.specifier for req in map(Requirement, extras["llm"])}
+    for name in ("openai", "anthropic", "httpx", "requests"):
+        assert pins[name] in requirements[name]
 
 
 def test_source_package_uses_an_explicit_allowlist_not_a_workspace_dump():
