@@ -233,13 +233,15 @@ def supplied(question):
 
 
 CELL_LOSS = re.compile(
-    r"(?:lost|losing|disappeared|where did|missing|fewer).{0,24}cells?|"
-    r"cells?.{0,20}(?:disappear|lost|go missing)|"
-    r"细胞.{0,12}(?:去哪|到哪|少了|变少|不见|损失|丢了)|(?:少了|丢了).{0,10}细胞", re.I)
+    r"\b(?:lost|lose|losing|disappeared|where did|missing|fewer|remov(?:e[ds]?|ing)|discard(?:ed)?)\b.{0,28}\bcells?\b|"
+    r"\bcells?\b.{0,28}\b(?:disappear(?:ed)?|lost|lose|go missing|remov(?:e[ds]?|ing)|discard(?:ed)?)\b|"
+    r"\b(?:lost|lose|losing)\b.{0,24}\b(?:qc|quality control)\b|"
+    r"细胞.{0,12}(?:去哪|到哪|少了|变少|不见|损失|丢了)|(?:少了|丢了).{0,10}细胞|"
+    r"(?:细胞|质控|QC).{0,14}(?:去掉|移除|删除|筛掉|还剩)|(?:去掉|移除|删除|筛掉|还剩).{0,10}细胞", re.I)
 _STEPS = {
     "s02_qc": r"(?<![a-z])qc(?![a-z])|quality control|质控",
     "s03_doublets": r"doublets?|multiplets?|untested|singlets?|双细胞|多细胞液滴|未检测|漏检",
-    "s04_filter": r"filter|retention|retained|excluded|removed|discarded|cell loss|过滤|保留|排除|删掉|剩下|剔除|损失|" + CELL_LOSS.pattern,
+    "s04_filter": r"filter|retention|retained|excluded|exclusions?|removed|discarded|cell loss|过滤|保留|排除|删掉|剩下|剔除|损失",
     "s08_clustering": r"\bclusters?\b(?![- ]gene)|clustering|分群|聚类|几个群|多少个?群",
     "s09_markers": r"\bmarkers?\b|标记基因|标志基因",
     "s10_annotation": r"unassigned|unknown|annotation|cell[ -]types?|mixed labels|未分配|未注释|注释|细胞类型|混合标签",
@@ -269,8 +271,9 @@ def step_line(step, data):
         value = rate(get("total_doublets"), tested)
         coverage = rate(tested, tested + untested)
         return tr(f"Possible doublets among tested: {value}; untested: {untested:,}; coverage: {coverage}. "
-                  "Neither untested nor negative confirms a singlet.",
-                  f"受检中疑似双细胞：{value}；未检测：{untested:,}；覆盖率：{coverage}。未检测或阴性都不能确认单细胞。")
+                  "Neither untested nor negative confirms a singlet. Miss and false-positive rates require independent labels.",
+                  f"受检中疑似双细胞：{value}；未检测：{untested:,}；覆盖率：{coverage}。"
+                  "未检测或阴性都不能确认单细胞。漏检率和误报率需要独立标签。")
     if step == "s04_filter":
         total, kept = get("n_before"), get("n_after")
         population(total, kept)
@@ -326,8 +329,9 @@ def step_line(step, data):
         types = sum(k != "Unknown" and v > 0 for k, v in composition.items())
         if "n_cell_types" in data and types != get("n_cell_types"):
             raise ValueError("Label totals do not reconcile")
-        line = tr(f"Assigned categories: {types:,}. Literal Unknown in label table: {value}. Not an error rate.",
-                  f"已分配标签 {types:,} 种。标签表内 Unknown：{value}。不是错误率。")
+        line = tr(f"Assigned categories: {types:,}. Literal Unknown in label table: {value}. Not an error rate. "
+                  "Accuracy requires independent labels on the same cells.",
+                  f"已分配标签 {types:,} 种。标签表内 Unknown：{value}。不是错误率。准确率需要同一批细胞的独立标签。")
         mixed = data.get("mixed_clusters")
         if isinstance(mixed, list):
             line += tr(f" Mixed clusters: {len(mixed):,}.", f" 混合标签群：{len(mixed):,} 个。")
@@ -401,7 +405,9 @@ def boundary(question):
 
 
 def mentioned_steps(question):
-    return tuple(k for k, pattern in _STEPS.items() if re.search(pattern, question, re.I))
+    loss = CELL_LOSS.search(question)
+    return tuple(k for k, pattern in _STEPS.items() if
+                 (k == "s04_filter" and loss) or re.search(pattern, question, re.I))
 
 
 def unrelated(question):
@@ -416,7 +422,8 @@ def for_question(question, records, focus, *, project=True):
         return external
     if not re.search(r"核算|复算|比例|百分比|多少|几个|几种|占比|覆盖率|recalculate|how many|fraction|percentage|coverage|\brate\b",
                      question, re.I):
-        return None
+        if not (CELL_LOSS.search(question) and re.search(r"\bhow much\b", question, re.I)):
+            return None
     if unrelated(question):
         return None
     steps = mentioned_steps(question)

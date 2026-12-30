@@ -131,6 +131,26 @@ def test_loss_requires_applied_filter_not_just_preview(monkeypatch):
     assert "295/320" in bridge.respond("How many cells were lost?").reply
 
 
+@pytest.mark.parametrize("question", [
+    "本次质控实际移除了多少细胞？", "本次质控去掉了多少？", "我的QC后还剩多少个细胞？",
+    "这些细胞被筛掉了多少？", "How many cells did QC remove?", "How much did I lose during QC?",
+])
+def test_preview_cannot_substitute_for_removal(question):
+    bridge = LLMBridge()
+    bridge.load_context(project())
+    assert "295/320" in bridge.respond(question).reply
+    assert "s04_filter" in bridge._selection(question).required
+    assert "295/320" not in bridge.respond("How many cells did QC flag?").reply
+
+
+@pytest.mark.parametrize("question", ["How many false negatives in my doublet screen?",
+                                      "我的注释准确率是多少？", "这次双细胞漏检率是多少？"])
+def test_error_rate_requires_independent_labels(question):
+    bridge = LLMBridge()
+    bridge.load_context(project())
+    assert "independent labels" in bridge.respond(question).reply
+
+
 def test_offline_and_error_paths(monkeypatch):
     bridge = LLMBridge()
     bridge.load_context(project())
