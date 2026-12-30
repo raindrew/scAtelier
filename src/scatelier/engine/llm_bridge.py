@@ -57,6 +57,8 @@ class AgentContext:
     available_embeddings: list[str] = field(default_factory=list)
     obs_columns: list[str] = field(default_factory=list)
     step_results: dict[str, str] = field(default_factory=dict)
+    interpretations: dict[str, str] = field(default_factory=dict, repr=False)
+    latest_step: str = ""
     quality_notes: list[str] = field(default_factory=list)
     review_notes: list[str] = field(default_factory=list)
     input_profile: dict = field(default_factory=dict)
@@ -83,8 +85,11 @@ class AgentContext:
         if self.obs_columns:
             lines.append(f"Observation columns: {', '.join(self.obs_columns[:20])}")
         if self.step_results:
-            recent = list(self.step_results.items())[-5:]
-            lines.append("Recent step summaries: " + "; ".join(f"{k}: {v[:120]}" for k, v in recent))
+            keys = list(self.step_results)[-5:]
+            if self.latest_step in self.step_results:
+                keys = [self.latest_step] + [k for k in keys if k != self.latest_step][:4]
+                lines.append(f"Latest attempt: {self.latest_step}")
+            lines.append("Step summaries: " + "; ".join(f"{k}: {self.step_results[k][:120]}" for k in keys))
         if self.current_step:
             lines.append(f"Current step: {self.current_step}")
         if self.last_result:
@@ -156,14 +161,19 @@ class LLMBridge:
             if hint:
                 self.ctx.quality_notes.append(hint)
             self.ctx.project_name = getattr(analysis_context, "project_name", "")
-            self.ctx.completed_steps = sorted(analysis_context.completed_steps)
-            self.ctx.failed_steps = sorted(
-                key for key in set(analysis_context.step_results) | set(analysis_context.plugin_data.get("analysis_attempts", {}))
-                if analysis_context.step_status(key) == "failed"
-            )
+            from scatelier.engine.shared.result_insights import explain_step, latest_step, result_available
+            self.ctx.completed_steps = sorted(key for key in analysis_context.completed_steps
+                                              if result_available(analysis_context, key))
+            steps = set(analysis_context.step_results) | set(analysis_context.plugin_data.get("analysis_attempts", {}))
+            self.ctx.failed_steps = sorted(key for key in steps if analysis_context.step_status(key) == "failed")
+            self.ctx.latest_step = latest_step(analysis_context)
+            self.ctx.interpretations = {key: explain_step(analysis_context, key) for key in steps}
             self.ctx.step_results = {}
             for key, value in getattr(analysis_context, "step_results", {}).items():
-                messages = value.get("messages") or value.get("errors") or []
+                if not result_available(analysis_context, key):
+                    self.ctx.step_results[key] = "Skipped" if key in self.ctx.skipped_steps else "No current result"
+                    continue
+                messages = value.get("messages") or []
                 metrics = value.get("metrics") or {}
                 summary = "; ".join(map(str, messages[:2]))
                 if metrics:
@@ -171,8 +181,9 @@ class LLMBridge:
                     summary = (summary + "; " if summary else "") + ", ".join(metric_bits)
                 self.ctx.step_results[key] = summary
             for key in self.ctx.failed_steps:
-                details = analysis_context.latest_attempt(key).get("errors", [])
-                self.ctx.step_results[key] = "Latest attempt failed; previous saved results retained. " + "; ".join(map(str, details[:2]))
+                self.ctx.step_results[key] = "Latest attempt failed or interrupted; do not interpret prior results."
+            if self.ctx.current_step not in self.ctx.completed_steps:
+                self.ctx.current_step = ""
             self.ctx.last_result = self.ctx.step_results.get(self.ctx.current_step, "")
             if not self.ctx.last_result:
                 self.ctx.current_step = ""
@@ -194,6 +205,8 @@ class LLMBridge:
                     self.ctx.quality_notes.append(f"{untested} cells have no doublet prediction; do not call these singlets")
                 else:
                     self.ctx.quality_notes.append("Doublet detection coverage has not been verified")
+                if "s10_annotation" in steps and "s10_annotation" not in self.ctx.completed_steps:
+                    return
                 for col in ["cell_type", "celltype", "celltype_curated", "annotation"]:
                     if col in adata.obs.columns:
                         self.ctx.cell_types = sorted(map(str, adata.obs[col].dropna().unique().tolist()))

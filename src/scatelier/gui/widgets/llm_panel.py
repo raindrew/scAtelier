@@ -3,16 +3,15 @@
 Provides a collapsible chat panel with:
   - Conversation display (user messages left, assistant right)
   - Text input with Enter-to-send
-  - Quick-skill buttons (literature, report, explain, suggest)
+  - Local interpretation of the selected analysis
   - Typing indicator during LLM response
-  - Conversation export
 """
 
 from __future__ import annotations
 
 from html import escape
 
-from PySide6.QtCore import Signal, QTimer
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QTextEdit, QLineEdit,
     QPushButton, QLabel, QToolButton,
@@ -29,6 +28,7 @@ class LLMPanel(GlassSurface):
     """Collapsible LLM chat assistant panel."""
 
     message_sent = Signal(str)   # user message
+    explain_requested = Signal()
     visibility_changed = Signal(bool)
 
     def __init__(self, parent=None):
@@ -46,6 +46,14 @@ class LLMPanel(GlassSurface):
         title.setStyleSheet("font-weight: 600; font-size: 14px; color: #1d1d1f;")
         header.addWidget(title)
         header.addStretch()
+        self._explain_btn = QToolButton()
+        self._explain_btn.setIcon(icon("ScanSearch", "#0469c9"))
+        self._explain_btn.setText(t("Explain result"))
+        self._explain_btn.setAccessibleName(t("Explain result"))
+        self._explain_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self._explain_btn.setToolTip(t("Interpret this page locally without sending data."))
+        self._explain_btn.clicked.connect(self.explain_requested.emit)
+        header.addWidget(self._explain_btn)
         self._close_btn = QToolButton()
         self._close_btn.setIcon(icon("X"))
         self._close_btn.setToolTip(t("Close Assistant"))
@@ -97,6 +105,7 @@ class LLMPanel(GlassSurface):
 
     def clear_conversation(self):
         self._chat_display.clear()
+        self._explain_btn.setEnabled(True)
         self._input.clear()
         self._typing = False
         self._input.setEnabled(True)
@@ -126,10 +135,9 @@ class LLMPanel(GlassSurface):
         self._input.setEnabled(False)
         self._send_btn.setEnabled(False)
         self._append_message("assistant", t("Thinking..."))
-        # Placeholder — actual typing indicator would use a timer
-        QTimer.singleShot(10, lambda: None)
+        self._explain_btn.setEnabled(False)
 
-    def show_response(self, text: str):
+    def show_response(self, text: str, *, local=False):
         """Display the LLM's response and hide typing indicator."""
         # Remove typing placeholder
         cursor = self._chat_display.textCursor()
@@ -137,7 +145,8 @@ class LLMPanel(GlassSurface):
         cursor.select(QTextCursor.BlockUnderCursor)
         if self._typing and t("Thinking...") in cursor.selectedText():
             cursor.removeSelectedText()
-        self._append_message("assistant", text)
+        self._append_message("local" if local else "assistant", text)
+        self._explain_btn.setEnabled(True)
         self._typing = False
         self._input.setEnabled(True)
         self._send_btn.setEnabled(True)
@@ -150,6 +159,7 @@ class LLMPanel(GlassSurface):
         if self._typing and t("Thinking...") in cursor.selectedText():
             cursor.removeSelectedText()
         self._append_message("assistant", f"{t('Error')}: {error}")
+        self._explain_btn.setEnabled(True)
         self._typing = False
         self._input.setEnabled(True)
         self._send_btn.setEnabled(True)
@@ -159,10 +169,13 @@ class LLMPanel(GlassSurface):
         ts = datetime.now().strftime("%H:%M")
 
         if role == "user":
-            color = "#007aff"
+            color = "#005dbb"
             prefix = t("You")
+        elif role == "local":
+            color = "#005dbb"
+            prefix = t("Local interpretation")
         else:
-            color = "#34c759"
+            color = "#147342"
             prefix = "AI"
 
         # HTML formatting
@@ -180,12 +193,7 @@ class LLMPanel(GlassSurface):
         scrollbar = self._chat_display.verticalScrollBar()
         scrollbar.setValue(scrollbar.maximum())
 
-    def update_context_display(self, completed_steps: list[str], cell_types: list[str]):
-        """Update context info displayed to the user (not sent to LLM)."""
-        if completed_steps:
-            steps_str = " → ".join(completed_steps[-5:])
-            self._append_message(
-                "assistant",
-                f"{t('Complete')}: {steps_str}" +
-                (f"\nCell types: {', '.join(cell_types[:8])}" if cell_types else "")
-            )
+    def update_context_display(self, name: str, status: str):
+        """Keep the current attempt separate from any reply in progress."""
+        label = {"skipped": "Skipped", "warning": "Completed with warnings"}.get(status, "Complete")
+        self._append_message("assistant", f"{name}: {t(label)}")

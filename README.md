@@ -72,6 +72,11 @@ For your own project, **Next** opens the suggested page without running an analy
 QC and doublet detection flag cells; **Filter Cells** applies exclusions. Home
 shows the recorded counts. Expand **Analysis history** for steps and output paths.
 
+Open **AI Assistant → Explain result** on an analysis page, or ask “Explain the QC results”.
+This reads the recorded outcome locally, without an API key or a new analysis.
+On a gene map, it compares the most frequent label in cells with expression above zero
+against the other measured cells. This describes the current labels, not their accuracy.
+
 ## What we tested
 
 The desktop uses `adaptive` QC. Use `strict_adaptive` only to replay the older
