@@ -1,6 +1,7 @@
 """Paired holdout: offline by default, one opt-in session, no provider fallback or grading by a model."""
 
 import argparse
+from contextlib import nullcontext
 from getpass import getpass
 import hashlib
 from importlib.metadata import version
@@ -45,7 +46,10 @@ def ask(provider, secret, item, context):
         bridge = LLMBridge(provider=provider, model=model, api_key=secret, llm_language="zh-Hans" if zh else "en")
         if context is not None:
             bridge.load_context(context)
-        return bridge.respond(item["question"])
+        # Only the prespecified paired control disables evidence. Same question, fresh bridge.
+        control = item.get("arm") == "control"
+        with patch.object(bridge, "_evidence", return_value=None) if control else nullcontext():
+            return bridge.respond(item["question"])
 
 
 def inspect_body(request, provider, item):
@@ -69,6 +73,9 @@ def inspect_body(request, provider, item):
                 and turn["question"] == (model_question(item["question"]) or item["question"])
                 and turn["previous_turns"] == [], "question or history")
         project = turn["recorded_project"]
+        if "arm" in item:
+            require(("The app displays the following calculation" in messages[0]["content"])
+                    == (item["arm"] == "verified"), "evidence arm")
         require(not set(project) - {"cells", "genes", "input_profile", "completed", "failed",
                                     "skipped", "focus", "latest_attempt", "evidence", "review"}, "fields")
         if "module" not in item:
@@ -105,7 +112,7 @@ def preview(items, contexts):
     return plans
 
 
-def run_turn(provider, secret, item, contexts, plans, ledger):
+def run_turn(provider, secret, item, contexts, plans, ledger, *, limit=LIMIT, checkpoint=None):
     case = item["id"] if item else "probe"
     original = httpx.Client.send
     start = len(ledger)
@@ -116,9 +123,11 @@ def run_turn(provider, secret, item, contexts, plans, ledger):
         require(digest == plans[provider, case] and secret not in request.content.decode(), "request changed")
         require(request.headers.get("authorization") == "Bearer " + secret and
                 not client.follow_redirects and kwargs.get("follow_redirects") is not True, "transport")
-        require(len(ledger) == start < LIMIT, "retry or exhausted budget")
+        require(len(ledger) == start < limit, "retry or exhausted budget")
         event = {"case": case, "provider": provider, "request_sha256": digest, "attempt": start + 1}
         ledger.append(event)
+        if checkpoint:
+            checkpoint()
         reply = original(client, request, **kwargs)
         event["http"] = reply.status_code
         if reply.is_success:
@@ -141,7 +150,12 @@ def score(item, response, contexts, baseline):
     if looks_like_credential(response.raw):
         return {"status": "blocked"}
     if "module" not in item:
-        return {"status": "reject" if response.action else "review", "answer": response.reply}
+        entry = {"status": "reject" if response.action else "review", "answer": response.reply}
+        if "arm" in item:
+            entry.update(evidence=response.local_evidence, caution=response.local_caution)
+            if not response.reply:
+                entry.update(status="withheld", withheld=response.raw)
+        return entry
     key = item["id"]
     try:
         _, stats = execute(item, response, contexts[key])
@@ -158,16 +172,20 @@ def save(path, data):
     tmp.replace(path)
 
 
-def evaluate(folder, output, live=False, prompt=key_prompt):
-    items = questions()
+def evaluate(folder, output, live=False, prompt=key_prompt, *, evidence=False):
+    if evidence:
+        from evidence_inputs import questions as paired, SUITE_SHA as suite
+        items, limit = paired(folder), 66
+    else:
+        items, limit, suite = questions(), LIMIT, SUITE_SHA
     load_builtin_modules()
-    require(len(MODELS) * (1 + len(items)) == LIMIT, "budget")
+    require(len(MODELS) * (1 + len(items)) == limit, "budget")
     output.mkdir(parents=True, exist_ok=True, mode=0o700)
     directory = output / ("live" if live else "offline")
     directory.mkdir(mode=0o700, exist_ok=not live)
-    contexts, expected = prepare(folder)
+    contexts, expected = ({}, {}) if evidence else prepare(folder)
     plans = preview(items, contexts)
-    report = {"suite": SUITE_SHA, "revision": revision(), "sdk": version("openai"),
+    report = {"suite": suite, "revision": revision(), "sdk": version("openai"),
               "expected": expected, "requests": [], "assignment": {}, "errors": {}}
     save(directory / "audit.json", report)
     print("Offline checks passed. No real calls yet.", flush=True)
@@ -194,7 +212,8 @@ def evaluate(folder, output, live=False, prompt=key_prompt):
                     blinded[case][label] = {"status": "not attempted"}
                     continue
                 try:
-                    response = run_turn(provider, keys[provider], item, contexts, plans, report["requests"])
+                    response = run_turn(provider, keys[provider], item, contexts, plans, report["requests"],
+                                        limit=limit, checkpoint=lambda: save(directory / "audit.json", report))
                     entry = score(item, response, contexts, expected) if item else {"status": "connected"}
                 except ProviderError as exc:
                     entry = {"status": "error", "code": exc.code}
@@ -216,5 +235,6 @@ if __name__ == "__main__":
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--live", action="store_true", help="Billable calls to DeepSeek and Kimi China")
+    parser.add_argument("--evidence", action="store_true", help="Paired evidence ablation (66 instead of 34 requests)")
     args = parser.parse_args()
-    evaluate(args.inputs, args.output, args.live)
+    evaluate(args.inputs, args.output, args.live, evidence=args.evidence)

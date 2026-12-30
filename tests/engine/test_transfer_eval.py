@@ -44,6 +44,19 @@ def test_previews_are_paired_and_do_not_need_credentials(bench, monkeypatch):
     assert len(set(plans.values())) == bench.LIMIT
 
 
+def test_evidence_ablation_is_paired_and_never_counts_rejection_as_success(bench, monkeypatch):
+    monkeypatch.setattr(httpx.Client, "send", lambda *_a, **_kw: pytest.fail("real request"))
+    items = [dict(id=arm, question="/ask Counts: total=20,positive=6; what fraction?",
+                  arm=arm, rubric="hidden test rubric") for arm in ("control", "verified")]
+    plans = bench.preview(items, {})
+    assert len(set(plans.values())) == 6
+    monkeypatch.setattr(s20_llm, "_call_llm", lambda **kw: "70% [E1]")
+    for item, expected in zip(items, ("review", "withheld")):
+        result = bench.ask("deepseek", "offline-placeholder", item, None)
+        assert bench.score(item, result, {}, {})["status"] == expected
+    assert "6/20" in result.local_evidence and not result.reply
+
+
 def test_wrong_destination_or_rubric_stops_before_transport(bench):
     item = bench.questions()[0]
     turn = {"question": model_question(item["question"]), "previous_turns": [], "recorded_project": {}}

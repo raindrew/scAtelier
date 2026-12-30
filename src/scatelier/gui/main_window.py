@@ -1437,6 +1437,8 @@ class MainWindow(QMainWindow):
         if not isinstance(response, AgentResponse):
             self._llm_panel.show_error("Empty assistant response")
             return
+        if response.local_evidence:
+            self._llm_panel.show_response(response.local_evidence, local=True)
         if response.reply and not (response.action and response.action.skill in {"explain_results", "project_insights"}):
             self._llm_panel.show_response(response.reply, local=local, provider=provider)
         if response.local_caution:

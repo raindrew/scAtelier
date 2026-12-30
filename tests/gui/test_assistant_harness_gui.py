@@ -148,6 +148,20 @@ def test_model_overstatement_gets_separate_local_note(window, monkeypatch):
     assert window._llm_panel._input.isEnabled()
 
 
+def test_local_counts_precede_explanation_and_hide_fabricated_figures(window, monkeypatch):
+    home = window._pages["home"]
+    home._llm_provider.setCurrentText("deepseek")
+    home._api_key.setText("test-placeholder")
+    replies = iter(["Review the overlap [E2].", "995 cells [E1]."])
+    monkeypatch.setattr(s20_llm, "_call_llm", lambda **kw: next(replies))
+    window._assistant_btn.click()
+    for _ in range(2):
+        send(window, "/ask Counts: total=100,A=30,B=20,both=7; how many?")
+    text = window._llm_panel._chat_display.toPlainText()
+    assert text.index("43/100") < text.index("Review the overlap")
+    assert "995 cells" not in text and "withheld" in text
+
+
 def test_bad_probe_and_missing_key_are_recoverable(window, monkeypatch):
     home = window._pages["home"]
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
