@@ -64,7 +64,10 @@ def test_explain_current_view_without_provider_or_lost_draft(material_window, mo
     QTest.mouseClick(panel._explain_btn, Qt.LeftButton)
     assert panel._input.text() == "draft"
     text = panel._chat_display.toPlainText()
-    assert "CD3D > 0: 20/" in text and "Type A: 75.0%" in text and "vs 0.0%" in text
+    assert "CD3D > 0: 20/100" in text
+    assert "Type A label: 15/20 (75.0%) of positives" in text
+    assert "0/80 (0.0%) of other measured cells" in text
+    assert "independent cell-type labels" in text
     panel._input.setText("解释一下质控结果")
     QTest.keyClick(panel._input, Qt.Key_Return)
     assert "6 of 100" in panel._chat_display.toPlainText() and panel._explain_btn.isEnabled()
@@ -878,6 +881,26 @@ def test_reference_fields_and_download_consent(material_window, monkeypatch, tmp
     assert "Immune_All_High.pkl" in dialogs[0] and "Immune_All_Low.pkl" in dialogs[0]
     assert window._confirm_reference_models([{"method": "score_cluster"}])
     assert len(dialogs) == 1
+
+
+def test_embedding_caption_has_the_measured_denominator(material_window):
+    window = material_window
+    data = window.context.adata
+    data.obs["leiden"] = "0"
+    data.obsm["X_umap"] = data.X[:, :2].copy()
+    window._navigate_to_page("s08_clustering")
+    page = window._pages["s08_clustering"]
+    page.refresh_embedding()
+    view = page.map_view
+    view.gene = "GENE"
+    view.expression = np.full(data.n_obs, np.nan)
+    view.expression[:4] = [1, 0, 0, np.inf]
+    view.refresh()
+    assert "1/3" in view.status.text() and "33.3%" in view.status.text()
+    assert int(view.positive.sum()) == 1
+    view.expression[:] = np.nan
+    view.refresh()
+    assert "%" not in view.status.text() and not view.positive.any()
 
 
 def test_gene_table_reflects_labels_added_to_open_dataset(material_window):

@@ -59,6 +59,13 @@ The standard result snapshot retains only its status. Step and retry diagnostics
 are summarized as counts in the snapshot. Never assume that copied
 files, metadata, optional scripts, logs or prior exports are anonymous.
 
+## macOS dependency update (2026-12-30)
+
+The Apple Silicon constraints now pin PyArrow 26.0.1 for
+[GHSA-9v8h-qqgm-4m35](https://github.com/advisories/GHSA-9v8h-qqgm-4m35).
+Existing environments are not patched by a source checkout alone. After
+updating, rerun the macOS installer or update PyArrow in the environment you use.
+
 ## Known dependency advisory (2026-12-29)
 
 The Apple Silicon constraints include Pillow 13.0.0. GitHub lists

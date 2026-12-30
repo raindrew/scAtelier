@@ -98,9 +98,14 @@ SC_RNA_BASICS = {
     "annotation": (
         "Annotation assigns biological names to clusters or cells. Good annotation combines marker "
         "evidence, reference models, sample context, and manual review. scAtelier's Cell Explorer "
-        "helps users inspect marker expression before confirming labels. Distinguish marker association "
-        "from accuracy: use independent cell identities (e.g. a validated protein panel). Donor identity "
-        "does not establish cell type. Do not assume the labeling method or circularity without provenance."
+        "helps users inspect marker expression before confirming labels. Within each expression group, "
+        "divide cells carrying the specified label by all measured cells in that group. This estimates label "
+        "frequency, not accuracy, sensitivity or specificity. A reused marker risks circularity only if it "
+        "contributed to labeling; do not assume that or invent missing cells, exclusions or separate cohorts. "
+        "For accuracy compare paired predictions and independently established cell types for the same cells "
+        "(e.g. blinded adjudication or validated multi-protein phenotypes withheld from annotation). "
+        "Report reference coverage, abstentions and per-class precision/recall separately. Donor genotypes "
+        "and sample hashes identify origin, not cell type. Do not suggest them for cell-type validation."
     ),
     "deg": (
         "Differential expression compares groups, such as disease versus control within the same "

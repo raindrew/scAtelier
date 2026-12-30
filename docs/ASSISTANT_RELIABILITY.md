@@ -48,6 +48,18 @@ unassigned cells as a known type. Only link enrichment to a gene comparison
 with a matching comparison run ID. Proportions are not gene rankings. Failed
 or interrupted steps take priority over downstream narratives.
 
+Gene highlighting uses finite readings only. The label fraction within each
+expression group counts all measured cells in that group, including unassigned
+cells. For example, 9/10 labeled X among positives does not mean 90% accuracy.
+An accuracy audit needs independent cell-type labels paired by cell ID, not
+donor IDs or the same markers reused as truth. Check coverage and abstentions,
+then per-class precision and recall. Protein gates may only cover a subset.
+
+基因高亮只统计有效读数。每组标签比例的分母包含组内未分配细胞。例如，10 个阳性
+细胞中有 9 个标为某类，不等于注释准确率 90%。请按细胞 ID 对齐独立类型标签，
+先检查参考覆盖率与未判定数，再分别核对各类精确率和召回率。供体身份、参与注释的
+同一组标记均不能当作独立类型真值，蛋白分型也可能只覆盖部分细胞。
+
 In read-only mode, explicit standalone hypotheticals (for example, `/ask Suppose
 each condition was sequenced in a different lab...`) omit the project summary
 and prior turns from that request. Mention the current project explicitly to

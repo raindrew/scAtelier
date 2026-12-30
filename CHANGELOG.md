@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- [Scientific assistant](docs/ASSISTANT_EVALUATION.md): opt-in bilingual PBMC
+  evaluation, isolated hypothetical questions and local cautions alongside
+  model answers. Gene highlights now agree on measured-cell denominators and
+  distinguish label fractions from independent annotation accuracy.
+- The Apple Silicon installer pins PyArrow 26.0.1 for the
+  [Brotli advisory](SECURITY.md#macos-dependency-update-2026-12-30).
+
 - [Dual PBMC regression](docs/BENCHMARK.md): separate current and historical
   QC profiles, identity-aware comparisons and per-step analysis environments.
   This does not change the desktop QC defaults or the published source beta.

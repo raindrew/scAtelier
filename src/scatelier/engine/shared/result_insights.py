@@ -260,14 +260,14 @@ def result_available(context, step):
 
 
 def _highlight_summary(context, highlight):
-    import numpy as np
+    from .expression import expression_masks
+    from .samples import missing_labels
 
     gene, expression = highlight
     data = context.adata
     if data is None or expression.shape != (data.n_obs,):
         return ""
-    finite = np.isfinite(expression)
-    positive = finite & (expression > 0)
+    finite, positive = expression_masks(expression)
     n, total = int(positive.sum()), int(finite.sum())
     if not total:
         return _tr("No finite expression values available.", "没有可用的表达值。")
@@ -280,23 +280,33 @@ def _highlight_summary(context, highlight):
         return "\n".join(lines)
     step = "s10_annotation"
     if "cell_type" in data.obs and result_available(context, step):
-        types = data.obs["cell_type"].astype("string").fillna("Unknown")
+        types = data.obs["cell_type"].astype("string").str.strip()
+        types = types.mask(missing_labels(types), "Unknown")
         counts = types[positive].value_counts()
         labels = [f"{name} {count:,}" for name, count in counts.iloc[:3].items()]
         if len(counts) > 3:
             labels.append(t("Other {n}").format(n=f"{counts.iloc[3:].sum():,}"))
         lines.append(_tr("Labels among positive cells: ", "表达细胞的标签分布：") + " · ".join(labels))
-        top = counts.index[0]
-        if total > n and top != "Unknown":
+        assigned = counts.drop("Unknown", errors="ignore")
+        if not assigned.empty and (len(assigned) == 1 or assigned.iloc[0] > assigned.iloc[1]):
+            top = assigned.index[0]
+            hits = int(assigned.iloc[0])
             baseline = int((types[finite & ~positive] == top).sum())
-            within = 100 * counts.iloc[0] / n
-            outside = 100 * baseline / (total - n)
-            lines.append(_tr(f"{top}: {within:.1f}% of positive vs {outside:.1f}% of other measured cells.",
-                             f"{top} 在表达细胞中占 {within:.1f}%，在其余有读数的细胞中占 {outside:.1f}%。"))
+            within = f"{hits:,}/{n:,} ({100*hits/n:.1f}%)"
+            text = _tr(f"{top} label: {within} of positives", f"{top} 标签占比：阳性组 {within}")
+            if total > n:
+                other = f"{baseline:,}/{total-n:,} ({100*baseline/(total-n):.1f}%)"
+                text += _tr(f"; {other} of other measured cells.", f"；其余有效读数组 {other}。")
+            else:
+                text += _tr("; no measured comparison group.", "；没有其他有效读数可供比较。")
+            lines.append(text)
+        if types[finite].eq("Unknown").any():
+            lines.append(_tr("Denominators include unassigned cells.", "分母包含未分配的细胞。"))
         if context.step_status(step) == "warning":
             lines.append(_tr("Review the annotation warnings.", "请复核注释页的警告。"))
-    lines.append(_tr("One gene cannot establish identity or annotation accuracy. Compare other markers.",
-                     "单个基因不能确认身份或衡量注释准确率，请结合其他标记复核。"))
+    lines.append(_tr("One gene cannot establish annotation accuracy. Compare with independent cell-type labels "
+                     "for the same cells, not donor IDs.",
+                     "单个基因不能证明注释准确率。请逐细胞对照独立的细胞类型标签，供体编号不能代替类型标签。"))
     return "\n".join(lines)
 
 

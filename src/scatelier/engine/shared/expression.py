@@ -7,6 +7,12 @@ import numpy as np
 from scipy import sparse
 
 
+def expression_masks(values):
+    """Use only observed values for detection fractions, including measured zeros."""
+    finite = np.isfinite(values)
+    return finite, finite & (values > 0)
+
+
 def rna_counts_digest(adata, *, matrix=None):
     """Hash ordered IDs and integer RNA counts, independently of file encoding."""
     digest = hashlib.sha256()

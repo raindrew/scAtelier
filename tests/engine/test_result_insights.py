@@ -143,3 +143,53 @@ def test_highlight_missing_values_and_stale_labels(ctx, mini_adata):
     assert "Type A" not in explain_step(ctx, "s08_clustering", highlight=("GENE", values))
     values[:4] = 0
     assert "does not prove absence" in explain_step(ctx, "s08_clustering", highlight=("GENE", values))
+
+
+@pytest.mark.parametrize("language", ["en", "zh"])
+def test_label_fractions_count_unknown_but_not_missing_measurements(ctx, mini_adata, monkeypatch, language):
+    monkeypatch.setattr(i18n, "_current_language", language)
+    ctx.adata = mini_adata
+    ctx.mark_complete("s08_clustering", {"metrics": {"n_clusters": 3}})
+    ctx.mark_complete("s10_annotation", {"metrics": {"n_cell_types": 2}})
+    labels = np.full(mini_adata.n_obs, "Other", dtype=object)
+    labels[:8] = ["X", "X", "Unknown", " ", "X", "Y", None, "X"]
+    mini_adata.obs["cell_type"] = labels
+    values = np.full(mini_adata.n_obs, np.nan)
+    values[:8] = [2, 1, 1, 2, 0, 0, 0, np.inf]
+
+    def summary():
+        return explain_step(ctx, "s08_clustering", highlight=("GENE", values))
+
+    result = summary()
+    assert "2/4 (50.0%)" in result and "1/3 (33.3%)" in result
+    assert ("independent cell-type labels" if language == "en" else "独立的细胞类型标签") in result
+    assert ("include unassigned" if language == "en" else "包含未分配") in result
+    values[4:7] = 1
+    assert ("no measured comparison" if language == "en" else "没有其他有效读数") in summary()
+    values[:] = np.nan
+    assert "%" not in summary()
+
+
+def test_highlight_does_not_select_a_winner_on_ties(ctx, mini_adata):
+    ctx.adata = mini_adata
+    ctx.mark_complete("s08_clustering", {"metrics": {"n_clusters": 2}})
+    ctx.mark_complete("s10_annotation", {"metrics": {"n_cell_types": 2}})
+    mini_adata.obs["cell_type"] = ["X", "Y"] + ["Unknown"] * (mini_adata.n_obs - 2)
+    values = np.zeros(mini_adata.n_obs)
+    values[:2] = 1
+    text = explain_step(ctx, "s08_clustering", highlight=("ANY", values))
+    assert "X 1" in text and "Y 1" in text and "of positives" not in text
+    assert "cannot establish annotation accuracy" in text
+
+
+def test_perfect_expression_overlap_is_not_independent_accuracy(ctx, mini_adata):
+    ctx.adata = mini_adata
+    ctx.mark_complete("s08_clustering", {"metrics": {"n_clusters": 2}})
+    ctx.mark_complete("s10_annotation", {"metrics": {"n_cell_types": 2}})
+    expr = np.arange(mini_adata.n_obs) % 2
+    mini_adata.obs["cell_type"] = np.where(expr, "X", "Y")
+    independent = np.where(expr, "Y", "X")
+    assert not mini_adata.obs.cell_type.eq(independent).any()
+    text = explain_step(ctx, "s08_clustering", highlight=("GENE", expr))
+    assert "50/50 (100.0%) of positives" in text and "0/50 (0.0%) of other" in text
+    assert "cannot establish annotation accuracy" in text

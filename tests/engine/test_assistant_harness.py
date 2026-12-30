@@ -236,6 +236,7 @@ def test_hypothetical_turns_omit_unrelated_project_and_history(monkeypatch, ques
 @pytest.mark.parametrize(("question", "reply", "expected"), [
     ("Can I make more donors by splitting cells?", "It always produces false positives.", "Pseudoreplication"),
     ("同一供体分成两组呢？", "这样做必然产生显著差异。", "Pseudoreplication"),
+    ("同一个供体拆开分析？", "这会系统性地低估供体间方差，夸大显著性。", "Pseudoreplication"),
     ("Does batch correction fix confounding?", "It would remove all disease signal.", "confounding"),
     ("Batch confounding?", "Correction cannot separate effects\u2014it would erase the difference.", "confounding"),
     ("批次混杂怎么办？", "校正必定消除真实差异。", "confounding"),
@@ -259,6 +260,22 @@ def test_local_cautions_keep_the_raw_reply_and_do_not_call_again(monkeypatch, qu
         assert expected in response.local_caution
     else:
         assert not response.local_caution
+
+
+@pytest.mark.parametrize(("language", "question", "expected"), [
+    ("en", "Does high expression of a marker establish cell-type accuracy?", "independent cell-type labels"),
+    ("zh", "某基因阳性细胞全部标为一种类型，注释正确率是百分之百吗？", "独立的类型标签"),
+    ("en", "Are donor genotypes useful for identifying sample origin?", ""),
+    ("zh", "阳性表达细胞占多少？", ""),
+])
+def test_expression_is_not_an_accuracy_reference(language, question, expected, monkeypatch):
+    from scatelier.engine.assistant_harness import interpretation_caution
+    monkeypatch.setattr(i18n, "_current_language", language)
+    note = interpretation_caution(question, "100%")
+    if expected:
+        assert expected in note
+    else:
+        assert not note
 
 
 def test_reject_credential_in_model_or_question_before_sending(monkeypatch):

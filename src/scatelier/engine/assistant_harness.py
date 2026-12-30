@@ -18,14 +18,24 @@ def interpretation_caution(question: str, reply: str) -> str:
     """Flag a few high-impact claims for review, without grading or rewriting the model."""
     context = (question + "\n" + reply).casefold()
     zh = get_language() == "zh"
+    # This is a distinction about the estimand, not a verdict on the answer.
+    if (re.search(r"注释|细胞类型|细胞身份|annotation|cell[- ]type|cell identity", question, re.I)
+            and re.search(r"准确|正确率|精确率|召回率|accurac|precision|recall|sensitiv|specificity", question, re.I)
+            and re.search(r"阳性|表达|标记|标志|标签比例|positive|expression|marker|label (?:fraction|proportion)", question, re.I)):
+        return ("按表达分组的标签比例不是注释准确率。评估准确率须逐细胞对照独立的类型标签，"
+                "例如未参与注释且经验证的多蛋白分型。供体基因型只能核对来源，不能确认细胞类型。" if zh else
+                "Label fractions by expression are not annotation accuracy. Compare the same cells with independent "
+                "cell-type labels, such as validated protein panels withheld from annotation. Donor genotypes "
+                "identify origin, not cell type.")
     # Limit certainty checks to a single clause; do not warn on ordinary caveats.
     for clause in re.split(r"[。！？；;!?\n\u2014]|\.(?:\s|$)", reply.casefold()):
         if re.search(r"\b(?:not|never|cannot|may|might|could|unlikely)\b|n't\b|不一定|不会|不必然|并非|不能|未必|可能", clause):
             continue
         if (re.search(r"伪重复|供体|生物学重复|pseudoreplic|donor|biological replicat", context)
                 and re.search(r"(?:必然|必定|一定会|肯定会).{0,18}(?:显著|假阳性)|"
+                              r"系统性地?低估.{0,18}方差.{0,10}夸大显著性|"
                               r"(?:guarantee\w*|inevitably|always|certainly).{0,40}(?:significan|false positive)", clause)):
-            return ("伪重复会使供体层面的推断失效，但不能据此预言结果是否显著。" if zh else
+            return ("伪重复使供体层面的推断失效。单一供体无法估计供体间变异，不能预言结果是否显著。" if zh else
                     "Pseudoreplication invalidates donor-level inference. It does not predict significance.")
         if (re.search(r"混杂|confound", context)
                 and re.search(r"(?:校正|整合|correction|integration|batch)", context)
