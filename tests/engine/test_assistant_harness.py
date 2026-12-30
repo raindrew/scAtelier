@@ -211,6 +211,17 @@ def test_reject_credential_in_model_or_question_before_sending(monkeypatch):
         LLMBridge(provider="openai", api_key="test-placeholder").respond("/ask My key is test-placeholder")
 
 
+def test_foreign_token_cannot_be_sent_as_a_model_or_chat_message(monkeypatch):
+    monkeypatch.setattr(httpx.Client, "send", lambda *a, **kw: pytest.fail("Credential sent"))
+    token = "sk-" + "z" * 32
+    with pytest.raises(ProviderError, match="Nothing was sent"):
+        connection_test("deepseek", model=token, api_key="different-key")
+    with pytest.raises(ProviderError, match="Nothing was sent"):
+        LLMBridge(provider="deepseek", api_key="different-key").respond("/ask " + token)
+    with pytest.raises(ProviderError, match="Nothing was sent"):
+        LLMBridge(provider="deepseek", api_key="different-key").chat("Bearer " + "x" * 30)
+
+
 def test_live_manual_only_advertises_permitted_parameters():
     from scatelier.engine.agent import build_dynamic_module_catalog
     manual = build_dynamic_module_catalog(include_advanced=True)

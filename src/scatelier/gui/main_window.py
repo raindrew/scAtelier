@@ -1426,9 +1426,9 @@ class MainWindow(QMainWindow):
         if worker.error:
             self._llm_panel.show_error(worker.error)
             return
-        self._handle_agent_response(worker.response)
+        self._handle_agent_response(worker.response, provider=worker.bridge.provider)
 
-    def _handle_agent_response(self, response, *, local=False):
+    def _handle_agent_response(self, response, *, local=False, provider=""):
         from scatelier.engine.agent import AgentResponse
 
         if isinstance(response, str):
@@ -1438,7 +1438,7 @@ class MainWindow(QMainWindow):
             self._llm_panel.show_error("Empty assistant response")
             return
         if response.reply and not (response.action and response.action.skill in {"explain_results", "project_insights"}):
-            self._llm_panel.show_response(response.reply, local=local)
+            self._llm_panel.show_response(response.reply, local=local, provider=provider)
         if response.action:
             self._handle_agent_action(response.action)
 

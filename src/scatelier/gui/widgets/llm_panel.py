@@ -127,12 +127,17 @@ class LLMPanel(GlassSurface):
         self.visibility_changed.emit(False)
 
     def _send_message(self):
+        from scatelier.engine.assistant_harness import ProviderError, looks_like_credential
+
         if self._typing:
             return
         text = self._input.text().strip()
         if not text:
             return
         self._input.clear()
+        if looks_like_credential(text):
+            self.show_error(str(ProviderError("credential")))
+            return
         self._append_message("user", text)
         self._show_typing()
         self.message_sent.emit(text)
@@ -144,7 +149,7 @@ class LLMPanel(GlassSurface):
         self._append_message("assistant", t("Thinking..."))
         self._explain_btn.setEnabled(False)
 
-    def show_response(self, text: str, *, local=False):
+    def show_response(self, text: str, *, local=False, provider=""):
         """Display the LLM's response and hide typing indicator."""
         # Remove typing placeholder
         cursor = self._chat_display.textCursor()
@@ -152,7 +157,7 @@ class LLMPanel(GlassSurface):
         cursor.select(QTextCursor.BlockUnderCursor)
         if self._typing and t("Thinking...") in cursor.selectedText():
             cursor.removeSelectedText()
-        self._append_message("local" if local else "assistant", text)
+        self._append_message("local" if local else "assistant", text, provider=provider)
         self._explain_btn.setEnabled(True)
         self._typing = False
         self._input.setEnabled(True)
@@ -171,7 +176,7 @@ class LLMPanel(GlassSurface):
         self._input.setEnabled(True)
         self._send_btn.setEnabled(True)
 
-    def _append_message(self, role: str, text: str):
+    def _append_message(self, role: str, text: str, *, provider=""):
         """Append a formatted message to the chat display."""
         ts = datetime.now().strftime("%H:%M")
 
@@ -183,7 +188,8 @@ class LLMPanel(GlassSurface):
             prefix = t("Local interpretation")
         else:
             color = "#147342"
-            prefix = "AI"
+            prefix = {"deepseek": "DeepSeek", "openai": "OpenAI", "anthropic": "Anthropic",
+                      "moonshot": "Kimi", "qwen": "Qwen", "zhipu": "GLM", "ollama": "Ollama"}.get(provider, "AI")
 
         # HTML formatting
         text_html = escape(str(text)).replace("\n", "<br>")

@@ -7,6 +7,13 @@ import re
 from .shared.i18n import get_language
 
 
+def looks_like_credential(text):
+    """Best-effort guard for common token prefixes and pasted authorization headers."""
+    return bool(re.search(
+        r"(?i)(?:\bsk-[a-z0-9_-]{16,}|\b(?:bearer\s+|(?:api[_ -]?key|api\s*密钥)\s*[:=：]\s*)"
+        r"[\w./+=-]{12,})", text))
+
+
 def model_parameters(module):
     """Use the same action surface for prompt generation and model reply validation."""
     if module.module_id in {"s01_load", "s20_llm"}:
@@ -21,6 +28,8 @@ class ProviderError(RuntimeError):
 
     def __init__(self, code):
         messages = {
+            "credential": ("Possible API key detected. Use the key field in Home settings. Nothing was sent.",
+                           "检测到疑似 API 密钥，请在首页设置的密钥栏填写。未发送。"),
             "auth": ("Check the API key for this provider.", "请核对当前服务商的 API 密钥。"),
             "access": ("Check model access and the account region.", "请核对模型权限和账号区域。"),
             "model": ("Model unavailable. Check the model ID or install it locally.", "模型不可用，请核对模型名或本机是否已安装。"),

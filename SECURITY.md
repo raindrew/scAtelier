@@ -37,6 +37,9 @@ The automatic summary uses recorded aggregates, including short numeric mixed
 cluster IDs, not the count matrix, barcodes, project name, free-text logs, file
 paths, metadata columns or cell labels. Your own messages and previous replies
 can still include such information. Even aggregates can reveal study details.
+The chat input rejects some common credential formats before displaying them.
+This cannot recognize every secret. Enter keys only in the Home settings key
+field and rotate any key exposed in a chat or issue.
 Check the provider, endpoint, retention policy and your study's data-use rules
 first. Do not send identifiable or restricted data. A local Ollama endpoint
 does not guarantee that its selected model is actually served offline.

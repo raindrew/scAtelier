@@ -106,6 +106,9 @@ object cannot recover cells previously removed; reload original counts for that.
 
 ## Interpretation And Checks
 
+For the fixed, opt-in PBMC scientific reasoning and execution suite, see
+[Assistant evaluation](ASSISTANT_EVALUATION.md). Ordinary tests never require a paid account.
+
 Run `python -m pytest tests/engine/test_assistant_harness.py tests/gui/test_assistant_harness_gui.py`
 in a full development environment. These tests intercept model traffic and exercise
 the SDK request, provider failures, read-only questions, rejection, cancellation,

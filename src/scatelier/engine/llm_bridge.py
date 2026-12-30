@@ -247,6 +247,9 @@ class LLMBridge:
 
     def respond(self, user_message: str) -> AgentResponse:
         """Return a parsed assistant response with optional structured action."""
+        from .assistant_harness import ProviderError, looks_like_credential
+        if looks_like_credential(user_message):
+            raise ProviderError("credential")
         local = self.local_response(user_message)
         if local is not None:
             return local
@@ -256,7 +259,6 @@ class LLMBridge:
             response = parse_agent_response(reply)
             if response.action and (model_question(user_message) is not None or
                                     (response.action.action == "execute_plan" and not permits_plan(user_message))):
-                from .assistant_harness import ProviderError
                 raise ProviderError("format")
         except (ValueError, RuntimeError):
             self.ctx.messages.clear()

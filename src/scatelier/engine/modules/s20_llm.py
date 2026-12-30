@@ -143,7 +143,9 @@ def _call_llm(
     if provider != "ollama" and (not api_key or api_key == "[redacted]"):
         raise RuntimeError("API key is not configured for this provider and endpoint.")
 
-    from scatelier.engine.assistant_harness import ProviderError, provider_error
+    from scatelier.engine.assistant_harness import ProviderError, looks_like_credential, provider_error
+    if looks_like_credential(model) or looks_like_credential(prompt):
+        raise ProviderError("credential")
     if api_key and len(api_key) >= 8 and any(api_key in value for value in (model, prompt, system)):
         raise ProviderError("invalid")
     try:
