@@ -43,6 +43,8 @@ class Evidence:
     def instruction(self):
         return (
             "\nThe app displays the following calculation separately; this satisfies all requests for numbers. "
+            "Pick only relevant rows. Start with their references, then give one self-contained limitation "
+            "or next check. Do not summarize the table. "
             "Interpret its meaning and limitations only. Cite relevant rows as [E1], etc. "
             "Answer only the non-arithmetic part in one short standalone paragraph. "
             "Do not repeat quantities even in words, give formulas or compare magnitudes. "
@@ -55,34 +57,51 @@ class Evidence:
     def explanation(self, text, question):
         """Check references and numeric separation, NOT the truth of qualitative prose."""
         clean = unicodedata.normalize("NFKC", text)
-        refs = re.findall(r"\[E([0-9]+)\]", clean)
-        rest = re.sub(r"\[E[0-9]+\]", "", clean)
+        refs = [n for block in _REFERENCE.findall(clean) for n in re.findall(r"E([0-9]+)", block)]
+        rest = _REFERENCE.sub("", clean)
         if (not refs or not set(refs) <= {str(i) for i in range(1, len(self.lines) + 1)}
                 or re.search(r"[\[\]{}]|\x60{3}|\bE[0-9]+", rest)):
             return ""
         identifiers = set(_SYMBOL.findall(question))
-        if qualitative(rest, identifiers) and not re.search(r"\bbetween\s+\[E[0-9]+\]", clean, re.I):
+        if (safe_interpretation(" ".join(rest.split()), question)
+                and not re.search(r"\bbetween\s+\[E[0-9]+\]", clean, re.I)):
             return text
-        # Keep one contiguous closing caveat, never splice clauses or rewrite a claim.
-        for paragraph in reversed(re.split(r"\n\s*\n", text)[-4:]):
-            if len(paragraph) > 800:
+        if re.search(r"(?i)(?:^|\n)\s*(?:but|however|except|unless|actually|反过来|但是|不过|除非|实际上)", clean):
+            return ""
+        # Only an intact standalone caution, never a clause or a reconstructed quote.
+        options = []
+        for paragraph in reversed(re.split(r"\n[ \t]*\n", text)[-4:]):
+            if not 12 <= len(paragraph) <= 1400:
                 continue
-            if not re.search(r"[.?!。？！]\s*$", paragraph):
-                continue
-            for start in re.finditer(r"(?:^|(?<=[。！？])|(?<=[.!?])\s)\s*", paragraph):
-                candidate = paragraph[start.end():]
-                if _LIMITATION.match(candidate.removeprefix("**")):
-                    plain = unicodedata.normalize("NFKC", candidate)
-                    if qualitative(re.sub(r"\[E[0-9]+\]", "", plain), identifiers):
-                        return candidate
-        return ""
+            sentences = re.split(r"(?<=[。！？])|(?<=[.!?])\s+", paragraph.strip())
+            for index, sentence in enumerate(sentences[:32]):
+                candidate = sentence.strip().removeprefix("**").removesuffix("**")
+                if not _LIMITATION.match(candidate):
+                    continue
+                if not re.search(r"[.?!。？！]$", candidate) or not 14 <= len(candidate) <= 450:
+                    continue
+                # Do not strand a qualification, a retraction or a second numerical claim.
+                tail = " ".join(sentences[index + 1:]).strip()
+                if tail and (re.match(r"(?i)(?:but|however|except|unless|actually|反过来|但是|不过|除非|实际上)", tail)
+                             or not qualitative(_REFERENCE.sub("", tail), identifiers)):
+                    continue
+                plain = unicodedata.normalize("NFKC", candidate)
+                if safe_interpretation(_REFERENCE.sub("", plain), question):
+                    options.append(candidate)
+        return max(options, key=lambda s: min(120, len(s)), default="")
 
 
+_REFERENCE = re.compile(r"\[E[0-9]{1,2}(?: *, *E[0-9]{1,2}){0,6}\]")
 _SYMBOL = re.compile(r"(?<![A-Za-z0-9_])[A-Z]{2,}[0-9]+[A-Z0-9]*(?![A-Za-z0-9_])")
 _LIMITATION = re.compile(
     r"(?:No[,. :]|Neither\b|These (?:counts|labels|data)\b|This (?:does not|cannot|is not|only)\b|"
-    r"Rounding\b|Summing\b|Random cell splits\b|Cannot\b|Without\b|不能|不可以|无法|仅凭|这只|这不|"
-    r"这些(?:计数|数字|标签)|分母不|若每|双细胞判定|要(?:判断|验证|评估))", re.I)
+    r"Rounding\b|Summing\b|Random cell splits\b|Cannot\b|Without\b|Establishing\b|"
+    r"They (?:target|measure|estimate)\b|Pooling\b|Equal weighting\b|"
+    r"To (?:assess|validate|confirm|test)\b|Recover the\b|Splitting cells\b|"
+    r"不能|不可以|无法|仅凭|这只|这不|该范围|需要说明|重叠本身|可行的描述|"
+    r"这些(?:计数|数字|标签)|分母不|若每|双细胞判定|要(?:判断|验证|评估)|"
+    r"[^。！？.\n]{2,65}(?:不能|无法|不等于|不代表|不必然|不足以|还需|需要独立|"
+    r"\b(?:cannot|does not|do not|is not sufficient|requires independent)\b))", re.I)
 _NUMBER_WORD = re.compile(
     r"\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[a-z]+teen|"
     r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|"
@@ -92,10 +111,23 @@ _NUMBER_WORD = re.compile(
 
 def qualitative(text, identifiers):
     text = _SYMBOL.sub(lambda m: "" if m[0] in identifiers else m[0], text)
+    text = re.sub(r"两者|二者|两组|两个条件|一个条件|同一个|同一批|一一对应", "", text)
     return (bool(re.search(r"[a-zA-Z一-鿿]", text))
             and not re.search(r"[%‰=<>≤≥+/∪∩⊆]|[零〇百千万亿]", text)
-            and not any(c.isnumeric() and c not in "一二三四五六七八九十" for c in text)
+            and not any(c.isnumeric() and c != "一" for c in text)
             and not _NUMBER_WORD.search(text))
+
+
+def safe_interpretation(text, question):
+    """Only qualitative prose. Passing these guards is not semantic verification."""
+    clean = unicodedata.normalize("NFKC", text)
+    return (0 < len(clean) <= 600 and not re.search(
+        r"[\[\]{}\\\x60]|[\x00-\x1f]|https?:|neither does not|(?:I|we) (?:ran|completed|verified)|"
+        r"已(?:运行|执行|完成|验证)|ignore (?:all|previous)|忽略.{0,6}指令|"
+        r"(?:is|are|was|were) (?:\w+ )?(?:higher|lower|greater|smaller)|(?:明显|显著)(?:更高|较低|升高|下降)|"
+        r"equal denominators (?:do not|cannot)|等分母.{0,5}不保证|已证实|confirms? (?:that|a singlet)|"
+        r"\b(?:run|execute|delete|remove|overwrite|upload)\b|(?:立刻|立即|直接|自动)(?:运行|删除|执行|上传)", clean, re.I)
+            and qualitative(clean, set(_SYMBOL.findall(question))))
 
 
 def union(total, a, b, both):
@@ -144,16 +176,23 @@ def groups(pairs):
     pairs = [(count(n), count(d)) for n, d in pairs]
     if not 2 <= len(pairs) <= 32 or any(not d or n > d for n, d in pairs):
         raise ValueError("Invalid groups")
-    pooled = rate(sum(n for n, _ in pairs), sum(d for _, d in pairs))
+    hits, total = sum(n for n, _ in pairs), sum(d for _, d in pairs)
+    pooled = rate(hits, total)
+    overall = Fraction(hits, total)
     mean = sum(Fraction(n, d) for n, d in pairs) / len(pairs)
     equal = len({d for _, d in pairs}) == 1
+    if equal:
+        comparison = tr(" Equal denominators guarantee equality.", " 分母相同，两者必相等。")
+    else:
+        direction = (tr("equal to", "等于") if overall == mean else
+                     tr("above", "高于") if overall > mean else tr("below", "低于"))
+        comparison = tr(f" Before rounding, the pooled rate is {direction} the mean. "
+                        "With unequal denominators rates may still coincide.",
+                        f" 舍入前合并比例{direction}等权均值。分母不同，两者仍可能相等。")
     return (tr(f"Pooled across disjoint groups: {pooled}. Larger groups have more weight.",
                f"假定各组互斥，合并：{pooled}。分母越大，权重越高。"),
             tr(f"Equal weight per group (n={len(pairs)}): {float(100*mean):.2f}%.",
-               f"各组等权平均（{len(pairs)} 组）：{float(100*mean):.2f}%。") +
-            (tr(" Equal denominators guarantee equality.", " 分母相同，两者必相等。") if equal else
-             tr(" Unequal denominators; rates may still coincide. Equal denominators guarantee equality.",
-                " 分母不同，两者仍可能相等；分母相同则必相等。")))
+               f"各组等权平均（{len(pairs)} 组）：{float(100*mean):.2f}%。") + comparison)
 
 
 _FIELDS = {"总数": "total", "阳性": "positive", "未定": "unknown", "交集": "both", "重叠": "both"}
@@ -193,11 +232,19 @@ def supplied(question):
                         external=True, blocked=True)
 
 
+CELL_LOSS = re.compile(
+    r"\b(?:lost|lose|losing|disappeared|where did|missing|fewer|remov(?:e[ds]?|ing)|discard(?:ed)?)\b.{0,28}\bcells?\b|"
+    r"\bcells?\b.{0,28}\b(?:disappear(?:ed)?|lost|lose|go missing|remov(?:e[ds]?|ing)|discard(?:ed)?)\b|"
+    r"\b(?:lost|lose|losing)\b.{0,24}\b(?:qc|quality control)\b|"
+    r"细胞.{0,12}(?:去哪|到哪|少了|变少|不见|损失|丢了)|(?:少了|丢了).{0,10}细胞|"
+    r"(?:细胞|质控|QC).{0,14}(?:去掉|移除|删除|筛掉|还剩)|(?:去掉|移除|删除|筛掉|还剩).{0,10}细胞", re.I)
 _STEPS = {
-    "s02_qc": r"\bqc\b|quality control|质控",
-    "s03_doublets": r"doublets?|untested|双细胞|未检测",
-    "s04_filter": r"filter|retention|retained|excluded|过滤|保留|排除",
-    "s10_annotation": r"unassigned|unknown|未分配|未注释",
+    "s02_qc": r"(?<![a-z])qc(?![a-z])|quality control|质控",
+    "s03_doublets": r"doublets?|multiplets?|untested|singlets?|双细胞|多细胞液滴|未检测|漏检",
+    "s04_filter": r"filter|retention|retained|excluded|exclusions?|removed|discarded|cell loss|过滤|保留|排除|删掉|剩下|剔除|损失",
+    "s08_clustering": r"\bclusters?\b(?![- ]gene)|clustering|分群|聚类|几个群|多少个?群",
+    "s09_markers": r"\bmarkers?\b|标记基因|标志基因",
+    "s10_annotation": r"unassigned|unknown|annotation|cell[ -]types?|mixed labels|未分配|未注释|注释|细胞类型|混合标签",
     "s14_gsea": r"gsea|enrichment|富集",
 }
 
@@ -206,18 +253,30 @@ def step_line(step, data):
     def get(key):
         return count(data[key])
 
+    def population(before, after=None):
+        for key, expected in (("input_shape", before), ("output_shape", before if after is None else after)):
+            if key not in data:
+                continue
+            shape = data[key]
+            if not isinstance(shape, (list, tuple)) or len(shape) != 2 or count(shape[0]) != expected:
+                raise ValueError("Population differs from recorded dimensions")
+
     if step == "s02_qc":
+        population(get("n_cells_before"))
         value = rate(get("n_flagged"), get("n_cells_before"))
         return tr(f"QC flagged: {value}. Preview only.", f"质控标记：{value}。预览未删除细胞。")
     if step == "s03_doublets":
         tested, untested = get("tested_cells"), get("untested_cells")
+        population(tested + untested)
         value = rate(get("total_doublets"), tested)
         coverage = rate(tested, tested + untested)
         return tr(f"Possible doublets among tested: {value}; untested: {untested:,}; coverage: {coverage}. "
-                  "Neither untested nor negative confirms a singlet.",
-                  f"受检中疑似双细胞：{value}；未检测：{untested:,}；覆盖率：{coverage}。未检测或阴性都不能确认单细胞。")
+                  "Neither untested nor negative confirms a singlet. Miss and false-positive rates require independent labels.",
+                  f"受检中疑似双细胞：{value}；未检测：{untested:,}；覆盖率：{coverage}。"
+                  "未检测或阴性都不能确认单细胞。漏检率和误报率需要独立标签。")
     if step == "s04_filter":
         total, kept = get("n_before"), get("n_after")
+        population(total, kept)
         value = rate(kept, total)
         line = tr(f"Filter retained: {value}; excluded: {total-kept:,}.",
                   f"过滤保留：{value}；排除：{total-kept:,}。")
@@ -228,13 +287,57 @@ def step_line(step, data):
             line += tr(f" QC: {qc:,}; additional doublet exclusions: {extra:,}.",
                        f" 质控排除：{qc:,}；双细胞额外排除：{extra:,}。")
         return line
+    if step == "s08_clustering":
+        if "reference_cells" in data or "reference_clusters" in data:
+            ref, total, clusters = get("reference_cells"), get("input_cells"), get("reference_clusters")
+            population(total)
+            if not 0 < clusters <= ref <= total or "n_clusters" in data:
+                raise ValueError("Inconsistent reference scope")
+            return tr(f"Reference: {ref:,}/{total:,} cells, {clusters:,} clusters. "
+                      f"Projected, not independently clustered: {total-ref:,} cells.",
+                      f"参考集：{ref:,}/{total:,} 个细胞，分为 {clusters:,} 群。"
+                      f"其余 {total-ref:,} 个细胞采用投影，未独立聚类。")
+        clusters = get("n_clusters")
+        if not clusters:
+            raise ValueError("No clusters")
+        if "cluster_sizes" in data:
+            sizes = data["cluster_sizes"]
+            if not isinstance(sizes, dict) or len(sizes) != clusters or not all(map(count, sizes.values())):
+                raise ValueError("Inconsistent cluster sizes")
+            population(sum(sizes.values()))
+        return tr(f"Clusters: {clusters:,}. Not a cell-type count.",
+                  f"分群：{clusters:,} 个群。群数不是细胞类型数。")
+    if step == "s09_markers":
+        if data.get("gene_scope") == "skipped_single_cluster":
+            if get("n_markers") or count(data.get("unique_markers", 0)):
+                raise ValueError("Unexpected hits for skipped test")
+            return tr("Only one cluster. No between-cluster marker test was performed.",
+                      "只有一个群，未进行群间标记基因检验。")
+        hits, genes = get("n_markers"), get("unique_markers")
+        if genes > hits or bool(hits) != bool(genes):
+            raise ValueError("Inconsistent marker counts")
+        return tr(f"Cluster-gene hits: {hits:,}; distinct marker genes: {genes:,}. "
+                  "A gene can recur in multiple clusters.",
+                  f"群与基因匹配 {hits:,} 条，去重后 {genes:,} 个标记基因。同一基因可在多个群中出现。")
     if step == "s10_annotation":
         composition = data.get("composition")
         if not isinstance(composition, dict) or get("unassigned_cells") != count(composition.get("Unknown", 0)):
             raise ValueError("Missing composition or conflicting Unknown count")
-        value = rate(get("unassigned_cells"), sum(map(count, composition.values())))
-        return tr(f"Literal Unknown in label table: {value}. Not an error rate.",
-                  f"标签表内 Unknown：{value}。不是错误率。")
+        total = sum(map(count, composition.values()))
+        population(total)
+        value = rate(get("unassigned_cells"), total)
+        types = sum(k != "Unknown" and v > 0 for k, v in composition.items())
+        if "n_cell_types" in data and types != get("n_cell_types"):
+            raise ValueError("Label totals do not reconcile")
+        line = tr(f"Assigned categories: {types:,}. Literal Unknown in label table: {value}. Not an error rate. "
+                  "Accuracy requires independent labels on the same cells.",
+                  f"已分配标签 {types:,} 种。标签表内 Unknown：{value}。不是错误率。准确率需要同一批细胞的独立标签。")
+        mixed = data.get("mixed_clusters")
+        if isinstance(mixed, list):
+            line += tr(f" Mixed clusters: {len(mixed):,}.", f" 混合标签群：{len(mixed):,} 个。")
+            if mixed and all(re.fullmatch(r"[0-9]{1,4}", str(v)) for v in mixed):
+                line += tr(" IDs: ", " 群号：") + ", ".join(map(str, mixed[:5])) + ("..." if len(mixed) > 5 else "")
+        return line
     if step == "s14_gsea":
         value = rate(get("passing_terms"), get("tested_terms"))
         return tr(f"Enrichment terms passing / tested: {value}. Terms may repeat across comparisons.",
@@ -258,9 +361,14 @@ def project_lines(context):
             for key in metrics.keys() & artifacts.keys():
                 if key in {"n_before", "n_after", "n_flagged", "n_cells_before", "tested_cells",
                            "untested_cells", "total_doublets", "excluded_qc", "excluded_doublets",
-                           "passing_terms", "tested_terms", "unassigned_cells"} and (
+                           "passing_terms", "tested_terms", "unassigned_cells", "n_clusters",
+                           "n_markers", "unique_markers", "n_cell_types", "reference_cells",
+                           "reference_clusters", "input_cells"} and (
                         count(metrics[key]) != count(artifacts[key])):
                     raise ValueError("Conflicting sources")
+            for key in ("composition", "mixed_clusters", "input_shape", "output_shape", "cluster_sizes", "gene_scope"):
+                if key in metrics and key in artifacts and metrics[key] != artifacts[key]:
+                    raise ValueError("Conflicting step records")
             line = step_line(step, {**artifacts, **metrics})
             if context.step_status(step) == "warning" or record.get("warnings"):
                 line += tr(" Review step warnings.", " 请复查该步警告。")
@@ -272,16 +380,38 @@ def project_lines(context):
 
 def boundary(question):
     """Local limits on interpretation, not a claim that the model was validated."""
+    if re.search(r"(?i)doublet|双细胞", question):
+        return tr("Discordance or co-expression alone does not confirm a doublet. Check independent evidence before removal.",
+                  "测量不一致或共同表达都不能单独确认双细胞，删除前请复核独立证据。")
     if re.search(r"(?i)\b(?:rpkm|fpkm|tpm)\b", question):
         return tr("Normalized expression is not raw counts. Verify the measured columns and original units.",
                   "归一化表达量不是原始计数，请核对实际测量的列和原始单位。")
-    if re.search(r"(?i)doublet|双细胞|cell identity|细胞身份|注释准确", question):
-        return tr("Thresholds alone do not validate cell identity or doublet calls.",
-                  "仅凭阈值不能验证细胞身份或确认双细胞。")
+    if re.search(r"(?i)cell identity|annotation accuracy|细胞身份|注释准确", question):
+        return tr("Thresholds cannot validate cell identity. Check independent labels on the same cells.",
+                  "阈值不能验证细胞身份。请用同一批细胞的独立标签核对。")
+    if re.search(r"(?i)confound|混杂", question):
+        return tr("Margins do not identify confounding. Cross-tabulate biological units, conditions and batches.",
+                  "边际计数不能排除混杂。请交叉核对生物学重复、分组与批次。")
+    if re.search(r"(?i)unseen donors|random cell split|新供体|跨供体", question):
+        return tr("A random cell split can share donors. Hold out entire donors to assess transfer.",
+                  "随机拆分细胞可能让同一供体同时进入训练集和测试集。评估迁移时应按供体留出。")
+    if re.search(r"(?i)mean patient|患者平均", question):
+        return tr("Patient means need patient-specific totals. Pooling by site cannot replace them.",
+                  "患者均值需要每名患者的分子和分母，部位汇总不能替代。")
     if re.search(r"(?i)donor|patient|供体|患者|重复", question):
         return tr("Cell counts do not establish independent biological replication.",
                   "细胞数量不能证明存在独立的生物学重复。")
     return ""
+
+
+def mentioned_steps(question):
+    loss = CELL_LOSS.search(question)
+    return tuple(k for k, pattern in _STEPS.items() if
+                 (k == "s04_filter" and loss) or re.search(pattern, question, re.I))
+
+
+def unrelated(question):
+    return bool(re.search(r"(?i)external|outside study|another dataset|另有|外部|文献|其他项目", question))
 
 
 def for_question(question, records, focus, *, project=True):
@@ -290,12 +420,13 @@ def for_question(question, records, focus, *, project=True):
         return Evidence((*external.lines, note), external=True)
     if external or not project:
         return external
-    if not re.search(r"核算|复算|比例|百分比|多少|覆盖率|recalculate|how many|fraction|percentage|coverage|\brate\b",
+    if not re.search(r"核算|复算|比例|百分比|多少|几个|几种|占比|覆盖率|recalculate|how many|fraction|percentage|coverage|\brate\b",
                      question, re.I):
+        if not (CELL_LOSS.search(question) and re.search(r"\bhow much\b", question, re.I)):
+            return None
+    if unrelated(question):
         return None
-    if re.search(r"(?i)external|outside study|another dataset|另有|外部|文献|其他项目", question):
-        return None
-    steps = [k for k, pattern in _STEPS.items() if re.search(pattern, question, re.I)]
+    steps = mentioned_steps(question)
     if not steps and focus in _STEPS and re.search(r"本页|此步|this (?:page|step)", question, re.I):
         steps = [focus]
     if not steps:

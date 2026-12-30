@@ -9,6 +9,7 @@ workers. It does not run an autonomous agent in the background.
 | --- | --- |
 | Open the assistant, or finish a step with the panel open | One local finding, caution and suggested check when enough linked results exist. No model request. |
 | `/overview` or 综合解读 | Local cross-step evidence, without a new analysis. |
+| `/ask Where did my cells go?` or 问模型：这批细胞为什么少了？ | [Read-only evidence selection](RESEARCH_EVIDENCE.md). The model can request relevant checks. Only the app supplies project figures. |
 | `/explain` or 解释结果 | The current step, or a review on Home. A highlighted gene is interpreted locally. |
 | `/ask Why might groups differ?` or 问模型：有哪些替代解释？ | Read-only model response. No skills or plans. Offline mode cannot do this. |
 | Run QC | A simple command can produce a local plan without a key. |
@@ -75,6 +76,8 @@ first. It can withhold the model answer or label a contiguous excerpt. Other
 turns follow the original behavior below.
 
 对[支持的计数问题](RESEARCH_EVIDENCE.md)，先在本机复算，模型解释可能被隐藏或标明节选。
+对支持的项目解读问题，模型只看到本题和可选的核对项。若问题不足以确定该看哪些数据，
+助手会请你指明分析步骤。外部计数和普通聊天的发送范围不同，详见[隐私说明](../SECURITY.md)。
 以下原文提示机制适用于其他对话。
 
 The chat panel may show a separate local caution for some strong statistical or

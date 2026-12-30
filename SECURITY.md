@@ -31,10 +31,14 @@ account. The optional connection test sends a fixed sample action, not project
 data or chat history. The test may incur usage charges. It does not run the action.
 
 For [supported calculations](docs/RESEARCH_EVIDENCE.md), the desktop assistant
-answers locally by default. An explicit `/ask` or `问模型：` interpretation sends the
-question, manual and relevant local arithmetic, without earlier turns or the
-general project summary. These exchanges do not enter model history. This is not
-a privacy filter for unsupported questions, user text or the separate analysis module.
+answers direct numerical questions locally by default. With a provider configured,
+supported project questions asking for interpretation (including natural follow-ups
+such as "Where did my cells go?") can send the current question and fixed choices
+of measurements. This route sends no recorded values. For explicit external count
+blocks, `/ask` or `问模型：` sends the question, manual and local arithmetic instead.
+Neither route sends previous turns or a project summary, nor adds the exchange
+to model history. Both transmit what you type. Unsupported questions may use
+ordinary chat. These limits do not cover the separate analysis module.
 
 For ordinary desktop chat, a model request includes the software manual, your question,
 up to six recent model conversation messages (1,000 characters each), counts,

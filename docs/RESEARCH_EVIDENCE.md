@@ -6,8 +6,10 @@ In desktop chat, ask “What fraction was flagged by QC?” or “How many cells
 were filtered?” The assistant looks for current step records, not a number
 in a previous reply. It checks counts and their denominators, not the raw
 measurement process. Supported summaries are QC preview, doublet calls and
-coverage, filter retention, literal Unknown in the annotation composition,
-and enrichment hits per tested term across successful comparisons. A missing
+coverage, filter retention, clusters (including reference-only fits),
+cluster-gene hits versus distinct genes, assigned labels, mixed clusters,
+literal Unknown and enrichment hits per tested term. A skipped marker test
+is not a test with no hits. A missing
 or superseded record cannot support a result. Warning flags require review.
 
 For external counts use one block ending in a semicolon. Do not use thousands
@@ -23,10 +25,22 @@ separators. Integers only, up to 12 digits. Each fraction is part / total.
   Two to 32 non-overlapping groups with positive denominators. Pooled: 25%;
   equal group weights: 33.33%. Groups need not be independent donors.
 
-The app computes these locally. Prefix a supported question with `/ask` for a
-read-only model explanation. The app supplies the local rows alongside your
-question and software instructions; no full project summary or conversation
-history accompanies these turns. The model cannot change the calculation.
+The app answers direct calculations locally by default. With a provider configured:
+
+- **Project:** try `/ask Where did my cells go?` or `/ask Compare my QC and filtering results`.
+  For supported questions the model receives the question and a fixed menu
+  restricted by topic, not recorded values. A natural question can take this
+  route even without the prefix. Example model reply:
+  `{"evidence":["retention"],"interpretation":"Check exclusion reasons by sample."}`
+  The app checks the whole selection, including explicitly requested steps.
+  It displays only current results computed locally. The interpretation is
+  general advice, **not** a diagnosis based on numbers the model has not seen.
+  Invalid selections fall back to explicit steps or a clarification. Missing
+  evidence is not treated as zero. No actions, retries or second model call.
+- **External counts:** `/ask` sends the question, instructions and calculated rows.
+
+Neither route attaches a project summary or conversation history. Both send
+your question as written. The model cannot change the calculation.
 External inputs are **not** authenticated. These rates are descriptive,
 not estimates of annotation accuracy, statistical significance or causation.
 
@@ -42,8 +56,15 @@ analysis module are **not** covered. Never put sensitive data in a question.
 ## 中文用法
 
 聊天框可直接问“质控标记比例是多少？”“过滤后保留多少？”或“双细胞检测覆盖率是多少？”。
-软件按各步骤自己的运行记录计算，不套用当前剩余细胞数；还支持标签组成表内的 Unknown
-和富集达标条目占比。步骤有警告需复查，失败、过期或计数矛盾的记录不能用作证据。
+软件按各步骤自己的运行记录计算，不套用当前剩余细胞数；还支持分群、标记基因条目与去重数、
+已分配类型与混合群、标签表内的 Unknown 和富集达标比例。参考集投影不等于全量聚类，
+未做群间检验不等于没发现标记基因。步骤有警告需复查，失败、过期或计数矛盾的记录不能用作证据。
+
+已配置模型时，可问“问模型：这批细胞为什么少了？”或“问模型：本次聚类和细胞类型为什么不一致？”。
+支持的项目解读问题也可能不加前缀就走这条路径。只发送本题和相关核对项，不附上项目数字。
+模型选择要查哪些记录、建议下一步核对什么，不能据此声称看过结果或确认原因。
+软件检查选项是否越界或遗漏指定步骤，核对本地记录，单列数字。选项无效时按明确指名的
+步骤回答或请你补充，不执行操作、不再追问模型。
 
 外部汇总每次只输入一组，分号结束，不用千位分隔符，计数为最多 12 位的非负整数：
 
@@ -51,7 +72,7 @@ analysis module are **not** covered. Never put sensitive data in a question.
 - `计数：总数=100，阳性=20，未定=10；未定会怎样影响比例？` 阳性不包含未定；范围假定已定标签正确。简单比例可省略未定。
 - `分组：1/2，1/6；比较合并和等权比例` 各组互斥，分母大于零，支持 2 至 32 组。不能把任意分组视为独立供体。
 
-以上默认本机复算。加“问模型：”可让已配置的模型只读解释，发送本题、软件说明与本地计算，
+外部计数默认本机复算。加“问模型：”可让已配置的模型只读解释，发送本题、软件说明与本地计算，
 不附带历史对话或常规项目摘要。外部计数本身未经核实。[E1] 等指本轮计算行，不是文献引用。
 模型解释可能被隐藏或只展示标明来源的连续节选。核验不保证文字推理、所有数字写法和
 生物学结论正确。普通自由问答与独立分析模块不受此机制全面保护。请勿输入敏感信息。
@@ -105,3 +126,29 @@ unseen cases still need prospective evaluation.
 分别为 6/16 和 15/16。本机复算 16 题均与独立核对一致，但不等于模型答对。
 首版只展示 6/32 段解释，其中一段仍有英文数词表述的算术错误。改进后离线回放保留
 3 段完整解释、7 段节选，其余 22 段隐藏。这不是新的在线盲测，不能据此声称推理能力提高。
+
+### Offline replay / 离线回放
+
+With the original private archive and pinned public files, run without a key:
+
+```sh
+python scripts/replay_evidence.py --inputs "$INPUTS" --archive "$OUTPUT/live"
+```
+
+The script checks the paired ledger and replays the **verified arm only**
+through a stub. It reports visibility, not correctness. Keep all inputs private.
+
+| Same 32 archived replies | Full | Labeled excerpt | Local only |
+| --- | ---: | ---: | ---: |
+| Baseline 0b1e6c6 | 3 | 7 | 22 |
+| Revised checks | 2 | 18 | 12 |
+
+More standalone cautions survived, while a directional claim was withheld.
+Separately, seven bilingual scenarios on each of two real PBMC projects
+through both **simulated** providers passed 28/28 local checks. The old
+replies did not use the new selection protocol. Neither test establishes
+how often a live model selects the right evidence on unseen questions.
+
+同一批历史回答中，能展示解释的由 10/32 增至 20/32，主要增加的是独立、连续的提醒，
+不是完整答案。另用 PBMC 3k 和 Next GEM PBMC 5k 的真实项目记录，各跑 7 个中英文场景，
+两个服务商均用模拟返回，28/28 通过。这验证本地处理，不是新协议的在线准确率。
