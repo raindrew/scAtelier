@@ -13,6 +13,29 @@ from scatelier.engine.project_io import ProjectConflictError
 from scatelier.engine.shared.i18n import t
 
 
+class AssistantWorker(QThread):
+    """One provider request. Consume the result after finished, never during an active run."""
+
+    def __init__(self, bridge, message=None, revision=None):
+        super().__init__()
+        self.bridge = bridge
+        self.message = message
+        self.revision = revision
+        self.response = None
+        self.error = ""
+
+    def run(self):
+        from scatelier.engine.assistant_harness import connection_test, provider_error
+
+        try:
+            if self.message is None:
+                connection_test(self.bridge.provider, self.bridge.model, self.bridge.api_key)
+            else:
+                self.response = self.bridge.respond(self.message)
+        except Exception as exc:
+            self.error = str(provider_error(exc))
+
+
 class DemoWorker(QThread):
     """Build the same synthetic project as the CLI, without blocking the window."""
 

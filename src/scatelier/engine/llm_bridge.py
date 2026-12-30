@@ -1,27 +1,16 @@
-"""LLM Bridge — 3-agent architecture connecting LLM to scAtelier modules.
+"""Route local help or one provider turn. This bridge never runs a model's plan.
 
-Architecture:
-  Planner:   Understand intent → generate execution plan (JSON)
-  Executor:  Execute plan step by step, calling scAtelier modules
-  Interpreter: Explain results, suggest next steps
-
-All agents share a common SYSTEM_PROMPT that describes scAtelier's
-capabilities, then each role has a role-specific prefix.
-
-Skills (embedded tools the LLM can invoke):
-  - literature_search: search PubMed for relevant papers
-  - generate_report: compile analysis results into a structured report
-  - generate_citations: produce BibTeX citations for tools used
-  - explain_results: interpret the current analysis output
-  - suggest_next: recommend the next analysis step
+The GUI owns user confirmation and execution. Provider context is built explicitly
+from recorded aggregates, not the full local assistant context.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
 
 from scatelier.engine.agent import (
-    AgentResponse, build_agent_system_prompt, local_assist, parse_agent_response,
+    AgentResponse, build_agent_system_prompt, local_assist, model_question, parse_agent_response, permits_plan,
 )
 
 # ===================================================================
@@ -58,12 +47,33 @@ class AgentContext:
     obs_columns: list[str] = field(default_factory=list)
     step_results: dict[str, str] = field(default_factory=dict)
     interpretations: dict[str, str] = field(default_factory=dict, repr=False)
+    overview: str = field(default="", repr=False)
     latest_step: str = ""
+    online: bool = False
+    focused_step: str = ""
     quality_notes: list[str] = field(default_factory=list)
     review_notes: list[str] = field(default_factory=list)
     input_profile: dict = field(default_factory=dict)
     skipped_steps: list[str] = field(default_factory=list)
     messages: list[ConversationTurn] = field(default_factory=list)
+
+    def provider_summary(self):
+        """Allowlist counts and local interpretations; never serialize arbitrary project text."""
+        from .registry import list_modules
+
+        keys = {module.module_id for module in list_modules()} - {"s20_llm"}
+        focus = self.focused_step if self.focused_step in keys else ""
+        latest = self.latest_step if self.latest_step in keys else ""
+        return {
+            "cells": self.n_cells, "genes": self.n_genes,
+            "completed": sorted(keys.intersection(self.completed_steps)),
+            "failed": sorted(keys.intersection(self.failed_steps)),
+            "skipped": sorted(keys.intersection(self.skipped_steps)),
+            "focus": focus, "latest_attempt": latest,
+            "evidence": {key: self.interpretations[key][:800] for key in (focus, latest)
+                         if key and key in self.interpretations},
+            "review": self.overview[:2400],
+        }
 
     def to_summary(self) -> str:
         """Generate a concise context summary for the LLM."""
@@ -98,13 +108,13 @@ class AgentContext:
 
 
 class LLMBridge:
-    """Bridge between LLM and scAtelier's 20 modules.
+    """Route questions and return proposed actions, not execution results.
 
     Usage:
         bridge = LLMBridge(provider="anthropic", model="claude-sonnet-4-6")
         bridge.load_context(analysis_context)
-        response = bridge.chat("Analyze my PBMC data")
-        # If response indicates module execution, bridge returns an action plan.
+        response = bridge.respond("Analyze my PBMC data")
+        # The caller must validate any action and ask before executing a plan.
     """
 
     def __init__(
@@ -120,8 +130,9 @@ class LLMBridge:
         self.api_key = api_key
         self.base_url = base_url
         self.llm_language = llm_language
-        self.ctx = AgentContext()
+        self.ctx = AgentContext(online=provider != "offline")
         self._context_identity = None
+        self._revision = None
         self._provider_cfg = self._resolve_provider(provider, model)
 
     def _resolve_provider(self, provider: str, model: str) -> dict:
@@ -143,14 +154,19 @@ class LLMBridge:
             identity = (getattr(analysis_context, "project_dir", "") or id(analysis_context),
                         getattr(analysis_context, "active_branch", "main"))
             if identity != self._context_identity:
-                self.ctx = AgentContext()
+                self.ctx = AgentContext(online=self.provider != "offline")
                 self._context_identity = identity
+            if self._revision != analysis_context.revision:
+                self.ctx.messages.clear()
+                self._revision = analysis_context.revision
             self.ctx.n_cells = self.ctx.n_genes = 0
             self.ctx.cell_types = []
             self.ctx.obs_columns = []
             self.ctx.available_embeddings = []
             self.ctx.quality_notes = []
             from scatelier.engine.shared.decision_review import review_project
+            from scatelier.engine.shared.project_insights import interpret_project
+            self.ctx.overview = interpret_project(analysis_context)
             self.ctx.review_notes = review_project(analysis_context)
             self.ctx.quality_notes.extend(self.ctx.review_notes)
             from scatelier.engine.shared.input_profile import profile_hint
@@ -233,47 +249,36 @@ class LLMBridge:
         """Return a parsed assistant response with optional structured action."""
         local = self.local_response(user_message)
         if local is not None:
-            self.ctx.messages.append(ConversationTurn(role="user", content=user_message))
-            self.ctx.messages.append(ConversationTurn(role="assistant", content=local.reply))
             return local
 
         reply = self.chat(user_message)
-        return parse_agent_response(reply)
+        try:
+            response = parse_agent_response(reply)
+            if response.action and (model_question(user_message) is not None or
+                                    (response.action.action == "execute_plan" and not permits_plan(user_message))):
+                from .assistant_harness import ProviderError
+                raise ProviderError("format")
+        except (ValueError, RuntimeError):
+            self.ctx.messages.clear()
+            raise
+        return response
 
     def chat(self, user_message: str) -> str:
-        """Send a message to the LLM and get a response.
-
-        Returns a dict with:
-            - reply: natural language response
-            - action: None | {"type": "execute_plan", "plan": [...]} | {"type": "skill", ...}
-        """
+        """Send one bounded request with data separate from the trusted software instructions."""
+        from .assistant_harness import ProviderError
+        direct = model_question(user_message)
+        if direct is not None:
+            user_message = direct
+        if not user_message.strip() or len(user_message) > 6000:
+            raise ProviderError("invalid")
         system_prompt = build_system_prompt(self.llm_language)
-
-        # Build messages
-        messages = [{"role": "system", "content": system_prompt}]
-
-        # Add context
-        from scatelier.engine.export_archive import portable_snapshot
-        context_text = "\n".join(portable_snapshot(line, None) for line in self.ctx.to_summary().splitlines())
-        if context_text:
-            messages.append({
-                "role": "system",
-                "content": f"Current analysis context:\n{context_text}",
-            })
-
-        # Add conversation history (last 10 turns)
-        for turn in self.ctx.messages[-10:]:
-            messages.append({"role": turn.role, "content": turn.content})
-
-        # Add user message
-        messages.append({"role": "user", "content": user_message})
-        self.ctx.messages.append(ConversationTurn(role="user", content=user_message))
-
-        prompt_parts = []
-        for message in messages[1:]:
-            role = message["role"].upper()
-            prompt_parts.append(f"{role}:\n{message['content']}")
-        prompt = "\n\n".join(prompt_parts) or user_message
+        if direct is not None:
+            system_prompt += "\nThis turn is read-only. Answer in prose only. No actions, plans or skill calls."
+        prompt = json.dumps({
+            "recorded_project": self.ctx.provider_summary(),
+            "previous_turns": [{"role": turn.role, "text": turn.content[:1000]} for turn in self.ctx.messages[-6:]],
+            "question": user_message,
+        }, ensure_ascii=False)
 
         # Call LLM
         from scatelier.engine.modules.s20_llm import _call_llm
@@ -287,7 +292,9 @@ class LLMBridge:
             max_tokens=4000,
         )
 
+        self.ctx.messages.append(ConversationTurn(role="user", content=user_message))
         self.ctx.messages.append(ConversationTurn(role="assistant", content=reply))
+        self.ctx.messages = self.ctx.messages[-6:]
         return reply
 
     def update_context(self, step_id: str, result_summary: str):
@@ -298,5 +305,5 @@ class LLMBridge:
         self.ctx.last_result = result_summary
 
     def reset(self):
-        self.ctx = AgentContext()
+        self.ctx = AgentContext(online=self.provider != "offline")
         self._context_identity = None

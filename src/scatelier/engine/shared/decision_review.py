@@ -196,6 +196,9 @@ def review_project(context):
         n = int(doublets["threshold_review_libraries"])
         notes.append(_tr(f"Review {n} doublet thresholds: unusually few simulated or many observed scores exceed the cutoff. Inspect per-library distributions before filtering.",
                          f"{n} 个文库的双细胞阈值可疑，模拟超阈值过少或实测超阈值过多。过滤前请逐文库对照分数分布。"))
+    if (untested and filt.get("n_after") == data.n_obs and "doublet_status" in data.obs
+            and data.obs["doublet_status"].astype("string").eq("tested").fillna(False).all()):
+        untested = 0
     if untested or filt.get("filter_doublets") is False or (filt and not doublets):
         notes.append(_tr("Doublet filtering was incomplete or disabled. Retained cells are not verified singlets.",
                          "双细胞检测不完整或未启用过滤，保留细胞不等于已证实的单细胞。"))

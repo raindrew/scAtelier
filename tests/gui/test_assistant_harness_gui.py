@@ -1,0 +1,161 @@
+"""Exercise settings, provider worker, local review and plan confirmation via Qt."""
+
+import json
+
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from scatelier.engine.context import AnalysisContext
+from scatelier.engine.modules import s20_llm
+from scatelier.engine.shared import i18n
+from scatelier.gui.main_window import MainWindow
+
+
+@pytest.fixture
+def window(monkeypatch, tmp_path, mini_adata):
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(i18n, "_current_language", "en")
+    monkeypatch.setattr("scatelier.gui.pages.save_config", lambda config: None)
+    w = MainWindow()
+    w.resize(1000, 690)
+    ctx = AnalysisContext(adata=mini_adata, project_dir=str(tmp_path), project_name="secret-study")
+    ctx.mark_complete("s01_load", {"metrics": {"n_cells": 100, "n_genes": 50}})
+    w._set_context(ctx, "Test")
+    w.show()
+    home = w._pages["home"]
+    home._settings_toggle.setChecked(True)
+    home._llm_provider.setCurrentText("offline")
+    app.processEvents()
+    yield w
+    wait_for_reply(w)
+    w.close()
+    w.deleteLater()
+    app.processEvents()
+
+
+def wait_for_reply(window):
+    for _ in range(500):
+        QApplication.processEvents()
+        if window._llm_thread is None:
+            return
+        QTest.qWait(10)
+    pytest.fail("Assistant did not release its worker")
+
+
+def send(window, message):
+    field = window._llm_panel._input
+    field.setText(message)
+    QTest.keyClick(field, Qt.Key_Return)
+    wait_for_reply(window)
+
+
+def test_model_setup_question_confirm_and_reset(window, monkeypatch):
+    home = window._pages["home"]
+    assert not home._model_settings.isVisible()
+    home._llm_provider.setCurrentText("openai")
+    home._model_name.setText("account-model")
+    home._api_key.setText("test-placeholder")
+    calls = []
+    def answer(**kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            return '{"action":"skill","skill":"project_status","arguments":{}}'
+        if len(calls) == 2:
+            return "Compare donors separately."
+        return '{"action":"execute_plan","plan":[{"module":"s02_qc","params":{"min_nfeature":180}}]}'
+    monkeypatch.setattr(s20_llm, "_call_llm", answer)
+    home._test_model.click()
+    wait_for_reply(window)
+    assert "verified" in home._connection_status.text()
+    assert "secret-study" not in calls[0]["prompt"] and "recorded_project" not in calls[0]["prompt"]
+    assert calls[0]["model"] == "account-model"
+    window._assistant_btn.click()
+    send(window, "Why might clustering differ between donors?")
+    assert "Compare donors separately" in window._llm_panel._chat_display.toPlainText()
+    assert json.loads(calls[1]["prompt"])["recorded_project"]["cells"] == 100
+    assert "secret-study" not in calls[1]["prompt"]
+    previews = []
+    monkeypatch.setattr(QMessageBox, "question", lambda parent, title, text, *args: previews.append(text) or QMessageBox.No)
+    monkeypatch.setattr(window, "_run_agent_plan", lambda steps: pytest.fail("Cancelled plan ran"))
+    send(window, "Run QC with a minimum of 180 genes")
+    assert len(previews) == 1 and "min_nfeature=180" in previews[0]
+    assert window._llm_panel._input.isEnabled()
+    assert not window.context.is_complete("s02_qc")
+    home._llm_provider.setCurrentText("ollama")
+    assert home._api_key.isHidden() and not home._api_key.text() and not home._model_name.text()
+    assert home._connection_status.isHidden() and not window._llm_panel._chat_display.toPlainText()
+
+
+def test_overview_is_local_and_does_not_repeat_on_reopening(window, monkeypatch):
+    def unexpected(**kwargs):
+        pytest.fail("Local evidence sent to a provider")
+    monkeypatch.setattr(s20_llm, "_call_llm", unexpected)
+    window._pages["home"]._llm_provider.setCurrentText("deepseek")
+    ctx = window.context
+    ctx.mark_complete("s08_clustering", {"metrics": {"n_clusters": 5}})
+    ctx.mark_complete("s10_annotation", {"metrics": {"n_cell_types": 3, "unassigned_cells": 2}})
+    window._assistant_btn.click()
+    panel = window._llm_panel
+    assert "5 clusters" in panel._chat_display.toPlainText()
+    window._assistant_btn.click()
+    window._assistant_btn.click()
+    assert panel._chat_display.toPlainText().count("5 clusters") == 1
+    send(window, "综合解读")
+    assert panel._chat_display.toPlainText().count("5 clusters") == 2
+    assert window._llm_thread is None
+
+
+def test_old_response_cannot_act_on_new_revision(window, monkeypatch):
+    home = window._pages["home"]
+    home._llm_provider.setCurrentText("openai")
+    home._api_key.setText("test-placeholder")
+    monkeypatch.setattr(s20_llm, "_call_llm", lambda **kw: "Old response")
+    window._on_llm_message("Give me a careful interpretation")
+    window.context.revision = "new"
+    wait_for_reply(window)
+    text = window._llm_panel._chat_display.toPlainText()
+    assert "Old response" not in text and "Project changed" in text
+
+
+def test_bad_probe_and_missing_key_are_recoverable(window, monkeypatch):
+    home = window._pages["home"]
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    home._llm_provider.setCurrentText("deepseek")
+    home._test_model.click()
+    assert "API key" in home._connection_status.text()
+    home._api_key.setText("test-placeholder")
+    monkeypatch.setattr(s20_llm, "_call_llm", lambda **kw: "Hello")
+    home._test_model.click()
+    wait_for_reply(window)
+    assert "did not pass" in home._connection_status.text()
+    assert home._test_model.isEnabled() and home._api_key.isEnabled()
+
+
+def test_confirmed_model_plan_runs_real_qc_and_saves_it(window, monkeypatch, tmp_path):
+    home = window._pages["home"]
+    home._llm_provider.setCurrentText("openai")
+    home._api_key.setText("test-placeholder")
+    window.context.output_dir = str(tmp_path / "outputs")
+    params = {"qc_method": "manual", "min_nfeature": 5, "min_ncount": 10}
+    plan = {"action": "execute_plan", "plan": [{"module": "s02_qc", "params": params}]}
+    monkeypatch.setattr(s20_llm, "_call_llm", lambda **kw: json.dumps(plan))
+    errors = []
+    monkeypatch.setattr(QMessageBox, "critical", lambda parent, title, text: errors.append(text))
+    previews = []
+    monkeypatch.setattr(QMessageBox, "question", lambda parent, title, text, *args: previews.append(text) or QMessageBox.Yes)
+    window._assistant_btn.click()
+    send(window, "Run QC with a fixed minimum of 5 genes and 10 counts")
+    assert len(previews) == 1 and "min_nfeature=5" in previews[0]
+    worker = window._agent_plan_worker
+    for _ in range(1800):
+        QApplication.processEvents()
+        if worker.wait(50):
+            break
+    assert worker.isFinished()
+    QApplication.processEvents()
+    assert not errors
+    assert "qc_pass" in window.context.adata.obs
+    saved = AnalysisContext.load_project_file(str(tmp_path))
+    assert saved.is_complete("s02_qc") and saved.params["s02_qc"] == params

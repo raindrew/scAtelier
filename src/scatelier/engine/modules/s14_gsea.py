@@ -163,6 +163,8 @@ class S13GSEA(BaseModule):
         return StepResult.ok(adata=adata, data_changed=False, warnings=warnings,
             messages=[t("Enrichment computed for {count} comparison(s); {terms} terms pass the selected FDR.").format(count=len(successful), terms=passing)],
             artifacts={"n_comparisons": len(successful), "figures": figures, "tables": tables + [str(report)],
+                       "comparison_run_id": inputs.provenance.get("run_id"),
+                       "fdr_threshold": alpha,
                        "provenance_json": str(report)},
             metrics={"n_comparisons": len(successful), "tested_terms": sum(outcome["tested_terms"] for outcome in successful),
                      "passing_terms": passing, "failed_comparisons": len(outcomes) - len(successful)})

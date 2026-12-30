@@ -77,6 +77,16 @@ This reads the recorded outcome locally, without an API key or a new analysis.
 On a gene map, it compares the most frequent label in cells with expression above zero
 against the other measured cells. This describes the current labels, not their accuracy.
 
+Ask **“Key findings across steps”** for a local review of observed counts, potential
+biases and checks. Opening the panel never contacts a model. For optional model help,
+choose **Home → Settings → LLM Provider**, leave the model blank for the default or
+enter an available model ID, enter a session key and select **Test connection**.
+The test sends a fixed request without project data and may incur a small charge.
+Use `/ask What could explain this difference?` for an answer without actions.
+Model requests include recent model turns and selected project summaries.
+Review any proposed steps and settings before confirming.
+[Assistant workflow](docs/ASSISTANT_RELIABILITY.md) · [Privacy](SECURITY.md)
+
 ## What we tested
 
 The desktop uses `adaptive` QC. Use `strict_adaptive` only to replay the older

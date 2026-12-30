@@ -133,8 +133,12 @@ def check_llm_readiness(provider: str = "", api_key: str = "") -> tuple[bool, st
     if provider == "ollama":
         return True, "Ollama client is ready; server connectivity is checked when a message is sent."
     env_key = cfg.get("env_key", "")
-    if api_key or (env_key and os.environ.get(env_key, "")):
-        return True, f"{provider} is configured."
+    credential = (api_key or (env_key and os.environ.get(env_key, "")) or "").strip()
+    if credential and credential != "[redacted]":
+        return True, (f"{provider} 已配置；实际连通性请用测试连接确认。" if get_language() == "zh"
+                      else f"{provider} is configured. Use Test connection to verify access.")
+    if get_language() == "zh":
+        return False, f"请在首页填写 {provider} 密钥，或配置环境变量 {env_key}。"
     return False, f"{provider} needs an API key on Home or in ${env_key}."
 
 

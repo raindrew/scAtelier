@@ -26,21 +26,32 @@ Model deserialization may execute code. Project folders, backups and exported
 results can contain cell identifiers, sample labels, local paths and free text.
 Keep them outside source control. Use synthetic or public data in CI and issues.
 
-The demo and offline guidance do not require a provider account. When using an
-external AI provider, the request may contain your question, recent conversation
-history, project name, cell type labels, metadata column names, step summaries,
-quality flags and recent results. These can reveal study details even without a
-count matrix. Check the provider, endpoint, retention policy and your study's
-data-use rules first. Do not send identifiable or restricted data.
+The demo, local result explanations and cross-step reviews do not require a model
+account. The optional connection test sends a fixed sample action, not project
+data or chat history. The test may incur usage charges. It does not run the action.
 
-Changing the provider clears the manually entered key. Plans cannot configure
+For desktop chat, a model request includes the software manual, your question,
+up to six recent model conversation messages (1,000 characters each), counts,
+step identifiers/status, focused and latest results and a cross-step review.
+The automatic summary uses recorded aggregates, including short numeric mixed
+cluster IDs, not the count matrix, barcodes, project name, free-text logs, file
+paths, metadata columns or cell labels. Your own messages and previous replies
+can still include such information. Even aggregates can reveal study details.
+Check the provider, endpoint, retention policy and your study's data-use rules
+first. Do not send identifiable or restricted data. A local Ollama endpoint
+does not guarantee that its selected model is actually served offline.
+
+The key entered on Home is session-only. Changing the provider clears it.
+Plans cannot configure
 external AI destinations. Switching projects or branches clears the assistant
-transcript. Project summaries filter obvious local paths, not all identifiers.
+transcript. A project revision change clears model history before the next turn.
 The PubMed search is a separate network action: the desktop asks before sending
 the displayed query to NCBI, even when using the offline helper. Optional model
 downloads and R package installation also need network access.
 
-The assistant analysis step can save prompts and replies inside a local project.
+The separate assistant analysis step (s20_llm) can construct different prompts
+with metadata and save prompts and replies inside a local project. The desktop
+chat summary limits above do not apply to that step.
 The standard result snapshot retains only its status. Step and retry diagnostics
 are summarized as counts in the snapshot. Never assume that copied
 files, metadata, optional scripts, logs or prior exports are anonymous.

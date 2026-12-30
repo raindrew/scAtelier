@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt, Signal, Slot, QThread, QTimer, QUrl, QStandardPaths
+from PySide6.QtCore import Qt, Signal, Slot, QTimer, QUrl, QStandardPaths
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -272,6 +272,9 @@ class MainWindow(QMainWindow):
         for key, display_name, _module_id in self._page_specs:
             self._add_page(key, display_name)
         self._pages["home"]._llm_provider.currentTextChanged.connect(self._reset_assistant)
+        self._pages["home"]._model_name.textChanged.connect(self._reset_assistant)
+        self._pages["home"]._api_key.textChanged.connect(self._reset_assistant)
+        self._pages["home"]._test_model.clicked.connect(self._test_connection)
         self._progress_panel = ProgressPanel()
         self._progress_panel.run_clicked.connect(self._on_run_step)
         self._progress_panel.stop_clicked.connect(self._on_stop)
@@ -284,6 +287,15 @@ class MainWindow(QMainWindow):
     def _sync_assistant(self, visible):
         self._assistant_btn.setChecked(visible)
         self._sync_inspector()
+        if visible and not self.operation_in_progress():
+            self._preview_insight()
+
+    def _preview_insight(self):
+        if self._context is not None and self._llm_panel.isVisible():
+            from scatelier.engine.shared.project_insights import project_insights
+            insights = project_insights(self._context)
+            if insights:
+                self._llm_panel.preview_insight(insights[0].render())
 
     def _toggle_inspector(self, visible):
         if visible:
@@ -1175,6 +1187,7 @@ class MainWindow(QMainWindow):
             module = get_module(module_id)
             if module:
                 self._llm_panel.update_context_display(t(module.name), status)
+                self._preview_insight()
 
         self._refresh_nav_status()
         self._refresh_project_home()
@@ -1298,13 +1311,13 @@ class MainWindow(QMainWindow):
     def _on_llm_message(self, text: str):
         """User sent a message via the LLM panel."""
         self._llm_panel.show()
-        if self._demo_worker is not None or (self._llm_thread is not None and self._llm_thread.isRunning()):
+        if self.operation_in_progress() or self._llm_thread is not None:
             self._llm_panel.show_error(t("An analysis is already running."))
             return
 
         from scatelier.engine.agent import local_assist
         local = local_assist(text)
-        if local and local.action and local.action.skill == "explain_results":
+        if local and local.action and local.action.skill in {"explain_results", "project_insights"}:
             self._handle_agent_action(local.action)
             return
 
@@ -1313,11 +1326,13 @@ class MainWindow(QMainWindow):
         api_key = settings.get("api_key", "")
         llm_language = settings.get("language", "zh-Hans" if get_language() == "zh" else "en")
 
-        signature = (provider, api_key, llm_language)
+        model = settings.get("model", "")
+        signature = (provider, model, llm_language)
         if self._llm_bridge is None or self._llm_bridge_signature != signature:
             from scatelier.engine.llm_bridge import LLMBridge
             self._llm_bridge = LLMBridge(
                 provider=provider,
+                model=model,
                 api_key=api_key,
                 llm_language=llm_language,
             )
@@ -1325,39 +1340,44 @@ class MainWindow(QMainWindow):
         if self._context:
             self._llm_bridge.load_context(self._context)
 
-        local = local or self._llm_bridge.local_response(text)
+        page = self._get_current_page_key()
+        self._llm_bridge.ctx.focused_step = self._module_id_for_page_key(page) or ""
+        local = self._llm_bridge.local_response(text)
         if local is not None:
-            self._handle_agent_response(local)
+            self._handle_agent_response(local, local=True)
             return
 
-        from scatelier.engine.modules.s20_llm import PROVIDERS
-        cfg = PROVIDERS.get(provider, {})
-        env_key = cfg.get("env_key", "")
-        if provider != "ollama" and not api_key:
-            import os
-            if env_key and not os.environ.get(env_key, ""):
-                self._llm_panel.show_error(
-                    f"{t('Missing API key for selected LLM provider')}: {provider}. "
-                    f"{t('Set it on Home or in the provider environment variable')}: {env_key}\n\n"
-                    f"基础知识、下一步建议和简单运行指令仍可离线使用。"
-                )
-                return
+        self._send_to_model(self._llm_bridge, text)
 
-        class LLMThread(QThread):
-            reply_ready = Signal(object, str)  # AgentResponse or text, error_or_empty
-            def __init__(self, bridge, message):
-                super().__init__()
-                self.bridge = bridge
-                self.message = message
-            def run(self):
-                try:
-                    reply = self.bridge.respond(self.message)
-                    self.reply_ready.emit(reply, "")
-                except Exception as e:
-                    self.reply_ready.emit(None, str(e))
+    def _project_revision(self):
+        ctx = self._context
+        return (id(ctx), ctx.active_branch, ctx.revision) if ctx else None
 
-        self._llm_thread = LLMThread(self._llm_bridge, text)
-        self._llm_thread.reply_ready.connect(self._on_llm_reply)
+    def _test_connection(self):
+        from scatelier.engine.llm_bridge import LLMBridge
+
+        settings = self._llm_settings()
+        bridge = LLMBridge(provider=settings["provider"], model=settings["model"], api_key=settings["api_key"])
+        self._send_to_model(bridge)
+
+    def _send_to_model(self, bridge, message=None):
+        from scatelier.engine.preflight import check_llm_readiness
+        from scatelier.gui.workers import AssistantWorker
+
+        home = self._pages["home"]
+        ready, detail = check_llm_readiness(bridge.provider, bridge.api_key)
+        if self.operation_in_progress() or self._llm_thread is not None:
+            ready, detail = False, t("An analysis is already running.")
+        if not ready:
+            if message is None:
+                home.connection_notice(detail)
+            else:
+                self._llm_panel.show_error(detail)
+            return
+        if message is None:
+            home.connection_notice(t("Checking model response..."), busy=True)
+        self._llm_thread = AssistantWorker(bridge, message, self._project_revision())
+        self._llm_thread.finished.connect(self._on_llm_reply)
         self._llm_thread.start()
 
     def _explain_current(self, step=""):
@@ -1379,20 +1399,36 @@ class MainWindow(QMainWindow):
             if (view is not None and view.isVisible() and view.data is self._context.adata
                     and view.gene and view.expression is not None):
                 highlight = (view.gene, view.expression)
+        if step == "overview" or (not step and page == "home"):
+            from scatelier.engine.shared.project_insights import interpret_project, project_insights
+            if step == "overview" or project_insights(self._context):
+                self._llm_panel.show_response(interpret_project(self._context), local=True)
+                return
         text = explain_step(self._context, step, highlight=highlight)
         self._llm_panel.show_response(text, local=True)
 
-    def _on_llm_reply(self, response, error: str):
-        """Handle LLM response from background thread."""
+    @Slot()
+    def _on_llm_reply(self):
         worker = self.sender()
-        if worker is not None and getattr(worker, "bridge", None) is not self._llm_bridge:
+        if worker is not self._llm_thread:
             return
-        if error:
-            self._llm_panel.show_error(error)
+        self._llm_thread = None
+        worker.deleteLater()
+        if worker.message is None:
+            self._pages["home"].connection_notice(worker.error or t("Connected. Structured reply verified."))
             return
-        self._handle_agent_response(response)
+        if worker.bridge is not self._llm_bridge:
+            return
+        if self._project_revision() != worker.revision or self._active_workers():
+            self._llm_bridge.reset()
+            self._llm_panel.show_error(t("Project changed. Ask again using the current results."))
+            return
+        if worker.error:
+            self._llm_panel.show_error(worker.error)
+            return
+        self._handle_agent_response(worker.response)
 
-    def _handle_agent_response(self, response):
+    def _handle_agent_response(self, response, *, local=False):
         from scatelier.engine.agent import AgentResponse
 
         if isinstance(response, str):
@@ -1401,8 +1437,8 @@ class MainWindow(QMainWindow):
         if not isinstance(response, AgentResponse):
             self._llm_panel.show_error("Empty assistant response")
             return
-        if response.reply and not (response.action and response.action.skill == "explain_results"):
-            self._llm_panel.show_response(response.reply)
+        if response.reply and not (response.action and response.action.skill in {"explain_results", "project_insights"}):
+            self._llm_panel.show_response(response.reply, local=local)
         if response.action:
             self._handle_agent_action(response.action)
 
@@ -1412,6 +1448,9 @@ class MainWindow(QMainWindow):
         )
 
         if action.action == "skill":
+            if action.skill == "project_insights":
+                self._explain_current("overview")
+                return
             if action.skill == "explain_results":
                 self._explain_current(action.arguments.get("step", ""))
                 return
@@ -1436,7 +1475,7 @@ class MainWindow(QMainWindow):
             if self._llm_bridge and self._context:
                 self._llm_bridge.load_context(self._context)
             result = run_agent_skill(action, self._llm_bridge.ctx if self._llm_bridge else None)
-            self._llm_panel.show_response(result)
+            self._llm_panel.show_response(result, local=True)
             return
 
         if action.action != "execute_plan":
@@ -1558,6 +1597,7 @@ class MainWindow(QMainWindow):
         if self._llm_bridge and self._context:
             self._llm_bridge.load_context(self._context)
         self._llm_panel.show_response((t("AI plan stopped.") if stopped else t("AI plan completed.")) + " " + summary)
+        self._preview_insight()
 
     @property
     def context(self) -> Optional[AnalysisContext]:

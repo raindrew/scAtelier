@@ -281,20 +281,25 @@ def single_cell_basics(topic: str = "") -> str:
 
 def assistant_capabilities() -> str:
     """Explain what the built-in assistant can and cannot do."""
-    return """## scAtelier AI Assistant
+    from scatelier.engine.shared.i18n import get_language
 
-I can help in two layers:
-
-- **Offline, no API key required:** explain single-cell concepts, summarize project state, suggest next steps, generate basic reports/citations, and convert simple natural-language requests into confirmed scAtelier module plans.
-- **With an LLM provider/API key:** reason over richer user requests, choose parameters, interpret results in context, and draft analysis narratives.
-
-Guardrails:
-
-- I never run analysis without showing a confirmation plan first.
-- I only execute real scAtelier modules and validated parameters.
-- Missing dependencies are reported before they block the user when possible.
-- Biological annotation remains reviewable: marker evidence and Cell Explorer inspection are part of the workflow.
-"""
+    if get_language() == "zh":
+        return (
+            "离线 (offline)：无需密钥。输入“综合解读”查看发现、局限和验证建议，"
+            "或输入“解释结果”查看当前步骤。\n\n"
+            "模型：在首页设置服务商并测试连接。复杂问题会把问题、近期模型对话和项目摘要发送给所选服务。"
+            "用“问模型：”开头可直接提问，不调用工具。请勿输入敏感信息。\n\n"
+            "执行：例如“运行质控”。只运行通过检查的内置步骤，参数由你确认。"
+            "模型的解释不是实测结果，请核对原始证据。"
+        )
+    return (
+        "Offline: no key needed. Ask for key findings across steps or type /explain for the current result.\n\n"
+        "Model: choose a provider on Home and test the connection. Complex questions send your question, "
+        "recent model turns and a project summary to that provider. Use /ask for a read-only answer. "
+        "Do not enter sensitive data.\n\n"
+        "Actions: try ‘Run QC’. Only validated modules and parameters can run, after your confirmation. "
+        "Check model interpretations against measured results."
+    )
 
 
 # ===================================================================
