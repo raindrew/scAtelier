@@ -264,6 +264,7 @@ class MainWindow(QMainWindow):
         body.addWidget(self._inspector)
         self._llm_panel = LLMPanel()
         self._llm_panel.message_sent.connect(self._on_llm_message)
+        self._llm_panel.explain_requested.connect(self._explain_current)
         self._llm_panel.visibility_changed.connect(self._sync_assistant)
         self._llm_panel.hide()
         body.addWidget(self._llm_panel)
@@ -903,6 +904,7 @@ class MainWindow(QMainWindow):
         self.project_loaded.emit(self._context)
 
     def _refresh_project_home(self):
+        self._llm_panel._explain_btn.setVisible(self._context is not None)
         self._close_project_action.setEnabled(self._context is not None)
         home = self._pages.get("home")
         if home is not None and hasattr(home, "set_project_context"):
@@ -1169,12 +1171,10 @@ class MainWindow(QMainWindow):
             elif hasattr(current_page, 'set_results'):
                 current_page.set_results(result)
 
-        # Notify LLM panel
         if hasattr(self, '_llm_panel') and self._llm_panel.isVisible():
-            self._llm_panel.update_context_display(
-                sorted(self._context.completed_steps) if self._context else [],
-                [] # cell_types updated separately
-            )
+            module = get_module(module_id)
+            if module:
+                self._llm_panel.update_context_display(t(module.name), status)
 
         self._refresh_nav_status()
         self._refresh_project_home()
@@ -1302,6 +1302,12 @@ class MainWindow(QMainWindow):
             self._llm_panel.show_error(t("An analysis is already running."))
             return
 
+        from scatelier.engine.agent import local_assist
+        local = local_assist(text)
+        if local and local.action and local.action.skill == "explain_results":
+            self._handle_agent_action(local.action)
+            return
+
         settings = self._llm_settings()
         provider = settings.get("provider", "offline")
         api_key = settings.get("api_key", "")
@@ -1319,7 +1325,7 @@ class MainWindow(QMainWindow):
         if self._context:
             self._llm_bridge.load_context(self._context)
 
-        local = self._llm_bridge.local_response(text)
+        local = local or self._llm_bridge.local_response(text)
         if local is not None:
             self._handle_agent_response(local)
             return
@@ -1354,12 +1360,27 @@ class MainWindow(QMainWindow):
         self._llm_thread.reply_ready.connect(self._on_llm_reply)
         self._llm_thread.start()
 
-    def _get_current_step_id(self) -> str:
-        """Get the module_id of the currently displayed page."""
-        item = self._nav_tree.currentItem()
-        if item:
-            return item.data(0, Qt.UserRole)
-        return ""
+    def _explain_current(self, step=""):
+        from scatelier.engine.shared.result_insights import explain_step
+
+        if self.operation_in_progress() or self._gene_delay.isActive():
+            self._llm_panel.show_response(t("An analysis is already running."), local=True)
+            return
+        page = self._get_current_page_key()
+        if not isinstance(step, str):
+            step = "unknown"
+        if not step:
+            step = "s01_load" if page == "setup" else self._module_id_for_page_key(page) or ""
+            if page == "s02_qc" and self._pages[page]._ambient_toggle.isChecked():
+                step = "s02_ambient"
+        highlight = None
+        if step == page == "s08_clustering" and self._context is not None:
+            view = self._pages[page].map_view
+            if (view is not None and view.isVisible() and view.data is self._context.adata
+                    and view.gene and view.expression is not None):
+                highlight = (view.gene, view.expression)
+        text = explain_step(self._context, step, highlight=highlight)
+        self._llm_panel.show_response(text, local=True)
 
     def _on_llm_reply(self, response, error: str):
         """Handle LLM response from background thread."""
@@ -1380,7 +1401,7 @@ class MainWindow(QMainWindow):
         if not isinstance(response, AgentResponse):
             self._llm_panel.show_error("Empty assistant response")
             return
-        if response.reply:
+        if response.reply and not (response.action and response.action.skill == "explain_results"):
             self._llm_panel.show_response(response.reply)
         if response.action:
             self._handle_agent_action(response.action)
@@ -1391,6 +1412,9 @@ class MainWindow(QMainWindow):
         )
 
         if action.action == "skill":
+            if action.skill == "explain_results":
+                self._explain_current(action.arguments.get("step", ""))
+                return
             if action.skill == "search_literature":
                 query = action.arguments.get("query")
                 zh = get_language() == "zh"

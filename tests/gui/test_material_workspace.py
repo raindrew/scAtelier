@@ -29,6 +29,55 @@ def material_window(mini_adata, tmp_path):
     app.processEvents()
 
 
+def test_explain_current_view_without_provider_or_lost_draft(material_window, monkeypatch):
+    window = material_window
+    monkeypatch.setattr(i18n, "_current_language", "en")
+    monkeypatch.setattr(window, "_llm_settings", lambda: pytest.fail("Local interpretation requested a provider"))
+    context = window.context
+    data = context.adata
+    data.X[:, 6] = 0
+    data.X[:20, 6] = 2
+    data.obs["leiden"] = np.arange(data.n_obs) % 2
+    data.obsm["X_umap"] = data.X[:, :2].copy()
+    data.obs["cell_type"] = np.where(np.arange(data.n_obs) < 15, "Type A", "Type B")
+    context.mark_complete("s08_clustering", {"metrics": {"n_clusters": 2}})
+    context.mark_complete("s10_annotation", {"metrics": {"n_cell_types": 2, "unassigned_cells": 0}})
+    context.mark_complete("s02_qc", {"metrics": {"n_flagged": 6, "n_cells_before": 100}})
+    window._update_workflow_tip()
+    window._gene_search.setText("cd3d")
+    QTest.keyClick(window._gene_search, Qt.Key_Return)
+    window._assistant_btn.click()
+    panel = window._llm_panel
+    panel._input.setText("draft")
+    assert panel._explain_btn.isVisible()
+    window.resize(1024, 700)
+    QApplication.processEvents()
+    view = window._pages["s08_clustering"].map_view
+    view.scale.tick_params(labelsize=11)
+    window.resize(1000, 690)
+    QApplication.processEvents()
+    view.canvas.draw()
+    assert view.scale.get_visible() and view.axes.bbox.x1 < view.scale.bbox.x0
+    for tick in view.scale.get_yticklabels():
+        bounds = tick.get_window_extent()
+        assert view.scale.bbox.x1 <= bounds.x0 < bounds.x1 <= view.canvas.figure.bbox.x1
+    QTest.mouseClick(panel._explain_btn, Qt.LeftButton)
+    assert panel._input.text() == "draft"
+    text = panel._chat_display.toPlainText()
+    assert "CD3D > 0: 20/" in text and "Type A: 75.0%" in text and "vs 0.0%" in text
+    panel._input.setText("解释一下质控结果")
+    QTest.keyClick(panel._input, Qt.Key_Return)
+    assert "6 of 100" in panel._chat_display.toPlainText() and panel._explain_btn.isEnabled()
+    window._navigate_to_page("s07_batch")
+    context.mark_complete("s07_assess", {"metrics": {"assessed_cells": 123}})
+    window._pages["s07_batch"]._mode_tabs.setCurrentIndex(1)
+    panel._explain_btn.click()
+    assert "123 cells" in panel._chat_display.toPlainText()
+    assert window._llm_thread is None
+    window._set_context(AnalysisContext(), "Another project")
+    assert "Type A" not in panel._chat_display.toPlainText()
+
+
 def test_live_view_keeps_search_table_and_current_data_in_sync(material_window):
     window = material_window
     data = window.context.adata

@@ -181,52 +181,15 @@ To cite scAtelier itself:
 # Skill: Explain Results
 # ===================================================================
 
-def explain_results(
-    last_step: str = "",
-    last_result: str = "",
-    cell_types: list[str] = None,
-    n_clusters: int = 0,
-) -> str:
-    """Generate a plain-language explanation of the most recent analysis result.
+def explain_results(interpretations=None, step="") -> str:
+    """Read a locally prepared interpretation, never numbers supplied in a prompt."""
+    from scatelier.engine.shared.i18n import get_language
 
-    This is a structured template that the LLM can expand upon.
-    """
-    cell_types = cell_types or []
-
-    context = f"The most recent analysis step was '{last_step}'."
-
-    if "cluster" in last_step.lower():
-        context += (
-            f"\n\nClustering identified {n_clusters} cell clusters. "
-            f"These clusters represent transcriptionally distinct cell populations. "
-            f"The next step is typically marker gene detection (S09) followed by "
-            f"cell type annotation (S10) to assign biological identities to each cluster."
-        )
-
-    elif "annotation" in last_step.lower() or "annot" in last_step.lower():
-        context += (
-            f"\n\nCell type annotation identified {len(cell_types)} distinct cell types: "
-            f"{', '.join(cell_types[:10])}. "
-            f"Each cell type was assigned based on the expression of canonical marker genes."
-        )
-
-    elif "deg" in last_step.lower():
-        context += (
-            "\n\nDifferential expression analysis identified genes that are "
-            "significantly up- or down-regulated between conditions. "
-            "The top DEGs can provide insights into biological pathways and "
-            "potential therapeutic targets."
-        )
-
-    elif "gsea" in last_step.lower():
-        context += (
-            "\n\nGene set enrichment analysis identified biological pathways "
-            "associated with the differentially expressed genes. "
-            "Significant pathways (FDR < 0.25) may indicate activated or "
-            "suppressed biological processes."
-        )
-
-    return context
+    if isinstance(step, str) and step in (interpretations or {}):
+        return interpretations[step]
+    if get_language() == "zh":
+        return "请打开有当前结果的分析页面，再解读该步骤。"
+    return "Open an analysis page with a current result to interpret that step."
 
 
 # ===================================================================

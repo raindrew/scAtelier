@@ -272,6 +272,7 @@ When a built-in skill should be used, include one JSON block exactly like this:
 ```
 
 Supported skills: search_literature, generate_report, generate_citations, explain_results, suggest_next, single_cell_basics, assistant_capabilities, project_status, review_results.
+For interpretation, use explain_results with only the requested module ID as "step" (omit for current page). Do not supply findings or counts.
 Use review_results for a local evidence review. Confirm donor and condition columns and pairing with the user; never infer independence from cell or library counts. Review QC and competing labels before interpretation.
 If the user only asks a question, answer normally without JSON.
 """
@@ -310,16 +311,39 @@ def parse_user_slash_command(text: str) -> Optional[AgentAction]:
         return AgentAction("skill", skill="review_results", arguments={})
     if skill in {"project_status", "status", "项目状态"}:
         return AgentAction("skill", skill="project_status", arguments={})
-    if skill in {"generate_report", "generate_citations", "explain_results", "suggest_next"}:
+    if skill in {"explain", "explain_results", "解读"}:
+        return _interpretation_action(query.lower(), explicit=True)
+    if skill in {"generate_report", "generate_citations", "suggest_next"}:
         return AgentAction("skill", skill=skill, arguments={})
     return None
+
+
+def _interpretation_action(query, *, explicit=False):
+    extras = [
+        (("ambient", "环境"), ["s02_ambient"]),
+        (("proportion", "细胞比例", "细胞类型比例"), ["s13_deg"]),
+        (("模块评分", "基因集评分", "基因评分", "module score", "gene score"), ["s11_modules"]),
+        (("gene panel", "基因面板", "基因表达图"), ["s15_genepanel"]),
+        (("differential expression", "compare groups", "组间比较"), ["s13_deg"]),
+        (("knockout", "敲除"), ["s18_knk"]),
+        (("导入", "load data"), ["s01_load"]),
+    ]
+    step = ""
+    for aliases, ids in extras + LOCAL_STEP_KEYWORDS:
+        if query in ids or (len(ids) == 1 and any(term in query for term in aliases)):
+            step = query if query in ids else ids[0]
+            break
+    if explicit and query and not step:
+        step = query
+    return AgentAction("skill", skill="explain_results", arguments={"step": step})
 
 
 def local_assist(text: str, agent_context: Any = None) -> Optional[AgentResponse]:
     """Handle simple beginner requests without requiring an external LLM."""
     slash = parse_user_slash_command(text)
     if slash:
-        return AgentResponse(reply=_default_action_reply(slash), action=slash, raw=text)
+        reply = "" if slash.skill == "explain_results" else _default_action_reply(slash)
+        return AgentResponse(reply=reply, action=slash, raw=text)
 
     lowered = text.lower().strip()
     if any(term in lowered for term in (
@@ -331,6 +355,11 @@ def local_assist(text: str, agent_context: Any = None) -> Optional[AgentResponse
         "过滤", "质控", "未分配", "双细胞", "异常", "unknown", "qc", "filtered", "doublet", "unassigned",
     ))):
         return AgentResponse(reply="", action=AgentAction("skill", skill="review_results", arguments={}), raw=text)
+    if (any(k in lowered for k in ("结果", "这张图", "result", "output"))
+            and any(k in lowered for k in ("解读", "解释", "怎么看", "意味着", "说明什么", "什么意思",
+                                            "怎么理解", "interpret", "explain", "mean"))
+            and not _looks_like_run_request(lowered)):
+        return AgentResponse(reply="", action=_interpretation_action(lowered), raw=text)
     if _looks_like_capability_question(lowered):
         action = AgentAction("skill", skill="assistant_capabilities", arguments={})
         return AgentResponse(reply=_default_action_reply(action), action=action, raw=text)
@@ -573,6 +602,9 @@ def run_agent_skill(action: AgentAction, agent_context: Any = None) -> str:
     if action.skill not in SKILL_HANDLERS:
         return f"Unsupported skill: {action.skill}"
     args = dict(action.arguments or {})
+    if action.skill == "explain_results":
+        step = args.get("step") or getattr(agent_context, "latest_step", "")
+        return SKILL_HANDLERS[action.skill](getattr(agent_context, "interpretations", {}), step)
     if agent_context is not None:
         if action.skill == "generate_report":
             args.setdefault("project_name", getattr(agent_context, "project_name", ""))
@@ -581,11 +613,6 @@ def run_agent_skill(action: AgentAction, agent_context: Any = None) -> str:
             args.setdefault("n_genes", getattr(agent_context, "n_genes", 0))
             args.setdefault("cell_types", getattr(agent_context, "cell_types", []))
             args.setdefault("step_results", getattr(agent_context, "step_results", {}))
-        elif action.skill == "explain_results":
-            completed = list(getattr(agent_context, "completed_steps", []) or [])
-            args.setdefault("last_step", completed[-1] if completed else "")
-            args.setdefault("last_result", getattr(agent_context, "last_result", ""))
-            args.setdefault("cell_types", getattr(agent_context, "cell_types", []))
         elif action.skill == "suggest_next":
             args["completed_steps"] = getattr(agent_context, "completed_steps", [])
             args["input_profile"] = getattr(agent_context, "input_profile", {})
@@ -601,7 +628,7 @@ def run_agent_skill(action: AgentAction, agent_context: Any = None) -> str:
             args.setdefault("obs_columns", getattr(agent_context, "obs_columns", []))
             args.setdefault("step_results", getattr(agent_context, "step_results", {}))
     handler = SKILL_HANDLERS[action.skill]
-    if action.skill in {"suggest_next", "explain_results"} and notes:
+    if action.skill == "suggest_next" and notes:
         return "\n".join(f"- {line}" for line in notes) + "\n\n" + handler(**args)
     return handler(**args)
 

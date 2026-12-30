@@ -80,6 +80,7 @@ class EmbeddingView(QWidget):
             self.canvas = FigureCanvasQTAgg(figure)
             self.axes = figure.add_axes((.035, .045, .93, .92))
             self.scale = figure.add_axes((.88, .19, .024, .56), visible=False)
+            self.canvas.mpl_connect("resize_event", self._layout_scale)
             self.stack.addWidget(self.canvas)
         self.table = QTableWidget()
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -311,6 +312,19 @@ class EmbeddingView(QWidget):
                 self.table.setItem(i, col, item)
         self.table.resizeRowsToContents()
 
+    def _layout_scale(self, event=None):
+        # Reserve logical pixels for tick labels when the assistant narrows the map.
+        if self.scale.get_visible():
+            width = max(180, self.canvas.width())
+            renderer = self.canvas.get_renderer()
+            labels = self.scale.get_yticklabels()
+            extent = max((label.get_window_extent(renderer).width for label in labels), default=0)
+            right = max(42, extent / self.canvas.device_pixel_ratio + 24)
+            self.axes.set_position((.015, .045, max(.25, .985 - (right + 30) / width), .92))
+            self.scale.set_position((1 - (right + 10) / width, .19, 10 / width, .56))
+        else:
+            self.axes.set_position((.035, .045, .93, .92))
+
     def draw_map(self):
         if self.stack.currentIndex() != 0:
             return
@@ -328,7 +342,6 @@ class EmbeddingView(QWidget):
         ax.clear()
         colorbar = self.positive is not None and self.positive.any()
         self.scale.set_visible(bool(colorbar))
-        ax.set_position((.015, .045, .83, .92) if colorbar else (.035, .045, .93, .92))
         ax.set_axis_off()
         ax.set_aspect("equal", adjustable="box")
         ax.margins(.075)
@@ -342,7 +355,7 @@ class EmbeddingView(QWidget):
                 rgba[keep] = cmap(norm(self.expression[keep]))
                 self.scale.clear()
                 self.canvas.figure.colorbar(ScalarMappable(norm, cmap), cax=self.scale)
-                self.scale.yaxis.set_ticks_position("left")
+                self.scale.yaxis.set_ticks_position("right")
                 self.scale.set_title(units, fontsize=8)
                 self.scale.tick_params(labelsize=8)
                 order = np.argsort(np.where(keep, self.expression, 0), kind="stable")
@@ -350,6 +363,7 @@ class EmbeddingView(QWidget):
                 order = np.argsort(keep, kind="stable")
         else:
             order = slice(None)
+        self._layout_scale()
         rgba[:, 3] *= alpha
         x, y = self.coords[order].T
         ax.scatter(x, y, c=rgba[order], s=(size * 72 / self.canvas.logicalDpiX()) ** 2, edgecolors="none")

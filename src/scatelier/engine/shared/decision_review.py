@@ -109,6 +109,8 @@ def plan_warnings(data, module, params):
 
 def review_project(context):
     """Read only current-step evidence; prior successes can survive failed retries."""
+    from .result_insights import result_available
+
     data = getattr(context, "adata", None)
     if data is None:
         return []
@@ -116,7 +118,7 @@ def review_project(context):
     results = context.step_results
 
     def evidence(key):
-        if context.step_status(key) in {"success", "warning"}:
+        if result_available(context, key):
             return results.get(key, {}).get("artifacts") or {}
         return {}
 

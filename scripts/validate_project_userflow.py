@@ -416,6 +416,28 @@ def main():
                     assert len(view.axes.texts) == len(view.names)
             QTest.qWait(100)
             window.grab().save(str(output / "gene.png"))
+            window._assistant_btn.click()
+            app.processEvents()
+            panel = window._llm_panel
+            assert panel._explain_btn.isVisible()
+            QTest.mouseClick(panel._explain_btn, Qt.LeftButton)
+            app.processEvents()
+            insight = panel._chat_display.toPlainText()
+            assert f"{gene} > 0" in insight and f"{expected.sum():,}/{np.isfinite(values).sum():,}" in insight
+            if "cell_type" in data.obs and expected.any():
+                top = data.obs.loc[expected, "cell_type"].astype("string").fillna("Unknown").value_counts()
+                assert f"{top.index[0]} {top.iloc[0]:,}" in insight
+                other = np.isfinite(values) & ~expected
+                if other.any() and top.index[0] != "Unknown":
+                    labels = data.obs["cell_type"].astype("string").fillna("Unknown").to_numpy()
+                    for mask in (expected, other):
+                        count = np.sum(labels[mask] == top.index[0])
+                        assert f"{100 * count / mask.sum():.1f}%" in insight
+            assert window._llm_thread is None
+            evidence["local_gene_interpretation"] = True
+            window.grab().save(str(output / "interpretation.png"))
+            window._assistant_btn.click()
+            app.processEvents()
             QTest.mouseClick(page._mode, Qt.LeftButton, pos=page._mode.tabRect(1).center())
             app.processEvents()
             assert view.table.isVisible()
