@@ -61,11 +61,11 @@ class AgentContext:
     def provider_summary(self):
         """Allowlist counts and local interpretations; never serialize arbitrary project text."""
         from .registry import list_modules
+        from .shared.input_profile import public_profile
 
         keys = {module.module_id for module in list_modules()} - {"s20_llm"}
         focus = self.focused_step if self.focused_step in keys else ""
         latest = self.latest_step if self.latest_step in keys else ""
-        from .shared.input_profile import public_profile
         return {
             "cells": self.n_cells, "genes": self.n_genes,
             "input_profile": public_profile(self.input_profile),
@@ -250,7 +250,7 @@ class LLMBridge:
 
     def respond(self, user_message: str) -> AgentResponse:
         """Return a parsed assistant response with optional structured action."""
-        from .assistant_harness import ProviderError, looks_like_credential
+        from .assistant_harness import ProviderError, check_qc_intent, looks_like_credential
         if looks_like_credential(user_message):
             raise ProviderError("credential")
         local = self.local_response(user_message)
@@ -263,6 +263,8 @@ class LLMBridge:
             if response.action and (model_question(user_message) is not None or
                                     (response.action.action == "execute_plan" and not permits_plan(user_message))):
                 raise ProviderError("format")
+            if response.action and response.action.action == "execute_plan":
+                check_qc_intent(user_message, response.action.plan)
         except (ValueError, RuntimeError):
             self.ctx.messages.clear()
             raise
@@ -289,8 +291,12 @@ class LLMBridge:
                 "or predict how correction will change the signal. State what is unidentifiable instead."
             )
         history = [] if isolated else self.ctx.messages[-6:]
+        project = {} if isolated else self.ctx.provider_summary()
+        if not any(project.values()):
+            project = {}
+            system_prompt += "\nNo project evidence was supplied. Do not infer a project state from this."
         prompt = json.dumps({
-            "recorded_project": {} if isolated else self.ctx.provider_summary(),
+            "recorded_project": project,
             "previous_turns": [{"role": turn.role, "text": turn.content[:1000]} for turn in history],
             "question": user_message,
         }, ensure_ascii=False)

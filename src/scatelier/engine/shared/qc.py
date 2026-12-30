@@ -115,6 +115,15 @@ def _protection_masks(obs, indices, limits, overrides, adaptive_lower, mt_review
     return supported & (low_counts | low_genes), supported & (mt <= mt_review_cap)
 
 
+def rna_ceilings(params):
+    """Hard RNA ceilings before any additional per-sample adaptation."""
+    if not params.get("cap_high_rna", True):
+        return None, None
+    fixed = params.get("qc_method", "adaptive") in {"manual", "strict_adaptive"}
+    return (float(params.get("max_ncount", 0)) or (50000 if fixed else None),
+            float(params.get("max_nfeature", 0)) or (8100 if fixed else None))
+
+
 def recommend_qc(adata, params):
     """Flag cells within each sample and retain the thresholds and reasons."""
     method = params.get("qc_method", "adaptive")
@@ -132,15 +141,10 @@ def recommend_qc(adata, params):
         raise ValueError("cap_high_rna must be a boolean.")
 
     def limits(settings):
-        def upper(key, default):
-            value = float(settings.get(key, 0))
-            if not cap or (not value and soft):
-                return None
-            return value or default
-
+        counts_max, genes_max = rna_ceilings({**settings, "cap_high_rna": cap, "qc_method": method})
         bounds = {
-            "total_counts": (float(settings.get("min_ncount", 500)), upper("max_ncount", 50000)),
-            "n_genes_by_counts": (float(settings.get("min_nfeature", 200)), upper("max_nfeature", 8100)),
+            "total_counts": (float(settings.get("min_ncount", 500)), counts_max),
+            "n_genes_by_counts": (float(settings.get("min_nfeature", 200)), genes_max),
             "pct_counts_mt": (0.0, float(settings.get("max_mt_percent", 22))),
         }
         if any(not np.isfinite(lo) or lo < 0 or (hi is not None and (not np.isfinite(hi) or lo >= hi))

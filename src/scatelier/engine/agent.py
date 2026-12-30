@@ -63,8 +63,12 @@ SC_RNA_BASICS = {
     ),
     "qc": (
         "QC checks whether cells and genes are reliable enough for analysis. Common "
-        "signals are detected genes per cell, total UMI counts, mitochondrial percent, "
-        "and outlier cells. QC should remove broken cells without erasing real biology."
+        "signals are detected genes per cell, total counts (reads or UMIs depending on assay), mitochondrial percent, "
+        "and outlier cells. QC should remove broken cells without erasing real biology. "
+        "To disable both RNA upper limits set cap_high_rna=false explicitly. With the cap enabled, "
+        "max_ncount=0 and max_nfeature=0 select defaults, NOT off. Manual and strict modes default "
+        "to 50000 counts and 8100 genes. Manual mode does not use MAD thresholds. "
+        "Non-integer values do not identify a transformation or software. Verify provenance."
     ),
     "doublet": (
         "Doublets are droplets containing two or more cells. They can create fake hybrid "
@@ -263,6 +267,11 @@ The input profile is a preview, not proof of raw counts. 'unchecked' does not ce
 Respect the assay, units and reference species; do not silently convert derived values into counts.
 For quantitative claims separate observed, unresolved and excluded cells. State assumptions for bounds,
 check arithmetic and distinguish cell weighting from biological-unit weighting.
+Equal group sizes suffice for equal pooled and unweighted proportions. Unequal sizes alone do not predict
+the direction or even existence of a difference. More overlap means a smaller union for fixed margins.
+Do not assume donor pairing, treatments, raw counts or preprocessing software. Never recommend formal
+count inference from inverted TPM or sums of transformed expression. Without a verified design and scale,
+restrict alternatives to descriptive checks. Missing replication is not itself perfect confounding.
 """
     catalog = build_dynamic_module_catalog(include_advanced=True)
     basics = build_single_cell_basics()
@@ -604,6 +613,11 @@ def validate_agent_plan(action: AgentAction, context: Any) -> PlanValidation:
         if has_loaded_data and not will_load_data and step.module_id in {"s07_batch", "s13_deg"}:
             from scatelier.engine.shared.decision_review import plan_warnings
             warnings.extend(plan_warnings(context.adata, step.module_id, step.params))
+        if has_loaded_data and not will_load_data and step.module_id in {"s02_qc", "s03_doublets"}:
+            load = getattr(context, "step_results", {}).get("s01_load", {})
+            profile = load.get("artifacts", {}).get("input_profile", {})
+            if profile.get("counts") in {"non_counts", "unavailable"}:
+                errors.append(t("QC needs raw counts in X or layers['counts']."))
         if has_loaded_data and not will_load_data and step.module_id == "s10_annotation":
             from scatelier.engine.shared.input_profile import reference_error
             error = reference_error(context.adata, step.params.get("method"))
@@ -659,6 +673,14 @@ def format_plan_for_confirmation(validation: PlanValidation) -> str:
         module = get_module(step.module_id)
         name = getattr(module, "name", step.module_id) if module else step.module_id
         lines.append(f"{i}. {name} ({step.module_id})")
+        if step.module_id == "s02_qc":
+            from scatelier.engine.shared.qc import rna_ceilings
+            limits = rna_ceilings(step.params)
+            values = [f"{n:,.0f}" if n is not None else ("无" if zh else "none") for n in limits]
+            lines.append((f"   RNA 硬上限（全局）：总计数 {values[0]}，基因数 {values[1]}" if zh else
+                          f"   Global RNA caps: counts {values[0]}, genes {values[1]}"))
+            if step.params.get("samples"):
+                lines.append("   请核对各文库的单独设置。" if zh else "   Review any per-library overrides.")
         if step.reason:
             lines.append(f"   {'原因' if zh else 'Reason'}: {step.reason}")
         if step.params:

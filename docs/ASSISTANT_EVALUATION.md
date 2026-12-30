@@ -1,5 +1,8 @@
 # Scientific assistant evaluation · 科研助手评测
 
+For the separate held-out, paired DeepSeek/Kimi evaluation see
+[Cross-study cases / 跨研究盲测](ASSISTANT_TRANSFER.md). Do not pool scores.
+
 The versioned [question set](../scripts/assistant_v1.json) has six interpretation,
 four decision and two execution cases in English and Chinese. Freeze the suite,
 code revision and PBMC profile before the first request. Changing a question or

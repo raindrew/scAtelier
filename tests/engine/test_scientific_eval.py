@@ -90,7 +90,9 @@ def test_public_suite_refuses_out_of_scope_payloads():
         body = {"model": bench.MODEL, "messages": [{"content": json.dumps(payload)}]}
         bench.request_guard(httpx.Request("POST", url, json=body), item, "test-credential")
     check(turn)
+    check({**turn, "recorded_project": {"input_profile": {"assay": "plate"}}})
     for payload in ({**turn, "previous_turns": ["private"]}, {**turn, "question": "unregistered"},
+                    {**turn, "recorded_project": {"input_profile": {"assay": "private"}}},
                     {**turn, "recorded_project": {"metadata": "private"}},
                     {**turn, "recorded_project": {"review": str(Path("/") / "Volumes" / "dataset" / "file")}},
                     {**turn, "recorded_project": {"review": "ACGTACGTACGTACGT-1"}}):
