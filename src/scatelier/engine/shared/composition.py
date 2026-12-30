@@ -135,7 +135,8 @@ def compare_composition(design, n_resamples=9999, seed=0):
         "exact": partitions <= n_resamples, "seed": seed,
         "confidence_interval": "2000 donor-bootstrap resamples; percentile 95%; paired resampling when paired",
         "effect_direction": "group1 minus group2; percentage points", "fdr": "Benjamini-Hochberg across present cell types",
-        "denominator": "All labeled cells within each retained biological donor/condition; technical captures pooled"}
+        "denominator": "All cells within each retained biological donor/condition, including literal Unknown labels "
+                       "when present; technical captures pooled"}
     return table, audit
 
 

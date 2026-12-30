@@ -25,6 +25,7 @@ from scatelier.gui.widgets.controls import NoWheelComboBox
 from scatelier.gui.appearance import GlassSurface, WorkspaceBackground
 from scatelier.gui.widgets.chrome import icon
 from scatelier.engine.shared.i18n import t
+from scatelier.engine.shared.expression import expression_masks
 from scatelier.engine.shared.annotation_state import annotation_names, cluster_basis, markers_are_current
 
 CLUSTER_COLUMNS = ("leiden_reference", "leiden", "leiden_harmony_r0p8", "louvain", "cell_type", "lineage_final", "annotation")
@@ -45,6 +46,18 @@ def gene_index(data):
     ambiguous = {alias for alias, genes in matches.items() if len(genes) != 1}
     lookup = {alias: next(iter(genes)) for alias, genes in matches.items() if len(genes) == 1}
     return lookup, ambiguous
+
+
+def expression_caption(gene, finite, positive):
+    total = int(finite.sum())
+    if not total:
+        return t("{gene}: no valid readings").format(gene=gene)
+    n = int(positive.sum())
+    text = t("{gene}: {n}/{total} positive ({pct}%)").format(
+        gene=gene, n=f"{n:,}", total=f"{total:,}", pct=f"{100*n/total:.1f}")
+    if total < finite.size:
+        text += " · " + t("{n} missing").format(n=f"{finite.size-total:,}")
+    return text
 
 
 def label_counts(data, mask, key="cell_type", limit=3):
@@ -573,7 +586,7 @@ class CellExplorer(QWidget):
         expr = self._gene_expression(self._current_gene) if expression is None else expression
         self._expression = expr
         self._expression_gene = self._current_gene
-        positive = np.isfinite(expr) & (expr > 0)
+        finite, positive = expression_masks(expr)
         self._expression_positive_mask = positive
 
         if self._use_webgl():
@@ -591,7 +604,6 @@ class CellExplorer(QWidget):
         )
 
         n_positive = int(positive.sum())
-        pct_positive = n_positive / max(len(expr), 1) * 100
         cmap = colormaps.get_cmap('YlOrRd')
         if n_positive:
             expr_pos = expr[positive]
@@ -624,8 +636,7 @@ class CellExplorer(QWidget):
         self._ax.set_xticks([])
         self._ax.set_yticks([])
         self._ax.set_title(
-            t("{gene}: {cells} expressing cells ({percent}%)").format(
-                gene=self._gene_display_name(), cells=f"{n_positive:,}", percent=f"{pct_positive:.1f}"),
+            expression_caption(self._gene_display_name(), finite, positive),
             color='#1d1d1f', fontsize=12,
         )
         self._finish_plot(limits)
@@ -695,13 +706,12 @@ class CellExplorer(QWidget):
             self._cluster_codes = pd.Categorical(self._cluster_labels, categories=self._unique_clusters).codes
         codes = self._cluster_codes
         n_groups = len(self._unique_clusters)
-        finite = np.isfinite(expr)
-        totals = np.bincount(codes, minlength=n_groups)
+        finite, positive = expression_masks(expr)
         valid = np.bincount(codes[finite], minlength=n_groups)
         sums = np.bincount(codes[finite], weights=expr[finite], minlength=n_groups)
-        positives = np.bincount(codes[finite & (expr > 0)], minlength=n_groups)
-        stats = [(str(label), float(sums[i] / valid[i]), float(positives[i] / totals[i] * 100), int(totals[i]))
-                 for i, label in enumerate(self._unique_clusters) if totals[i] and valid[i]]
+        positives = np.bincount(codes[positive], minlength=n_groups)
+        stats = [(str(label), float(sums[i] / valid[i]), float(positives[i] / valid[i] * 100), int(valid[i]))
+                 for i, label in enumerate(self._unique_clusters) if valid[i]]
         stats.sort(key=lambda x: (x[1], x[2]), reverse=True)
         return stats
 
@@ -722,21 +732,19 @@ class CellExplorer(QWidget):
         self._express_hint.show()
         stats = self._expression_cluster_stats(expr)
         top = [s for s in stats if s[1] > 0][:3]
-        n_positive = int((np.isfinite(expr) & (expr > 0)).sum())
-        pct_positive = n_positive / max(len(expr), 1) * 100
+        finite, positive = expression_masks(expr)
+        caption = expression_caption(self._gene_display_name(), finite, positive)
         if not top:
-            message = t("{gene}: no detected expression").format(gene=self._gene_display_name())
-            self._status_bar.setText(message)
+            message = (t("{gene}: no detected expression").format(gene=self._gene_display_name())
+                       if finite.any() and not positive.any() else caption)
+            self._status_bar.setText(caption)
             self._express_hint.setText(message)
             return
         top_text = "; ".join(t("Cluster {cluster}: mean {mean}, {percent}%+").format(
             cluster=cl, mean=f"{mean:.2f}", percent=f"{pct:.0f}") for cl, mean, pct, _n in top)
-        self._status_bar.setText(
-            t("{gene}: {cells} expressing cells ({percent}%)").format(
-                gene=self._gene_display_name(), cells=f"{n_positive:,}", percent=f"{pct_positive:.1f}") + " | " + top_text
-        )
+        self._status_bar.setText(caption + " | " + top_text)
         best = top[0]
-        evidence = label_counts(self._adata, np.isfinite(expr) & (expr > 0))
+        evidence = label_counts(self._adata, positive)
         self._express_hint.setText(
             t("{gene} strongest in Cluster {cluster} (mean={mean}, {percent}% expressing).").format(
                 gene=self._gene_display_name(), cluster=best[0], mean=f"{best[1]:.2f}", percent=f"{best[2]:.0f}")

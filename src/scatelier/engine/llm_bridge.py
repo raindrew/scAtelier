@@ -11,15 +11,16 @@ import json
 
 from scatelier.engine.agent import (
     AgentResponse, build_agent_system_prompt, local_assist, model_question, parse_agent_response, permits_plan,
+    standalone_hypothesis,
 )
 
 # ===================================================================
 # System Prompt — the LLM's knowledge of scAtelier
 # ===================================================================
 
-def build_system_prompt(llm_language: str = "en") -> str:
+def build_system_prompt(llm_language: str = "en", *, read_only: bool = False) -> str:
     """Build the current software-aware prompt for the LLM."""
-    return build_agent_system_prompt(llm_language)
+    return build_agent_system_prompt(llm_language, read_only=read_only)
 
 
 # ===================================================================
@@ -247,6 +248,9 @@ class LLMBridge:
 
     def respond(self, user_message: str) -> AgentResponse:
         """Return a parsed assistant response with optional structured action."""
+        from .assistant_harness import ProviderError, looks_like_credential
+        if looks_like_credential(user_message):
+            raise ProviderError("credential")
         local = self.local_response(user_message)
         if local is not None:
             return local
@@ -256,11 +260,13 @@ class LLMBridge:
             response = parse_agent_response(reply)
             if response.action and (model_question(user_message) is not None or
                                     (response.action.action == "execute_plan" and not permits_plan(user_message))):
-                from .assistant_harness import ProviderError
                 raise ProviderError("format")
         except (ValueError, RuntimeError):
             self.ctx.messages.clear()
             raise
+        if not response.action:
+            from .assistant_harness import interpretation_caution
+            response.local_caution = interpretation_caution(user_message, response.reply)
         return response
 
     def chat(self, user_message: str) -> str:
@@ -271,12 +277,19 @@ class LLMBridge:
             user_message = direct
         if not user_message.strip() or len(user_message) > 6000:
             raise ProviderError("invalid")
-        system_prompt = build_system_prompt(self.llm_language)
-        if direct is not None:
-            system_prompt += "\nThis turn is read-only. Answer in prose only. No actions, plans or skill calls."
+        isolated = direct is not None and standalone_hypothesis(user_message)
+        system_prompt = build_system_prompt(self.llm_language, read_only=direct is not None)
+        if isolated:
+            system_prompt += (
+                "\nThis is a hypothetical design, not a project review. Use only the stated assumptions. "
+                "Do not speculate about project status. Give a concise decision, its reason and the requested "
+                "design change. A risk is not a predicted outcome: do not infer a probability of significance "
+                "or predict how correction will change the signal. State what is unidentifiable instead."
+            )
+        history = [] if isolated else self.ctx.messages[-6:]
         prompt = json.dumps({
-            "recorded_project": self.ctx.provider_summary(),
-            "previous_turns": [{"role": turn.role, "text": turn.content[:1000]} for turn in self.ctx.messages[-6:]],
+            "recorded_project": {} if isolated else self.ctx.provider_summary(),
+            "previous_turns": [{"role": turn.role, "text": turn.content[:1000]} for turn in history],
             "question": user_message,
         }, ensure_ascii=False)
 

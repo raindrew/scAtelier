@@ -878,7 +878,8 @@
       ],
       "required_by": [
         "anthropic",
-        "openai"
+        "openai",
+        "scatelier"
       ],
       "issues": []
     },
@@ -2015,18 +2016,18 @@
     {
       "name": "pyarrow",
       "status": "installed",
-      "version": "24.0.0",
+      "version": "26.0.1",
       "license_expression": "Apache-2.0",
       "license": "Apache-2.0",
       "license_classifiers": [],
       "license_files": [
         {
-          "path": "pyarrow-24.0.0.dist-info/licenses/LICENSE.txt",
-          "sha256": "d1c981370f1ffd4edcdd2fb3565c8939cc40c75e24e1f92d581d04e54f0dff81",
-          "bytes": 112295
+          "path": "pyarrow-26.0.1.dist-info/licenses/LICENSE.txt",
+          "sha256": "cd03925a27219d326d622609fbcae6567279af8b8885c33d5969a9e4ef5d7525",
+          "bytes": 110383
         },
         {
-          "path": "pyarrow-24.0.0.dist-info/licenses/NOTICE.txt",
+          "path": "pyarrow-26.0.1.dist-info/licenses/NOTICE.txt",
           "sha256": "afd895d61a00101f6d5a41cf518c83865d815e8109e956f512a0ce4ea9738c06",
           "bytes": 2916
         }

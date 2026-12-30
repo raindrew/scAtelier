@@ -37,6 +37,9 @@ The automatic summary uses recorded aggregates, including short numeric mixed
 cluster IDs, not the count matrix, barcodes, project name, free-text logs, file
 paths, metadata columns or cell labels. Your own messages and previous replies
 can still include such information. Even aggregates can reveal study details.
+The chat input rejects some common credential formats before displaying them.
+This cannot recognize every secret. Enter keys only in the Home settings key
+field and rotate any key exposed in a chat or issue.
 Check the provider, endpoint, retention policy and your study's data-use rules
 first. Do not send identifiable or restricted data. A local Ollama endpoint
 does not guarantee that its selected model is actually served offline.
@@ -55,6 +58,13 @@ chat summary limits above do not apply to that step.
 The standard result snapshot retains only its status. Step and retry diagnostics
 are summarized as counts in the snapshot. Never assume that copied
 files, metadata, optional scripts, logs or prior exports are anonymous.
+
+## macOS dependency update (2026-12-30)
+
+The Apple Silicon constraints now pin PyArrow 26.0.1 for
+[GHSA-9v8h-qqgm-4m35](https://github.com/advisories/GHSA-9v8h-qqgm-4m35).
+Existing environments are not patched by a source checkout alone. After
+updating, rerun the macOS installer or update PyArrow in the environment you use.
 
 ## Known dependency advisory (2026-12-29)
 

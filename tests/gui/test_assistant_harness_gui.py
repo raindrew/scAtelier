@@ -74,6 +74,7 @@ def test_model_setup_question_confirm_and_reset(window, monkeypatch):
     window._assistant_btn.click()
     send(window, "Why might clustering differ between donors?")
     assert "Compare donors separately" in window._llm_panel._chat_display.toPlainText()
+    assert "OpenAI" in window._llm_panel._chat_display.toPlainText()
     assert json.loads(calls[1]["prompt"])["recorded_project"]["cells"] == 100
     assert "secret-study" not in calls[1]["prompt"]
     previews = []
@@ -86,6 +87,21 @@ def test_model_setup_question_confirm_and_reset(window, monkeypatch):
     home._llm_provider.setCurrentText("ollama")
     assert home._api_key.isHidden() and not home._api_key.text() and not home._model_name.text()
     assert home._connection_status.isHidden() and not window._llm_panel._chat_display.toPlainText()
+
+
+def test_pasted_credentials_do_not_enter_transcript_or_outgoing_queue(window, monkeypatch):
+    home = window._pages["home"]
+    home._llm_provider.setCurrentText("deepseek")
+    home._api_key.setText("test-placeholder")
+    monkeypatch.setattr(s20_llm, "_call_llm", lambda **kw: pytest.fail("Credential sent"))
+    window._assistant_btn.click()
+    token = "sk-" + "x" * 30
+    sent = []
+    window._llm_panel.message_sent.connect(sent.append)
+    send(window, "问模型：" + token)
+    transcript = window._llm_panel._chat_display.toPlainText()
+    assert not sent and not window._llm_panel._input.text()
+    assert token not in transcript and "Nothing was sent" in transcript
 
 
 def test_overview_is_local_and_does_not_repeat_on_reopening(window, monkeypatch):
@@ -117,6 +133,19 @@ def test_old_response_cannot_act_on_new_revision(window, monkeypatch):
     wait_for_reply(window)
     text = window._llm_panel._chat_display.toPlainText()
     assert "Old response" not in text and "Project changed" in text
+
+
+def test_model_overstatement_gets_separate_local_note(window, monkeypatch):
+    home = window._pages["home"]
+    home._llm_provider.setCurrentText("deepseek")
+    home._api_key.setText("test-placeholder")
+    monkeypatch.setattr(s20_llm, "_call_llm", lambda **kw: "Correction will remove the signal.")
+    window._assistant_btn.click()
+    send(window, "/ask How does batch confounding affect analysis?")
+    text = window._llm_panel._chat_display.toPlainText()
+    assert "Correction will remove the signal." in text
+    assert "Local interpretation" in text and "does not guarantee signal loss" in text
+    assert window._llm_panel._input.isEnabled()
 
 
 def test_bad_probe_and_missing_key_are_recoverable(window, monkeypatch):

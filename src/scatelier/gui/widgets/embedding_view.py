@@ -15,8 +15,11 @@ from PySide6.QtWidgets import (
 )
 
 from scatelier.engine.shared.i18n import t
+from scatelier.engine.shared.expression import expression_masks
 from scatelier.engine.shared.plot_text import plot_fonts
-from scatelier.gui.pages.cell_explorer import CLUSTER_COLUMNS, GeneReadTask, gene_index, label_counts, read_expression
+from scatelier.gui.pages.cell_explorer import (
+    CLUSTER_COLUMNS, GeneReadTask, expression_caption, gene_index, label_counts, read_expression,
+)
 from scatelier.gui.widgets.chrome import tool
 from scatelier.gui.widgets.controls import NoWheelSlider, NoWheelComboBox
 
@@ -263,11 +266,9 @@ class EmbeddingView(QWidget):
         self.status.setToolTip("")
         self.positive = None
         if self.expression is not None:
-            self.positive = np.isfinite(self.expression) & (self.expression > 0)
-            count = int(self.positive.sum())
-            caption = t("{gene}: {cells} expressing cells ({percent}%)").format(
-                gene=self.gene, cells=f"{count:,}", percent=f"{100 * count / max(1, len(self.codes)):.1f}")
-            if count and "cell_type" in self.data.obs:
+            finite, self.positive = expression_masks(self.expression)
+            caption = expression_caption(self.gene, finite, self.positive)
+            if self.positive.any() and "cell_type" in self.data.obs:
                 caption += "   |   " + label_counts(self.data, self.positive)
         elif self.selected is not None:
             caption = t("Cluster {cluster}: {cells} cells").format(

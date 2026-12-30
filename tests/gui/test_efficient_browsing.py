@@ -110,7 +110,7 @@ def test_vectorized_cluster_statistics_match_finite_expression():
     page._unique_clusters = ["A", "B"]
     stats = page._expression_cluster_stats(np.array([1., 3., 0., np.nan, np.inf, 5.]))
     assert stats[0][0] == "B"
-    np.testing.assert_allclose(stats[0][1:], (5., 100 / 3, 3))
+    np.testing.assert_allclose(stats[0][1:], (5., 100., 1))
     assert np.isclose(stats[1][1], 4 / 3)
     assert np.isclose(stats[1][2], 200 / 3)
     page.deleteLater()
@@ -131,7 +131,11 @@ def test_expression_summary_uses_symbols_finite_counts_and_selected_language(lan
     page._update_expression_status(np.array([1., 0., np.inf, np.nan]))
     assert "GENEA" in page._express_hint.text()
     assert ("表达最高" in page._express_hint.text()) == (language == "zh")
-    assert "25.0%" in page._status_bar.text()
+    assert "1/2" in page._status_bar.text() and "50.0%" in page._status_bar.text()
+    assert i18n.t("{n} missing").format(n=2) in page._status_bar.text()
+    page._update_expression_status(np.full(4, np.nan))
+    assert page._express_hint.text() == i18n.t("{gene}: no valid readings").format(gene="GENEA")
+    assert "%" not in page._status_bar.text()
     assert not page._clear_gene_btn.icon().isNull()
     assert page._clear_gene_btn.accessibleName() == i18n.t("Clear gene")
     page._update_expression_status(np.zeros(4))
