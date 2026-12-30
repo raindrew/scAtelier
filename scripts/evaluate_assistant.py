@@ -211,10 +211,13 @@ def request_guard(request, item, key):
         return
     turn = json.loads(message)
     from scatelier.engine.agent import model_question
+    from scatelier.engine.shared.input_profile import public_profile
     expected = model_question(item["question"]) or item["question"]
+    profile = turn["recorded_project"].get("input_profile", {})
     if (turn["question"] != expected or turn["previous_turns"]
+            or profile != public_profile(profile)
             or set(turn) != {"question", "previous_turns", "recorded_project"}
-            or set(turn["recorded_project"]) - {"cells", "genes", "completed", "failed", "skipped",
+            or set(turn["recorded_project"]) - {"cells", "genes", "completed", "failed", "skipped", "input_profile",
                                                 "focus", "latest_attempt", "evidence", "review"}
             or re.search(r"[ACGT]{16}-\d|/(?:Users|home|Volumes)/|\.h5ad|\.scatelier", message)):
         raise ValueError("Unexpected evaluation context")

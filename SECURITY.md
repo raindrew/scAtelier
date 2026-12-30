@@ -33,6 +33,8 @@ data or chat history. The test may incur usage charges. It does not run the acti
 For desktop chat, a model request includes the software manual, your question,
 up to six recent model conversation messages (1,000 characters each), counts,
 step identifiers/status, focused and latest results and a cross-step review.
+The input profile is restricted to fixed categories for species, assay type
+and count availability. It does not include custom labels or sample identifiers.
 The automatic summary uses recorded aggregates, including short numeric mixed
 cluster IDs, not the count matrix, barcodes, project name, free-text logs, file
 paths, metadata columns or cell labels. Your own messages and previous replies
@@ -51,6 +53,10 @@ transcript. A project revision change clears model history before the next turn.
 The PubMed search is a separate network action: the desktop asks before sending
 the displayed query to NCBI, even when using the offline helper. Optional model
 downloads and R package installation also need network access.
+
+The optional [transfer evaluation](docs/ASSISTANT_TRANSFER.md) has a separate
+explicit live mode for two providers. Keep data, local response text and its
+unblinding key outside version control. Never use private projects as fixtures.
 
 The separate assistant analysis step (s20_llm) can construct different prompts
 with metadata and save prompts and replies inside a local project. The desktop

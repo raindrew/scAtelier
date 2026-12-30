@@ -77,6 +77,21 @@ flag valid text. It does not edit the original answer or certify its accuracy.
 聊天面板可能在模型原文下另列本地复核提示。提示只识别部分高风险措辞，可能漏报或
 误报，不修改原文、不追加模型请求；没有提示不代表回答已验证。
 
+The input hint uses fixed species, assay and count categories. A count preview
+is not proof of raw counts. The confirmation lists global RNA ceilings before
+library-specific overrides or adaptive tightening. In manual QC, zero selects
+default upper limits (50,000 counts and 8,100 genes). To turn both limits off,
+the model must explicitly set `cap_high_rna=false`. Review the values before
+confirming, particularly with plate-based read counts. Local checks cover some
+explicit integer sums, overlapping sets, pooled fractions and transformed units;
+they do not verify general mathematical or scientific reasoning.
+
+在线输入提示只使用固定的物种、测序类型与计数状态类别，预检没有发现问题不等于已证明是
+原始计数。确认前请核对全局 RNA 上限，尤其注意板式测序的读数与 UMI 不同。手动质控中
+填 0 代表默认上限（50,000 个计数和 8,100 个基因），并非关闭。关闭两项上限需要明确设置
+`cap_high_rna=false`。单文库设置和自适应收紧另计。部分整数加减、集合重叠、汇总比例
+和表达单位有本地复核提示，不是通用验算器。见[跨研究验收](ASSISTANT_TRANSFER.md)。
+
 ## User Experience
 
 The assistant still uses the existing chat panel and confirmation dialog. No new

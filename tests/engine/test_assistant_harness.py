@@ -111,6 +111,62 @@ def test_actual_sdk_probe_sends_only_fixed_request(monkeypatch, provider):
         assert body["max_completion_tokens"] == 512 and "max_tokens" not in body
     elif provider == "deepseek":
         assert body["thinking"]["type"] == "disabled"
+    elif provider == "moonshot":
+        assert body["reasoning_effort"] == "low"
+
+
+@pytest.mark.parametrize("provider", ["openai", "deepseek", "moonshot", "anthropic", "qwen", "zhipu"])
+@pytest.mark.parametrize("mode", ["normal", "refusal", "partial", "tools"])
+def test_only_complete_text_can_propose_a_plan(monkeypatch, provider, mode):
+    def reply(self, request, **kwargs):
+        if provider == "anthropic":
+            reason = dict(normal="end_turn", refusal="refusal", partial="max_tokens", tools="tool_use")[mode]
+            payload = {"type": "message", "role": "assistant", "stop_reason": reason,
+                       "content": [{"type": "text", "text": PLAN}]}
+        else:
+            msg = {"role": "assistant", "content": PLAN}
+            if mode == "refusal":
+                msg["refusal"] = "No"
+            reason = dict(normal="stop", refusal="stop", partial="length", tools="tool_calls")[mode]
+            payload = {"choices": [{"index": 0, "finish_reason": reason, "message": msg}]}
+        return httpx.Response(200, request=request, json=payload)
+
+    monkeypatch.setattr(httpx.Client, "send", reply)
+    bridge = LLMBridge(provider=provider, api_key="test-placeholder")
+    question = "Run QC with minimum gene count 180"
+    if mode == "normal":
+        assert bridge.respond(question).action.plan[0].params == {"min_nfeature": 180}
+    else:
+        with pytest.raises(ProviderError) as error:
+            bridge.respond(question)
+        assert error.value.code == ("truncated" if mode == "partial" else "format")
+        assert not bridge.ctx.messages
+
+
+@pytest.mark.parametrize("done,reason", [(False, "stop"), (True, "length"), (True, "load")])
+def test_local_incomplete_response_is_not_an_action(monkeypatch, done, reason):
+    import requests
+
+    def post(*args, **kwargs):
+        response = requests.Response()
+        response.status_code = 200
+        response._content = json.dumps({"done": done, "done_reason": reason,
+                                        "message": {"role": "assistant", "content": PROBE}}).encode()
+        return response
+
+    monkeypatch.setattr(requests.Session, "post", post)
+    with pytest.raises(ProviderError):
+        connection_test("ollama", "installed")
+
+
+def test_input_hints_send_only_fixed_categories():
+    bridge = LLMBridge(provider="moonshot")
+    bridge.ctx.input_profile = {"species": "mouse", "assay": "plate", "counts": "unchecked",
+                                "libraries": "private", "sample": "private"}
+    assert bridge.ctx.provider_summary()["input_profile"] == {
+        "species": "mouse", "assay": "plate", "counts": "unchecked"}
+    bridge.ctx.input_profile = {"species": "private", "assay": ["plate"], "counts": "raw"}
+    assert bridge.ctx.provider_summary()["input_profile"] == {}
 
 
 def test_local_model_uses_loopback_and_rejects_redirects(monkeypatch):

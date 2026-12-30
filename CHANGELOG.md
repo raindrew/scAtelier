@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- [Cross-study assistant evaluation](docs/ASSISTANT_TRANSFER.md): paired, blinded
+  review of new public cases and exact execution checks on disposable projects.
+  The assistant shows actual RNA caps, checks some numerical and study-design
+  claims locally and rejects incomplete or inconsistent model plans.
+
 - [Scientific assistant](docs/ASSISTANT_EVALUATION.md): opt-in bilingual PBMC
   evaluation, isolated hypothetical questions and local cautions alongside
   model answers. Gene highlights now agree on measured-cell denominators and

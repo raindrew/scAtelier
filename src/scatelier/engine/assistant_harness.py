@@ -14,10 +14,67 @@ def looks_like_credential(text):
         r"[\w./+=-]{12,})", text))
 
 
+def check_qc_intent(question, steps):
+    """An explicit off request needs an explicit switch, not an inferred numeric default."""
+    if not re.search(
+        r"\b(?:disable|remove|turn off|switch off|no)\s+(?:the\s+)?(?:both\s+)?"
+        r"(?:(?:upper|high)[ -])?rna[ -](?:upper[ -])?(?:limits?|caps?|ceilings?)\b|"
+        r"\b(?:upper[ -]rna|rna[ -]upper)[ -](?:limits?|caps?)\s+(?:off|disabled)\b|"
+        r"(?:关闭|取消|禁用|去掉|不设)(?:两项|所有|全部)?\s*(?:高\s*)?rna\s*(?:的)?上限|"
+        r"rna\s*(?:的)?上限(?:全部|都)?(?:关闭|取消|禁用)|cap_high_rna\s*[:=]\s*false\b", question, re.I
+    ):
+        return
+    if not any(s.module_id == "s02_qc" and s.params.get("cap_high_rna") is False for s in steps):
+        raise ProviderError("qc_caps")
+
+
+def _incorrect_sum(text):
+    """Only explicit integer sums/differences, never evaluate model-supplied code."""
+    text = text.replace("−", "-").replace("＋", "+").replace("＝", "=")
+    text = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)
+    text = re.sub(r"(?<=\d)（[一-鿿][^（）\n=+*/-]{0,47}）", "", text)
+    for line in re.split(r"[;\n；。]", text):
+        # Ignore fractions, ranges, conversions, decimals and equations embedded in other arithmetic.
+        match = re.fullmatch(
+            r"[^=]*?(?<![a-zA-Z0-9_.+*/^=-])([0-9]{1,12}(?:\s*[+-]\s*[0-9]{1,12}){1,8})"
+            r"\s*=\s*([0-9]{1,13})(?![0-9eE]|[.,][0-9]|\s*[%*/+=^×÷-])[^=]*", line.strip())
+        if not match:
+            continue
+        expression, reported = match.groups()
+        before = line.strip()[:match.start(1)].rstrip()
+        if before.endswith(("*", "/", "+", "-", "^", "×", "÷", ".")):
+            continue
+        value = sum(map(int, re.findall(r"[+-]?[0-9]+", re.sub(r"\s", "", expression))))
+        if value != int(reported):
+            return f"{expression} = {value:,}"
+    return ""
+
+
 def interpretation_caution(question: str, reply: str) -> str:
     """Flag a few high-impact claims for review, without grading or rewriting the model."""
     context = (question + "\n" + reply).casefold()
     zh = get_language() == "zh"
+    corrected = _incorrect_sum(reply)
+    if corrected:
+        return (f"本地复算：{corrected}。请核对依赖这一步的数字。" if zh else
+                f"Local arithmetic check: {corrected}. Review downstream numbers.")
+    if (re.search(r"\btpm\b|\bfpkm\b|\brpkm\b", question, re.I)
+            and re.search(r"pseudobulk|differential expression|deseq|伪批量|差异表达", context)):
+        return ("逆变换不能恢复原始计数。按细胞求和还会混入细胞数差异；核实供体和设计前仅做描述性比较。"
+                if zh else "Inverting normalized values cannot recover counts. Sums also reflect cell numbers. "
+                "Limit comparisons to descriptions until donor replication and design are verified.")
+    if re.search(r"非整数|non[- ]integer|fractional counts", question, re.I):
+        return ("不能从非整数推断处理软件或归一化方式。请核对原始计数来源，不要直接取整。" if zh else
+                "Fractional values do not identify the software or transformation. Verify counts; do not round.")
+    if (re.search(r"pooled|合并比例|总比例", question, re.I)
+            and re.search(r"mean|average|平均", question, re.I)):
+        return ("分母相等时，总体比例等于各组比例的简单平均；分母不等时也可能相等。请核对各组权重。"
+                if zh else "Equal denominators guarantee equality of pooled and mean proportions. "
+                "Unequal denominators do not guarantee a difference. Check group weights.")
+    if (re.search(r"overlap|重叠|交集", question, re.I)
+            and re.search(r"bound|either|至少|范围|上下界", question, re.I)):
+        return ("两组总数固定时，重叠越多，并集越小。最大重叠对应并集下界。" if zh else
+                "For fixed group sizes, maximum overlap gives the smallest union; minimum overlap gives the largest.")
     # This is a distinction about the estimand, not a verdict on the answer.
     if (re.search(r"注释|细胞类型|细胞身份|annotation|cell[- ]type|cell identity", question, re.I)
             and re.search(r"准确|正确率|精确率|召回率|accurac|precision|recall|sensitiv|specificity", question, re.I)
@@ -65,6 +122,8 @@ class ProviderError(RuntimeError):
 
     def __init__(self, code):
         messages = {
+            "qc_caps": ("RNA caps were not explicitly disabled. Zero selects defaults. Nothing ran.",
+                        "计划没有明确关闭 RNA 上限。填 0 代表使用默认值，未运行。"),
             "credential": ("Possible API key detected. Use the key field in Home settings. Nothing was sent.",
                            "检测到疑似 API 密钥，请在首页设置的密钥栏填写。未发送。"),
             "auth": ("Check the API key for this provider.", "请核对当前服务商的 API 密钥。"),

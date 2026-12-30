@@ -175,9 +175,11 @@ def _call_anthropic(prompt, system, model, api_key, max_tokens):
                             http_client=httpx.Client(follow_redirects=False, timeout=60), timeout=60) as client:
         msg = client.messages.create(model=model, max_tokens=max_tokens, system=system,
                                      messages=[{"role": "user", "content": prompt}])
-    if msg.stop_reason == "max_tokens":
+    if msg.stop_reason not in {"end_turn", "stop_sequence"} or any(
+        block.type not in {"text", "thinking", "redacted_thinking"} for block in msg.content
+    ):
         from scatelier.engine.assistant_harness import ProviderError
-        raise ProviderError("truncated")
+        raise ProviderError("truncated" if msg.stop_reason == "max_tokens" else "format")
     return "\n".join(block.text for block in msg.content if block.type == "text")
 
 
@@ -210,10 +212,12 @@ def _call_openai(prompt, system, model, api_key, base_url, max_tokens, temperatu
             **options)
     if not resp.choices:
         return ""
-    if resp.choices[0].finish_reason == "length":
+    choice = resp.choices[0]
+    if (len(resp.choices) != 1 or choice.finish_reason != "stop" or choice.message.role != "assistant"
+            or choice.message.refusal or choice.message.tool_calls or choice.message.function_call):
         from scatelier.engine.assistant_harness import ProviderError
-        raise ProviderError("truncated")
-    return resp.choices[0].message.content
+        raise ProviderError("truncated" if choice.finish_reason == "length" else "format")
+    return choice.message.content
 
 
 def _call_ollama(prompt, system, model, base_url, max_tokens):
@@ -238,9 +242,10 @@ def _call_ollama(prompt, system, model, base_url, max_tokens):
             raise RuntimeError("Local model requests cannot be redirected.")
         resp.raise_for_status()
         payload = resp.json()
-        if payload.get("done_reason") == "length":
+        if (payload.get("done") is not True or payload.get("done_reason", "stop") != "stop"
+                or payload["message"].get("role") != "assistant" or payload["message"].get("tool_calls")):
             from scatelier.engine.assistant_harness import ProviderError
-            raise ProviderError("truncated")
+            raise ProviderError("truncated" if payload.get("done_reason") == "length" else "format")
         return payload["message"]["content"]
 
 

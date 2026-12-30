@@ -71,6 +71,19 @@ def input_profile(data):
             "libraries": int(sample.nunique()) if sample is not None and not missing_labels(sample).any() else None}
 
 
+def public_profile(profile):
+    """Only categorical facts, even for projects created outside the app."""
+    allowed = {
+        "species": ("human", "mouse", "rat", "mixed", "other", "unknown"),
+        "assay": ("droplet", "plate", "mixed", "unknown"),
+        "counts": ("non_counts", "unavailable", "unchecked", "on_demand"),
+    }
+    if not isinstance(profile, dict):
+        return {}
+    return {k: profile[k] for k, choices in allowed.items()
+            if isinstance(profile.get(k), str) and profile[k] in choices}
+
+
 def profile_hint(profile):
     features = []
     species = profile.get("species")
