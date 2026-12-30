@@ -65,8 +65,10 @@ class AgentContext:
         keys = {module.module_id for module in list_modules()} - {"s20_llm"}
         focus = self.focused_step if self.focused_step in keys else ""
         latest = self.latest_step if self.latest_step in keys else ""
+        from .shared.input_profile import public_profile
         return {
             "cells": self.n_cells, "genes": self.n_genes,
+            "input_profile": public_profile(self.input_profile),
             "completed": sorted(keys.intersection(self.completed_steps)),
             "failed": sorted(keys.intersection(self.failed_steps)),
             "skipped": sorted(keys.intersection(self.skipped_steps)),
