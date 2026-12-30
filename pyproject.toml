@@ -56,8 +56,9 @@ full = [
     "scTenifoldpy==0.2.0",
     "celltypist>=1.6",
     "networkx>=3.0",
-    "openai>=1.0",
-    "anthropic>=0.40",
+    "openai==2.46.0",
+    "anthropic==0.117.1",
+    "httpx>=0.28.1,<1",
     "requests>=2.31",
     "decoupler>=2.2,<3; python_version >= '3.11'",
     "scib>=1.1.7,<2; python_version >= '3.11'",
@@ -66,8 +67,9 @@ full = [
 programs = ["decoupler>=2.2,<3; python_version >= '3.11'"]
 quality = ["scib>=1.1.7,<2; python_version >= '3.11'", "pandas>=2,<3; python_version >= '3.11'"]
 llm = [
-    "openai>=1.0",
-    "anthropic>=0.40",
+    "openai==2.46.0",
+    "anthropic==0.117.1",
+    "httpx>=0.28.1,<1",
     "requests>=2.31",
 ]
 dev = [

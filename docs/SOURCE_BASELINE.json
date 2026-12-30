@@ -290,7 +290,7 @@
     "tests/engine/test_result_commit.py": "5793575ac985eb28e02aefebea784331733d7587104ef63c086647c9b188d1b2",
     "tests/engine/test_result_insights.py": "62ff1999e17c844a97cd2bc4e2948c7a2978f8e5b66fb0f41958bd4eafec6e51",
     "tests/engine/test_run_isolation.py": "b29c495cfabcbf9f02078d045c51ce993510a2a5bc0d115b78adc659b01b89f4",
-    "tests/engine/test_runtime_declaration.py": "b3e883020baf1475027ac5026d026ec0fe14692f0e77c31bd5490b301a538aef",
+    "tests/engine/test_runtime_declaration.py": "3b6e3a314507b74a67215caaff4e9da850fbc43fd18000c4ac3d6d97ba35145f",
     "tests/engine/test_sample_metadata.py": "eb4103af47d983fa3e9c8dad82e8e449450565b92141a2c52439f325f51392e9",
     "tests/engine/test_scalable.py": "0beb98bb15fd7a3ddb74699eddd16d1aa81937b19e648a308c105573e919e8ae",
     "tests/engine/test_source_index.py": "eb3669cdd39fc43c2923465413f746546f13dd8a2ca47c6bcf4eca3eb0abb6a0",
@@ -335,7 +335,7 @@
     "CONTRIBUTING.md": "db17bc2d05d5eaa297c70133e2d4833eba10cb7b6f9579383167595cfd499450",
     "CHANGELOG.md": "1bc6955de59dad101c6802f66031939a8451bd8087c8288f22f87f1c8f62d3a4",
     "SECURITY.md": "ed44f379ef5b06a6b1414aca22218057c2d925487b5ce29177a2b05b5f7f836b",
-    "pyproject.toml": "849aea7197610e13ec3c07ace82024541cc65aabffb069b4f2992890adb3bb74",
+    "pyproject.toml": "82dcb7fcd545f90f934f6c090fe0b100740f2bdd4b73bc71da7c5c2d3d1e6bf6",
     ".gitignore": "25c0ba8b6a2be236105ef5818487c3bb2f2a0d652532334d79a9f467803cf19b",
     ".gitattributes": "229ab6c196e8ba001a00c0d923135b7757cc84debe39ba03dee4ef229c4f5755",
     "scatelier.command": "497d34bffcf9ac082c60fd856da6957836e5c364454b637059f81b22830bd5b5"

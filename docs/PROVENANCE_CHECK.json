@@ -4,8 +4,8 @@
   "blockers": [
     "binary_distribution_review_required"
   ],
-  "git_revision": "036fc8ce59a235ce3bd9c82afb4f43d484af6715",
-  "source_baseline_sha256": "25cccd458ec338285afb8922e7a68f8378cdc105930778cff9d1dfe732f0854d",
+  "git_revision": "15711acf64b7637da47b3f6b1a2e2952162c1a8f",
+  "source_baseline_sha256": "7aa71047925cd647fb246e683f2f8517a654aa1d2e5661458db54387b0235645",
   "history_scope": "Current content baseline; no missing authorship history has been reconstructed.",
   "scope": "Release evidence gate, not legal clearance or proof of originality."
 }
