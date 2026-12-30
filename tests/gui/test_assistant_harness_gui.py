@@ -172,6 +172,25 @@ def test_chinese_evidence_stays_local(window, monkeypatch):
     assert "8/100" in text and "预览未删除" in text
 
 
+def test_natural_question_uses_recorded_counts_and_cannot_run_a_plan(window, monkeypatch):
+    home = window._pages["home"]
+    home._llm_provider.setCurrentText("deepseek")
+    home._api_key.setText("test-placeholder")
+    window.context.mark_complete("s04_filter", {"metrics": {"n_before": 107, "n_after": 100}})
+    calls = []
+    def answer(**kw):
+        calls.append(kw)
+        return json.dumps({"evidence": ["retention"], "interpretation": "Compare losses by sample."})
+    monkeypatch.setattr(s20_llm, "_call_llm", answer)
+    monkeypatch.setattr(window, "_run_agent_plan", lambda *a: pytest.fail("Read-only question executed"))
+    window._assistant_btn.click()
+    send(window, "Where did my cells go?")
+    text = window._llm_panel._chat_display.toPlainText()
+    assert text.index("100/107") < text.index("Compare losses by sample.")
+    assert len(calls) == 1 and "107" not in str(calls) and "secret-study" not in str(calls)
+    assert not window._llm_bridge.ctx.messages
+
+
 def test_bad_probe_and_missing_key_are_recoverable(window, monkeypatch):
     home = window._pages["home"]
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)

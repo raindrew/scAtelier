@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- [Read-only evidence selection](docs/RESEARCH_EVIDENCE.md): the model can
+  select relevant checks for a project question. The app validates local
+  denominators, separates reference projections from full clustering and
+  distinguishes skipped marker tests from zero hits. Offline replay measures
+  explanation visibility separately from correctness.
+
 - [Cross-study assistant evaluation](docs/ASSISTANT_TRANSFER.md): paired, blinded
   review of new public cases and exact execution checks on disposable projects.
   The assistant shows actual RNA caps, checks some numerical and study-design

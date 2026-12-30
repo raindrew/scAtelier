@@ -86,7 +86,11 @@ Use `/ask What could explain this difference?` for an answer without actions.
 Ordinary model requests include recent model turns and selected project summaries.
 Ask **“What is my QC flag rate?”** for a local calculation. For external totals, try
 `Counts: total=100,A=40,B=30,both=10; how many meet either rule?`
-Add `/ask` to request a separate interpretation. [Evidence and limits](docs/RESEARCH_EVIDENCE.md)
+Try **“/ask Where did my cells go?”** with a project open. For supported
+project questions the model selects relevant checks, not values. The app
+shows the numbers from current records separately. External totals you type
+and their calculations are shared if you request an explanation with `/ask`.
+[Evidence and limits](docs/RESEARCH_EVIDENCE.md)
 Review any proposed steps and settings before confirming.
 [Assistant workflow](docs/ASSISTANT_RELIABILITY.md) · [Privacy](SECURITY.md)
 

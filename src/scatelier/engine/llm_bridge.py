@@ -249,6 +249,19 @@ class LLMBridge:
         return for_question(question, self.ctx.verified_steps, self.ctx.focused_step,
                             project=not standalone_hypothesis(question) and not permits_plan(message))
 
+    def _selection(self, message):
+        from .evidence_routing import selection
+        if self._context_identity is None:
+            return None
+        direct = model_question(message)
+        if direct is None:
+            if permits_plan(message) or message.lstrip().startswith("/"):
+                return None
+            direct = message
+        if not direct or len(direct) > 6000 or standalone_hypothesis(direct):
+            return None
+        return selection(direct, self.ctx.focused_step)
+
     def local_response(self, user_message: str) -> AgentResponse | None:
         """Return a local response for simple commands or beginner basics."""
         evidence = self._evidence(user_message)
@@ -257,6 +270,10 @@ class LLMBridge:
                 return AgentResponse(reply=evidence.report)
             return None
         response = local_assist(user_message, self.ctx)
+        if response is None and (route := self._selection(user_message)):
+            if self.provider == "offline" or any(not self.ctx.verified_steps.get(s) for s in route.required):
+                facts = route.resolve(self.ctx.verified_steps, route.required)
+                return AgentResponse(reply=facts.report, local_caution="" if facts.blocked else route.guidance(route.required))
         if response is None and self.provider == "offline":
             from scatelier.engine.shared.i18n import get_language
             reply = (
@@ -279,6 +296,8 @@ class LLMBridge:
             return local
 
         evidence = self._evidence(user_message)
+        if not (evidence and evidence.external) and (route := self._selection(user_message)):
+            return self._select_evidence(user_message, route)
         if evidence:
             return self._explain_evidence(user_message, evidence)
         reply = self.chat(user_message)
@@ -296,6 +315,28 @@ class LLMBridge:
             from .assistant_harness import interpretation_caution
             response.local_caution = interpretation_caution(user_message, response.reply)
         return response
+
+    def _select_evidence(self, message, route):
+        """Select by intent, then bind the result to this turn's checked local snapshot."""
+        from .assistant_harness import ProviderError
+        from .research_evidence import safe_interpretation, tr
+
+        records = self.ctx.verified_steps
+        raw = error = ""
+        try:
+            raw = self._request(message, selection=route)
+        except ProviderError as exc:
+            error = str(exc)
+        except (ValueError, RuntimeError):
+            error = tr("Check model settings.", "请检查模型设置。")
+        chosen, prose = route.parse(raw)
+        facts = route.resolve(records, chosen)
+        if facts.blocked:
+            return AgentResponse(reply="", local_evidence=facts.report, local_caution=error)
+        if chosen and safe_interpretation(prose, message):
+            return AgentResponse(reply=prose, raw=raw, local_evidence=facts.report)
+        return AgentResponse(reply="", local_evidence=facts.report,
+                             local_caution=error or route.guidance(chosen))
 
     def _explain_evidence(self, message, evidence):
         """Keep untrusted responses out of both history and the local calculation."""
@@ -327,9 +368,12 @@ class LLMBridge:
         evidence = self._evidence(user_message)
         if evidence:
             return evidence.report
+        if self._selection(user_message):
+            response = self.respond(user_message)
+            return "\n".join(filter(None, (response.local_evidence, response.reply, response.local_caution)))
         return self._request(user_message)
 
-    def _request(self, user_message: str, evidence=None) -> str:
+    def _request(self, user_message: str, evidence=None, *, selection=None) -> str:
         """Send one bounded request with data separate from the trusted software instructions."""
         from .assistant_harness import ProviderError
         direct = model_question(user_message)
@@ -338,7 +382,8 @@ class LLMBridge:
         if not user_message.strip() or len(user_message) > 6000:
             raise ProviderError("invalid")
         isolated = direct is not None and standalone_hypothesis(user_message)
-        system_prompt = build_system_prompt(self.llm_language, read_only=direct is not None)
+        system_prompt = (selection.instruction(self.llm_language) if selection else
+                         build_system_prompt(self.llm_language, read_only=direct is not None))
         if evidence:
             system_prompt += evidence.instruction()
         if isolated:
@@ -348,9 +393,10 @@ class LLMBridge:
                 "design change. A risk is not a predicted outcome: do not infer a probability of significance "
                 "or predict how correction will change the signal. State what is unidentifiable instead."
             )
-        history = [] if isolated or evidence else self.ctx.messages[-6:]
-        project = {} if isolated or evidence else self.ctx.provider_summary()
-        if not any(project.values()) and not evidence:
+        scoped = evidence or selection
+        history = [] if isolated or scoped else self.ctx.messages[-6:]
+        project = {} if isolated or scoped else self.ctx.provider_summary()
+        if not any(project.values()) and not scoped:
             project = {}
             system_prompt += "\nNo project evidence was supplied. Do not infer a project state from this."
         prompt = json.dumps({
@@ -371,7 +417,7 @@ class LLMBridge:
             max_tokens=4000,
         )
 
-        if evidence:
+        if scoped:
             return reply
         self.ctx.messages.append(ConversationTurn(role="user", content=user_message))
         self.ctx.messages.append(ConversationTurn(role="assistant", content=reply))
