@@ -59,7 +59,7 @@ For subsequent manual launches use `.venv/bin/scatelier studio`.
 
 ## Explore the demo
 
-1. If the example isn't already open, choose **Home → Open Project** and select the created `scatelier-demo` folder in your home directory.
+1. If you already made a demo during setup, choose **Home → Open Project** and select its folder. Otherwise choose **Try a demo with 720 simulated cells** on Home and pick a parent folder. The app creates a separate `scAtelier Demo` project and opens the MS4A1 map.
 2. Open **Cluster & Embed**. Search for `MS4A1`, then `CD3D` or `LYZ`. The highlighted group should change.
 3. Compare **Find Markers** and **Cell Types**. Labels are suggestions to review, not ground truth.
 
@@ -67,6 +67,10 @@ The demo runs locally without an API key, R, model download or external dataset.
 It starts with 720 simulated cells and skips doublet removal and batch correction.
 The first analysis can take longer while libraries initialize. Use a new
 destination each time; existing folders are never replaced.
+
+For your own project, **Next** opens the suggested page without running an analysis.
+QC and doublet detection flag cells; **Filter Cells** applies exclusions. Home
+shows the recorded counts. Expand **Analysis history** for steps and output paths.
 
 ## What we tested
 

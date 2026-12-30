@@ -139,6 +139,16 @@ def main():
     def report():
         (output / "validation.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
 
+    def continue_to(key):
+        app.processEvents()
+        button = window._continue_btn
+        point = button.mapTo(window, button.rect().center())
+        assert button.isEnabled() and window.childAt(point) is button, (key, button.text())
+        QTest.mouseClick(window.windowHandle(), Qt.LeftButton, pos=point)
+        app.processEvents()
+        assert window._get_current_page_key() == key and window._worker is None, key
+        evidence.setdefault("guided_navigation", []).append(key)
+
     def wait_finished(worker, predicate, timeout=180):
         # A Qt loop releases the GIL while the worker renders fonts. Frequent
         # Python polling can otherwise starve FreeType's file callbacks.
@@ -172,7 +182,7 @@ def main():
             QTest.mouseClick(window._pages["home"]._new_project_btn, Qt.LeftButton)
             app.processEvents()
             assert window._context is not None and (project / "project.scatelier").is_file()
-            window._navigate_to_page("setup")
+            continue_to("setup")
             setup = window._pages["setup"]
             setup._data_path.setText(str(source))
             setup._sample_name.setText(args.sample_name)
@@ -198,7 +208,16 @@ def main():
                   if args.pbmc_reference else []),
                 ("s19_export", {}),
             ):
-                window._navigate_to_page(module_id)
+                if module_id in {"s02_qc", "s04_filter", "s05_normalize", "s08_clustering",
+                                 "s09_markers", "s10_annotation", "s19_export"}:
+                    if module_id == "s19_export" and args.pbmc_reference:
+                        window._navigate_to_page("home")
+                    continue_to(module_id)
+                elif module_id == "s03_doublets" and context.step_results["s01_load"].get(
+                        "artifacts", {}).get("input_profile", {}).get("assay") != "plate":
+                    continue_to(module_id)
+                else:
+                    window._navigate_to_page(module_id)
                 page = window._pages[module_id]
                 page._param_editor.set_values(overrides)
                 app.processEvents()
@@ -350,7 +369,12 @@ def main():
             app.processEvents()
             restored = window._context
             assert restored is not None
-            summary = window._pages["home"]._project_summary(restored)
+            home = window._pages["home"]
+            assert home._history.isHidden()
+            QTest.mouseClick(home._history_toggle, Qt.LeftButton)
+            app.processEvents()
+            assert home._history.isVisible()
+            summary = home._history.text()
             completed = len(restored.completed_steps)
             assert i18n.t("Completed: {count} step(s)").format(count=completed) in summary
             from scatelier.engine.registry import get_module

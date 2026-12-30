@@ -11,14 +11,15 @@ from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QTreeWidget, QTreeWidgetItem, QStackedWidget,
     QStatusBar, QLabel, QSizePolicy, QMessageBox, QFileDialog,
-    QLineEdit,
+    QLineEdit, QToolButton,
 )
 
 from scatelier.engine.context import AnalysisContext
 from scatelier.engine.preflight import check_module_ready, validate_module_params
 from scatelier.engine.registry import list_modules, get_module, load_builtin_modules
 from scatelier.engine.shared.i18n import t, get_language
-from scatelier.gui.workers import AgentPlanWorker, PipelineWorker, BranchWorker, SoupXSetupWorker
+from scatelier.gui.workers import AgentPlanWorker, DemoWorker, PipelineWorker, BranchWorker, SoupXSetupWorker
+from scatelier.gui.guidance import continuation
 from scatelier.gui.widgets.progress_panel import ProgressPanel
 from scatelier.gui.widgets.log_viewer import LogViewer
 from scatelier.gui.appearance import DisplayPreferences, GlassSurface, WorkspaceBackground, system_display_preferences
@@ -89,6 +90,7 @@ class MainWindow(QMainWindow):
         self._page_specs = _build_pages_from_modules()
         self._context: Optional[AnalysisContext] = None
         self._worker: Optional[PipelineWorker] = None
+        self._demo_worker = None
         self._agent_plan_worker: Optional[AgentPlanWorker] = None
         self._soupx_setup: Optional[SoupXSetupWorker] = None
         self._pages: dict[str, QWidget] = {}
@@ -224,7 +226,15 @@ class MainWindow(QMainWindow):
         self._workflow_tip = QLabel()
         self._workflow_tip.setObjectName("workflow_tip")
         self._workflow_tip.setWordWrap(True)
-        content.addWidget(self._page_title)
+        heading = QHBoxLayout()
+        heading.addWidget(self._page_title, 1)
+        self._continue_btn = QToolButton()
+        self._continue_btn.setObjectName("disclosure")
+        self._continue_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self._continue_btn.clicked.connect(self._continue_project)
+        self._continue_btn.hide()
+        heading.addWidget(self._continue_btn)
+        content.addLayout(heading)
         content.addWidget(self._workflow_tip)
         self._stack = QStackedWidget()
         self._stack.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
@@ -339,6 +349,9 @@ class MainWindow(QMainWindow):
             page._mode_tabs.currentChanged.connect(self._sync_inspector)
         if key == "s08_clustering":
             page.embedding_reset.connect(self._gene_search.clear)
+        if key == "s04_filter":
+            page._param_editor._widgets["filter_doublets"].toggled.connect(
+                lambda: self._update_workflow_tip() if self._get_current_page_key() == key else None)
 
     def _create_page(self, page_key: str, title: str) -> QWidget:
         """Create a placeholder page widget."""
@@ -451,7 +464,7 @@ class MainWindow(QMainWindow):
 
     def _active_workers(self, include_llm=False):
         setup = self._pages.get("setup")
-        workers = [self._worker, self._agent_plan_worker, self._soupx_setup,
+        workers = [self._worker, self._agent_plan_worker, self._soupx_setup, self._demo_worker,
                    getattr(setup, "_load_worker", None), getattr(self, "_branch_worker", None)]
         if include_llm:
             workers.append(self._llm_thread)
@@ -600,6 +613,48 @@ class MainWindow(QMainWindow):
         if documents and Path(documents).is_dir():
             return documents
         return str(Path.home())
+
+    def _on_demo(self):
+        if self._context is not None or self._demo_worker is not None or self._branch_busy():
+            return
+        directory = QFileDialog.getExistingDirectory(
+            self, t("Create a new scAtelier Demo folder inside"), self._project_dialog_directory())
+        if not directory:
+            return
+        destination = Path(directory) / "scAtelier Demo"
+        if destination.exists() or destination.is_symlink():
+            QMessageBox.warning(self, t("Error"), t("The demo folder already exists. Open it or choose another location."))
+            return
+        home = self._pages["home"]
+        for button in (home._demo_btn, home._new_project_btn, home._open_project_btn):
+            button.setEnabled(False)
+        self._demo_worker = DemoWorker(destination, self)
+        self._demo_worker.stage.connect(self._demo_progress)
+        self._demo_worker.finished.connect(self._demo_finished)
+        self._demo_progress(t("Preparing simulated cells"))
+        self._demo_worker.start()
+
+    def _demo_progress(self, stage):
+        self._pages["home"]._project_metrics.setText(t("Creating demo: {stage}").format(stage=t(stage)))
+
+    def _demo_finished(self):
+        worker, self._demo_worker = self._demo_worker, None
+        worker.deleteLater()
+        home = self._pages["home"]
+        for button in (home._demo_btn, home._new_project_btn, home._open_project_btn):
+            button.setEnabled(True)
+        self._refresh_project_home()
+        if getattr(self, "_close_timer", None) and self._close_timer.isActive():
+            return
+        if worker.result is None:
+            QMessageBox.warning(self, t("Error"), worker.error)
+            return
+        if self._context is not None or self.operation_in_progress():
+            self._notify(t("Demo saved in {path}").format(path=worker.destination))
+            return
+        self._set_context(worker.result, t("Loaded project"))
+        self._gene_search.setText("MS4A1")
+        self._search_gene()
 
     def _on_new_project(self):
         if self._branch_busy():
@@ -853,17 +908,45 @@ class MainWindow(QMainWindow):
         if home is not None and hasattr(home, "set_project_context"):
             home.set_project_context(self._context)
             project = self._context
-            name = (project.project_name or t("Project")) if project else "scAtelier"
+            name = home._project_name.text() if project else "scAtelier"
             for label, text in ((self._project_title, name), (self._branch_name, home._branch_selector.currentText())):
                 label.setToolTip(text)
                 label.setText(label.fontMetrics().elidedText(text, Qt.ElideMiddle, label.maximumWidth()-6))
             self._branch_icon.setVisible(project is not None)
             self._branch_name.setVisible(project is not None)
 
+    def _continue_project(self):
+        if self.operation_in_progress():
+            self._notify(t("An analysis is already running."))
+            return
+        action = continuation(self._context)
+        if action:
+            target = action[0]
+            if target == "s07_batch":
+                self._pages[target]._mode_tabs.setCurrentIndex(0)
+            self._navigate_to_page(target)
+
+    def _update_continuation(self):
+        button = self._continue_btn
+        action = continuation(self._context)
+        current = self._get_current_page_key()
+        if not action or current not in ("home", action[1]) or current == action[0]:
+            button.hide()
+            return
+        target, _, label = action
+        page = next(title for key, title, _ in self._page_specs if key == target)
+        if target == "s08_clustering" and getattr(self._context.adata, "isbacked", False):
+            page = t("Reference Analysis")
+        button.setIcon(icon(NavigationDelegate.GLYPHS[target]))
+        button.setText(t(label).format(page=page))
+        button.setAccessibleName(button.text())
+        button.show()
+
     def _update_workflow_tip(self):
         if not hasattr(self, "_workflow_tip"):
             return
         data = self._context.adata if self._context else None
+        self._update_continuation()
         from scatelier.gui.widgets.embedding_view import embedding_key
         has_map = embedding_key(data) is not None
         self._gene_search.setVisible(has_map)
@@ -876,7 +959,13 @@ class MainWindow(QMainWindow):
         self._workflow_tip.setVisible(self._get_current_page_key() != "home")
         if self._context and self._context.adata is not None:
             instruction = ""
+            if self._context.project_name == "Synthetic demo" and str(data.uns.get("synthetic")) == "True":
+                instruction = t("Simulated cells for practice, not research results.")
             page_key = self._get_current_page_key()
+            if (page_key == "s04_filter" and self._context.is_complete("s02_qc")
+                    and not self._context.is_complete("s03_doublets")
+                    and self._pages[page_key].get_params().get("filter_doublets", True)):
+                instruction = t("No doublet calls. Turn off Remove Doublets to filter by QC alone.")
             if page_key == "s07_batch" and data.n_obs <= 100_000 and not getattr(data, "isbacked", False):
                 from scatelier.engine.shared.decision_review import plan_warnings
                 warnings = plan_warnings(data, page_key, self._pages[page_key].get_params())
@@ -1209,7 +1298,7 @@ class MainWindow(QMainWindow):
     def _on_llm_message(self, text: str):
         """User sent a message via the LLM panel."""
         self._llm_panel.show()
-        if self._llm_thread is not None and self._llm_thread.isRunning():
+        if self._demo_worker is not None or (self._llm_thread is not None and self._llm_thread.isRunning()):
             self._llm_panel.show_error(t("An analysis is already running."))
             return
 
