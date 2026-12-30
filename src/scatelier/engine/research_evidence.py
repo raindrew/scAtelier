@@ -44,28 +44,67 @@ class Evidence:
         return (
             "\nThe app displays the following calculation separately; this satisfies all requests for numbers. "
             "Interpret its meaning and limitations only. Cite relevant rows as [E1], etc. "
-            "Write short prose without digits, percentages, formulas, numbered lists, or actions. "
+            "Answer only the non-arithmetic part in one short standalone paragraph. "
+            "Do not repeat quantities even in words, give formulas or compare magnitudes. "
+            "Use only references like [E1] for calculated facts. No numbered lists or actions. "
             "Never infer cell identity, accuracy, biological replication, or causality from counts. "
             "Do not compare different step populations as if matched. "
             "Normalized expression is not raw counts for count-based inference.\n" + self.report
         )
 
-    def accepts(self, text):
+    def explanation(self, text, question):
         """Check references and numeric separation, NOT the truth of qualitative prose."""
         clean = unicodedata.normalize("NFKC", text)
         refs = re.findall(r"\[E([0-9]+)\]", clean)
         rest = re.sub(r"\[E[0-9]+\]", "", clean)
-        return (bool(refs) and set(refs) <= {str(i) for i in range(1, len(self.lines) + 1)}
-                and bool(re.search(r"[a-zA-Z一-鿿]", rest))
-                and not any(c.isnumeric() and c not in "一二三四五六七八九十" for c in rest)
-                and not re.search(r"[%‰=<>≤≥{}\[\]]|百分之|[零一二三四五六七八九十百千万亿]+(?:分之|个细胞|例|倍)", rest))
+        if (not refs or not set(refs) <= {str(i) for i in range(1, len(self.lines) + 1)}
+                or re.search(r"[\[\]{}]|\x60{3}|\bE[0-9]+", rest)):
+            return ""
+        identifiers = set(_SYMBOL.findall(question))
+        if qualitative(rest, identifiers) and not re.search(r"\bbetween\s+\[E[0-9]+\]", clean, re.I):
+            return text
+        # Keep one contiguous closing caveat, never splice clauses or rewrite a claim.
+        for paragraph in reversed(re.split(r"\n\s*\n", text)[-4:]):
+            if len(paragraph) > 800:
+                continue
+            if not re.search(r"[.?!。？！]\s*$", paragraph):
+                continue
+            for start in re.finditer(r"(?:^|(?<=[。！？])|(?<=[.!?])\s)\s*", paragraph):
+                candidate = paragraph[start.end():]
+                if _LIMITATION.match(candidate.removeprefix("**")):
+                    plain = unicodedata.normalize("NFKC", candidate)
+                    if qualitative(re.sub(r"\[E[0-9]+\]", "", plain), identifiers):
+                        return candidate
+        return ""
+
+
+_SYMBOL = re.compile(r"(?<![A-Za-z0-9_])[A-Z]{2,}[0-9]+[A-Z0-9]*(?![A-Za-z0-9_])")
+_LIMITATION = re.compile(
+    r"(?:No[,. :]|Neither\b|These (?:counts|labels|data)\b|This (?:does not|cannot|is not|only)\b|"
+    r"Rounding\b|Summing\b|Random cell splits\b|Cannot\b|Without\b|不能|不可以|无法|仅凭|这只|这不|"
+    r"这些(?:计数|数字|标签)|分母不|若每|双细胞判定|要(?:判断|验证|评估))", re.I)
+_NUMBER_WORD = re.compile(
+    r"\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[a-z]+teen|"
+    r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|"
+    r"percent|twice|half|quarter)\b|"
+    r"百分之|[零〇一二两三四五六七八九十百千万亿]{2,}|[一二两三四五六七八九十](?:分之|个|成|例|倍|点[一二三四五六七八九])", re.I)
+
+
+def qualitative(text, identifiers):
+    text = _SYMBOL.sub(lambda m: "" if m[0] in identifiers else m[0], text)
+    return (bool(re.search(r"[a-zA-Z一-鿿]", text))
+            and not re.search(r"[%‰=<>≤≥+/∪∩⊆]|[零〇百千万亿]", text)
+            and not any(c.isnumeric() and c not in "一二三四五六七八九十" for c in text)
+            and not _NUMBER_WORD.search(text))
 
 
 def union(total, a, b, both):
+    total, a, b = map(count, (total, a, b))
     if not total or max(a, b) > total:
         raise ValueError("Invalid margins")
     low, high = max(0, a+b-total), min(a, b)
     if both is not None:
+        both = count(both)
         if not low <= both <= high:
             raise ValueError("Impossible overlap")
         either = a + b - both
@@ -74,13 +113,15 @@ def union(total, a, b, both):
                 tr(f"Both: {both:,}; A only: {a-both:,}; B only: {b-both:,}.",
                    f"交集：{both:,}；仅 A：{a-both:,}；仅 B：{b-both:,}。"))
     lo, hi = a+b-high, a+b-low
+    smaller, larger = ("A", "B") if a <= b else ("B", "A")
     return (tr(f"Either: {lo:,} to {hi:,} / {total:,}; neither: {total-hi:,} to {total-lo:,}.",
                f"任一：{lo:,} 至 {hi:,} / {total:,}；均不满足：{total-hi:,} 至 {total-lo:,}。"),
-            tr(f"Overlap {low:,} to {high:,}. Maximum overlap minimizes the union.",
-               f"交集范围 {low:,} 至 {high:,}。交集最大时并集最小。"))
+            tr(f"Overlap {low:,} to {high:,}. Minimum union when {smaller} is contained in {larger}.",
+               f"交集范围 {low:,} 至 {high:,}。{smaller} 全部落在 {larger} 内时，并集最小。"))
 
 
 def margins(fields):
+    fields = {k: None if k == "both" and v is None else count(v) for k, v in fields.items()}
     total = fields["total"]
     if set(fields) in ({"total", "a", "b"}, {"total", "a", "b", "both"}):
         return union(total, fields["a"], fields["b"], fields.get("both"))
@@ -100,16 +141,19 @@ def margins(fields):
 
 
 def groups(pairs):
+    pairs = [(count(n), count(d)) for n, d in pairs]
     if not 2 <= len(pairs) <= 32 or any(not d or n > d for n, d in pairs):
         raise ValueError("Invalid groups")
     pooled = rate(sum(n for n, _ in pairs), sum(d for _, d in pairs))
     mean = sum(Fraction(n, d) for n, d in pairs) / len(pairs)
     equal = len({d for _, d in pairs}) == 1
-    return (tr(f"Pooled across disjoint groups: {pooled}.", f"假定各组互斥，合并：{pooled}。"),
+    return (tr(f"Pooled across disjoint groups: {pooled}. Larger groups have more weight.",
+               f"假定各组互斥，合并：{pooled}。分母越大，权重越高。"),
             tr(f"Equal weight per group (n={len(pairs)}): {float(100*mean):.2f}%.",
                f"各组等权平均（{len(pairs)} 组）：{float(100*mean):.2f}%。") +
             (tr(" Equal denominators guarantee equality.", " 分母相同，两者必相等。") if equal else
-             tr(" Unequal denominators; rates may still coincide.", " 分母不同，两者仍可能相等。")))
+             tr(" Unequal denominators; rates may still coincide. Equal denominators guarantee equality.",
+                " 分母不同，两者仍可能相等；分母相同则必相等。")))
 
 
 _FIELDS = {"总数": "total", "阳性": "positive", "未定": "unknown", "交集": "both", "重叠": "both"}
@@ -169,8 +213,9 @@ def step_line(step, data):
         tested, untested = get("tested_cells"), get("untested_cells")
         value = rate(get("total_doublets"), tested)
         coverage = rate(tested, tested + untested)
-        return tr(f"Possible doublets among tested: {value}; untested: {untested:,}; coverage: {coverage}.",
-                  f"受检中疑似双细胞：{value}；未检测：{untested:,}；覆盖率：{coverage}。")
+        return tr(f"Possible doublets among tested: {value}; untested: {untested:,}; coverage: {coverage}. "
+                  "Neither untested nor negative confirms a singlet.",
+                  f"受检中疑似双细胞：{value}；未检测：{untested:,}；覆盖率：{coverage}。未检测或阴性都不能确认单细胞。")
     if step == "s04_filter":
         total, kept = get("n_before"), get("n_after")
         value = rate(kept, total)
@@ -192,7 +237,8 @@ def step_line(step, data):
                   f"标签表内 Unknown：{value}。不是错误率。")
     if step == "s14_gsea":
         value = rate(get("passing_terms"), get("tested_terms"))
-        return tr(f"Enrichment terms passing / tested: {value}.", f"富集达标条目 / 受检条目：{value}。")
+        return tr(f"Enrichment terms passing / tested: {value}. Terms may repeat across comparisons.",
+                  f"富集达标条目 / 受检条目：{value}。同一条目可在不同组间比较中重复计入。")
     raise ValueError("Unsupported step")
 
 
@@ -200,11 +246,15 @@ def project_lines(context):
     lines = {}
     for step in _STEPS:
         if not result_available(context, step):
+            if step in context.step_results or context.latest_attempt(step):
+                lines[step] = ""
             continue
         record = context.step_results[step]
         try:
             metrics = record.get("metrics") or {}
             artifacts = record.get("artifacts") or {}
+            if not isinstance(metrics, dict) or not isinstance(artifacts, dict):
+                raise ValueError("Invalid step record")
             for key in metrics.keys() & artifacts.keys():
                 if key in {"n_before", "n_after", "n_flagged", "n_cells_before", "tested_cells",
                            "untested_cells", "total_doublets", "excluded_qc", "excluded_doublets",
@@ -220,12 +270,30 @@ def project_lines(context):
     return lines
 
 
+def boundary(question):
+    """Local limits on interpretation, not a claim that the model was validated."""
+    if re.search(r"(?i)\b(?:rpkm|fpkm|tpm)\b", question):
+        return tr("Normalized expression is not raw counts. Verify the measured columns and original units.",
+                  "归一化表达量不是原始计数，请核对实际测量的列和原始单位。")
+    if re.search(r"(?i)doublet|双细胞|cell identity|细胞身份|注释准确", question):
+        return tr("Thresholds alone do not validate cell identity or doublet calls.",
+                  "仅凭阈值不能验证细胞身份或确认双细胞。")
+    if re.search(r"(?i)donor|patient|供体|患者|重复", question):
+        return tr("Cell counts do not establish independent biological replication.",
+                  "细胞数量不能证明存在独立的生物学重复。")
+    return ""
+
+
 def for_question(question, records, focus, *, project=True):
     external = supplied(question)
+    if external and not external.blocked and (note := boundary(question)):
+        return Evidence((*external.lines, note), external=True)
     if external or not project:
         return external
-    if not re.search(r"核算|复算|比例|百分比|多少|覆盖率|verify|recalculate|how many|fraction|percentage|coverage|\brate\b",
+    if not re.search(r"核算|复算|比例|百分比|多少|覆盖率|recalculate|how many|fraction|percentage|coverage|\brate\b",
                      question, re.I):
+        return None
+    if re.search(r"(?i)external|outside study|another dataset|另有|外部|文献|其他项目", question):
         return None
     steps = [k for k, pattern in _STEPS.items() if re.search(pattern, question, re.I)]
     if not steps and focus in _STEPS and re.search(r"本页|此步|this (?:page|step)", question, re.I):

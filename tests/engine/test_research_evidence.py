@@ -132,3 +132,52 @@ def test_independent_prompt_and_no_action(monkeypatch):
     assert json.loads(call["prompt"]) == {"question": message, "previous_turns": [], "recorded_project": {}}
     assert result.local_evidence and result.reply == result.raw and not result.action
     assert len(bridge.ctx.messages) == 1
+
+
+def test_no_unsupported_numbers_or_unknown_references_in_excerpts():
+    evidence = supplied("Counts: total=20,positive=4;")
+    q = "Does CD3D establish cell identity?"
+    text = "CD3D alone does not establish lineage [E1]."
+    assert evidence.explanation(text, q) == text
+    assert not evidence.explanation(text, "Why?")
+    for claim in ["twenty percent", "one hundred", "一百三十", "三成八", "二〇二", "4/20", "⅓", "５０％"]:
+        assert not evidence.explanation(f"{claim} [E1].", q)
+    ending = "These counts do not establish cell identity."
+    assert evidence.explanation(f"Wrong 90% [E1]. {ending}", q) == ending
+    assert not evidence.explanation(f"Wrong 90% [E1][E9]. {ending}", q)
+    assert not evidence.explanation(f"Wrong 90%. {ending}", q)
+    assert not evidence.explanation(f"Wrong 90% [E1]. {ending} Definitely 99%.", q)
+
+
+def test_explicit_external_context_does_not_reuse_project_or_conversation(monkeypatch):
+    bridge = LLMBridge(provider="deepseek")
+    ctx = AnalysisContext()
+    ctx.mark_complete("s02_qc", {"metrics": {"n_flagged": 17, "n_cells_before": 70}})
+    bridge.load_context(ctx)
+    assert bridge._evidence("/ask Suppose the QC rate is higher?") is None
+    assert bridge._evidence("/ask What was the QC rate in another dataset?") is None
+    turn = "/ask Counts: total=10,positive=2; Is this an RPKM matrix?"
+    assert "Normalized expression" in bridge._evidence(turn).report
+    assert "17/70" not in bridge._evidence(turn).report
+    assert "A is contained in B" in union(12, 5, 7, None)[1]
+    assert "B is contained in A" in union(12, 7, 5, None)[1]
+    with pytest.raises(ValueError):
+        union(3, False, 2, None)
+
+
+def test_failed_connection_still_gives_local_result(monkeypatch):
+    from scatelier.engine.assistant_harness import ProviderError
+    def down(**kw):
+        raise ProviderError("timeout")
+    monkeypatch.setattr(s20_llm, "_call_llm", down)
+    reply = LLMBridge(provider="moonshot").respond("/ask Groups: 1/2,1/4; mean?")
+    assert not reply.reply and reply.local_caution and "37.50%" in reply.local_evidence
+
+
+def test_failed_step_does_not_fall_through_to_model(monkeypatch):
+    ctx = AnalysisContext()
+    ctx.plugin_data["analysis_attempts"] = {"s02_qc": {"status": "failed"}}
+    bridge = LLMBridge(provider="deepseek")
+    bridge.load_context(ctx)
+    monkeypatch.setattr(s20_llm, "_call_llm", lambda **kw: pytest.fail("stale"))
+    assert "missing" in bridge.respond("/ask What is the QC rate?").reply

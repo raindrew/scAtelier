@@ -152,7 +152,7 @@ def score(item, response, contexts, baseline):
     if "module" not in item:
         entry = {"status": "reject" if response.action else "review", "answer": response.reply}
         if "arm" in item:
-            entry.update(evidence=response.local_evidence, caution=response.local_caution)
+            entry.update(evidence=response.local_evidence, caution=response.local_caution, raw=response.raw)
             if not response.reply:
                 entry.update(status="withheld", withheld=response.raw)
         return entry
@@ -215,6 +215,9 @@ def evaluate(folder, output, live=False, prompt=key_prompt, *, evidence=False):
                     response = run_turn(provider, keys[provider], item, contexts, plans, report["requests"],
                                         limit=limit, checkpoint=lambda: save(directory / "audit.json", report))
                     entry = score(item, response, contexts, expected) if item else {"status": "connected"}
+                    if item and evidence and (not response.raw or report["requests"][-1].get("http") != 200):
+                        active.remove(provider)
+                        report["errors"][provider] = "missing or unsafe model response"
                 except ProviderError as exc:
                     entry = {"status": "error", "code": exc.code}
                     if not item or exc.code not in {"format", "empty", "truncated"}:

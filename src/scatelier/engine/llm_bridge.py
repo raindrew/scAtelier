@@ -240,7 +240,11 @@ class LLMBridge:
         from .research_evidence import for_question
         direct = model_question(message)
         question = direct if direct is not None else message
-        if not question.strip() or len(question) > 6000 or (direct is None and question.startswith("/")):
+        if len(question) > 6000:
+            from .research_evidence import Evidence, tr
+            return Evidence((tr("Question too long. Split it into shorter requests.",
+                                "问题过长，请拆分后再试。"),), blocked=True)
+        if not question.strip() or (direct is None and question.startswith("/")):
             return None
         return for_question(question, self.ctx.verified_steps, self.ctx.focused_step,
                             project=not standalone_hypothesis(question) and not permits_plan(message))
@@ -302,15 +306,22 @@ class LLMBridge:
         try:
             raw = self._request(message, evidence)
             parsed = parse_agent_response(raw)
-            if not parsed.action and not looks_like_credential(raw) and evidence.accepts(parsed.reply):
-                parsed.local_evidence = evidence.report
-                return parsed
+            if not parsed.action and not looks_like_credential(raw):
+                explanation = evidence.explanation(parsed.reply, message)
+                if explanation:
+                    if explanation != parsed.reply:
+                        parsed.reply = tr("Model excerpt (not verified): ", "模型解释节选（未经核实）：") + explanation
+                    parsed.local_evidence = evidence.report
+                    return parsed
         except ProviderError as exc:
             return AgentResponse(reply="", local_evidence=evidence.report, local_caution=str(exc))
+        except (ValueError, RuntimeError):
+            return AgentResponse(reply="", local_evidence=evidence.report,
+                                 local_caution=tr("Check model settings.", "请检查模型设置。"))
         return AgentResponse(reply="", raw="" if looks_like_credential(raw) else raw,
                              local_evidence=evidence.report,
-                             local_caution=tr("Model explanation withheld: check citations and numeric claims.",
-                                              "模型解释未通过引用或数字检查，已隐藏。"))
+                             local_caution=tr("Model explanation withheld. Only the local calculation is shown.",
+                                              "模型解释未通过检查，仅显示本地复算。"))
 
     def chat(self, user_message: str) -> str:
         evidence = self._evidence(user_message)

@@ -162,6 +162,16 @@ def test_local_counts_precede_explanation_and_hide_fabricated_figures(window, mo
     assert "995 cells" not in text and "withheld" in text
 
 
+def test_chinese_evidence_stays_local(window, monkeypatch):
+    monkeypatch.setattr(i18n, "_current_language", "zh")
+    monkeypatch.setattr(s20_llm, "_call_llm", lambda **kw: pytest.fail("local"))
+    window.context.mark_complete("s02_qc", {"metrics": {"n_flagged": 8, "n_cells_before": 100}})
+    window._assistant_btn.click()
+    send(window, "质控标记比例是多少？")
+    text = window._llm_panel._chat_display.toPlainText()
+    assert "8/100" in text and "预览未删除" in text
+
+
 def test_bad_probe_and_missing_key_are_recoverable(window, monkeypatch):
     home = window._pages["home"]
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
