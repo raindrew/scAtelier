@@ -194,7 +194,10 @@ def test_read_only_model_turns_skip_local_keywords_but_cannot_act(monkeypatch, m
     assert LLMBridge(provider="offline").respond(message).action is None and not calls
     bridge = LLMBridge(provider="openai")
     assert bridge.respond(message).reply == "Check the denominator."
-    assert "read-only" in calls[0]["system"]
+    prompt = calls[0]["system"]
+    assert "read-only" in prompt and "execute_plan" not in prompt and "Action Schema" not in prompt
+    assert "literal Unknown" in prompt and "donor genotypes" in prompt
+    assert "s13_deg" in prompt and "celltype_col" in prompt
     expected = message.removeprefix("/ask ").removeprefix("问模型：")
     assert json.loads(calls[0]["prompt"])["question"] == expected
     for _ in range(2):

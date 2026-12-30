@@ -108,6 +108,7 @@ def test_detection_and_filter_use_different_denominators(ctx):
                                                  "excluded_doublets": 3}})
     doublets = explain_step(ctx, "s03_doublets")
     assert "10.0%" in doublets and "20 untested" in doublets
+    assert "total to 70" in doublets and "donor genotypes" in doublets
     assert "9 excluded" in explain_step(ctx, "s04_filter")
 
 
@@ -122,6 +123,7 @@ def test_no_invented_significance_and_honor_test_type(ctx):
     ctx.mark_complete(step, {"params": {"test_method": "cell_proportions"},
                              "metrics": {"tested_cell_types": 6, "significant_cell_types": 1}})
     assert "1 of 6" in explain_step(ctx) and "up," not in explain_step(ctx)
+    assert "includes Unknown" in explain_step(ctx)
     ctx.mark_complete("s14_gsea", {"params": {"fdr_threshold": 0.01}, "status": "warning",
                                    "metrics": {"tested_terms": 99, "passing_terms": 0, "failed_comparisons": 3}})
     result = explain_step(ctx, "s14_gsea")

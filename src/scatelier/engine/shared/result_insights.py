@@ -44,8 +44,9 @@ def _comparison(info, params):
         passed, total = info.get("significant_cell_types"), info.get("tested_cell_types")
         if _count(passed) and _count(total) and passed <= total and total:
             return _tr(f"{passed:,} of {total:,} tested cell types met the cutoff for a proportion change. "
-                       "Fractions are relative. Check the donor counts and denominator before inferring expansion.",
-                       f"比较了 {total:,} 种细胞的相对比例，{passed:,} 种达到阈值。比例变化不等于绝对数量增减，请核对各供体的细胞数和分母。")
+                       "Each donor/condition denominator includes Unknown if present. Fractions do not show absolute expansion.",
+                       f"比较了 {total:,} 种细胞的相对比例，{passed:,} 种达到阈值。"
+                       "各供体每个条件下的分母包含标为 Unknown 的细胞（如有）。比例变化不等于绝对数量增减。")
         return ""
     n, up, down = (info.get(k) for k in ("n_comparisons", "total_up", "total_down"))
     if not all(map(_count, (n, up, down))) or not n:
@@ -106,10 +107,11 @@ def _summary(step, info, params):
                      f"受检 {tested:,} 个细胞，疑似双细胞 {n:,} 个（{100*n/tested:.1f}%）。")
         if counts("untested_cells") and info["untested_cells"]:
             other = info["untested_cells"]
-            result += _tr(f" {other:,} untested cells are not confirmed singlets.",
-                          f"另有 {other:,} 个未检测，不能当作已确认的单细胞。")
-        return result + _tr("\nReview scores per library. Detection does not remove cells.",
-                            "\n请分文库查看分数分布。检测这一步没有删除细胞。")
+            result += _tr(f" Another {other:,} untested cells bring the total to {tested + other:,}.",
+                          f"另有 {other:,} 个未检测，两组合计 {tested + other:,} 个。")
+        return result + _tr("\nNeither negative nor untested means confirmed singlet. Detection does not remove cells. "
+                            "Review by library; check against sample hashes or donor genotypes if available.",
+                            "\n阴性或未检测都不代表已确认的单细胞。检测不会删除细胞。请分文库复核，有条件时对照样本标签或供体基因型。")
     if step == "s04_filter" and counts("n_before", "n_after"):
         total, kept = info["n_before"], info["n_after"]
         if not total or kept > total:

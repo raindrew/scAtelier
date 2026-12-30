@@ -37,6 +37,32 @@ def test_numbers_never_automatically_pass_scientific_reasoning():
     assert bench.check_answer(missing, AgentResponse("The NES is 4.2"))["status"] != "pass"
 
 
+def test_recalculate_qc_from_counts_not_stale_obs():
+    import anndata
+    import numpy as np
+
+    data = anndata.AnnData(np.full((4, 200), 2, dtype=int))
+    data.var_names = ["MT-X", *(f"G{i}" for i in range(199))]
+    data.X[1, 0] = 100
+    data.X[2, :21] = 0
+    data.X[2, 25] = 100
+    data.X[3, 10] = 1
+    data.obs["qc_pass"] = True
+    assert bench.expected_qc(data).tolist() == [True, False, False, False]
+
+
+def test_marker_check_includes_all_qualifying_cluster_gene_pairs():
+    import pandas as pd
+
+    ranked = pd.DataFrame({"group": [1, 1, 1, 2, 2, 2], "names": ["A", "B", "C", "A", "D", "LOC1"],
+                           "pvals_adj": [.01, .02, .01, .001, .01, .01], "pct_nz_group": [.2, .4, .1, .9, .2, .2],
+                           "logfoldchanges": [.25, 1, 1, 1, -.6, .7]})
+    params = {"min_pct": .2, "padj_threshold": .01}
+    rows = bench.expected_markers(ranked, params)
+    assert rows.group.tolist() == [1, 2] and rows.names.tolist() == ["A", "A"]
+    assert bench.expected_markers(ranked, {**params, "only_pos": False}).names.tolist() == ["A", "A", "D"]
+
+
 def test_budget_counts_failed_requests_and_restarts(tmp_path):
     for n in range(1, 26):
         assert bench.reserve(tmp_path) == n

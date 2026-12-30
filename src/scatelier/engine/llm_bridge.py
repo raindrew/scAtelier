@@ -17,9 +17,9 @@ from scatelier.engine.agent import (
 # System Prompt — the LLM's knowledge of scAtelier
 # ===================================================================
 
-def build_system_prompt(llm_language: str = "en") -> str:
+def build_system_prompt(llm_language: str = "en", *, read_only: bool = False) -> str:
     """Build the current software-aware prompt for the LLM."""
-    return build_agent_system_prompt(llm_language)
+    return build_agent_system_prompt(llm_language, read_only=read_only)
 
 
 # ===================================================================
@@ -273,9 +273,7 @@ class LLMBridge:
             user_message = direct
         if not user_message.strip() or len(user_message) > 6000:
             raise ProviderError("invalid")
-        system_prompt = build_system_prompt(self.llm_language)
-        if direct is not None:
-            system_prompt += "\nThis turn is read-only. Answer in prose only. No actions, plans or skill calls."
+        system_prompt = build_system_prompt(self.llm_language, read_only=direct is not None)
         prompt = json.dumps({
             "recorded_project": self.ctx.provider_summary(),
             "previous_turns": [{"role": turn.role, "text": turn.content[:1000]} for turn in self.ctx.messages[-6:]],

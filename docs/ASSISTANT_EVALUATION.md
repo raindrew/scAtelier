@@ -59,8 +59,12 @@ budgets. Do not add a repeated case to the first-pass score.
 - Execution: only the pre-approved single step and exact override set can run.
   Reject extra steps, changed thresholds or incomplete proposals. Read back the
   isolated project. QC must preserve the starting IDs and match a separate
-  per-cell calculation. Marker detection must preserve cluster memberships and
-  report only hits within the new expression and adjusted p-value limits.
+  per-cell calculation from the original count matrix. Marker detection must
+  preserve cluster memberships and match all qualifying rows from the unfiltered
+  ranks, not just a subset of valid hits. This verifies filtering, not the rank
+  statistic itself. For subsequent local comparisons, output_sha256 hashes the
+  ordered QC pass vector (one byte per cell) or the exported marker CSV bytes.
+  These hashes are not portable biological reference labels.
 - Report the three categories separately: interpretation /6, decision /4,
   execution /2. State service failures and unreviewed cases separately. Missing
   calls or reviewer decisions are not passes. This tests public PBMC examples,
@@ -79,4 +83,10 @@ budgets. Do not add a repeated case to the first-pass score.
 
 数字完整只代表可复核，不代表科学判断正确。按每道题的 rubric 人工核对推理、分母、
 证据边界和下一步建议；把初测与复测、真实回答与离线演练分开报告。问答未评审时
-不得报告通过率。
+不得报告通过率。另记字数、句数等格式偏差；未证实的队列来源、缺失读数及错误的
+分母都应指出。复测只报告实际重问的题目，不与初测拼成一次完整的通过率。
+
+执行题在临时项目中核对已保存的参数和结果。质控按原始计数重新计算每个细胞的
+通过状态；标记基因题从完整排名表重新筛选，核对是否多报或漏报，不等于独立验证
+排名算法。output_sha256 是按细胞顺序的通过标记（每个细胞一字节）或标记表 CSV
+文件的摘要，只用于核对本次输出，不是生物学真值。

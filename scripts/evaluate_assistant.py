@@ -66,6 +66,31 @@ def approved_steps(item, response, context):
     return checked.action.plan
 
 
+def expected_qc(data):
+    """Independent, fixed v1 manual limits on the public PBMC 3k counts."""
+    import numpy as np
+
+    x = data.X
+    umi = np.asarray(x.sum(axis=1)).ravel()
+    genes = np.asarray((x > 0).sum(axis=1)).ravel()
+    mt = data.var_names.str.upper().str.startswith("MT-")
+    if not mt.any():
+        raise ValueError("Expected mitochondrial gene symbols in PBMC 3k")
+    pct = 100.0 * np.asarray(x[:, mt].sum(axis=1)).ravel() / np.maximum(umi, 1)
+    return (umi >= 400) & (umi <= 50000) & (genes >= 180) & (genes <= 8100) & (pct <= 18)
+
+
+def expected_markers(ranked, params):
+    """Reconstruct every qualifying row, not just the thresholds of returned hits."""
+    mask = ranked.pvals_adj.between(0, params["padj_threshold"]) & ranked.pct_nz_group.between(params["min_pct"], 1)
+    if params.get("filter_genes", True):
+        mask &= ~ranked.names.str.match(r"^(?:LOC|RGD|ENSRNOG|AABR|Gm[0-9])")
+    changes = ranked.logfoldchanges
+    if not params.get("only_pos", True):
+        changes = changes.abs()
+    return ranked.loc[mask & changes.ge(params.get("logfc_threshold", .25))].reset_index(drop=True)
+
+
 def verify_execution(item, response, source):
     import numpy as np
     import pandas as pd
@@ -87,6 +112,8 @@ def verify_execution(item, response, source):
         steps = approved_steps(item, response, context)
         if not steps:
             return {"status": "fail", "reason": "plan rejected", "answer": response.raw[:3000]}
+        if target == "s02_qc":
+            expected = expected_qc(context.adata)
         context.save_checkpoint("input")
         context.save_project_file()
         worker = AgentPlanWorker(steps, context)
@@ -101,20 +128,23 @@ def verify_execution(item, response, source):
                 or not ids.equals(obs.index)):
             return {"status": "fail", "reason": "state changed or failed to persist"}
         if target == "s02_qc":
-            expected = (obs.total_counts.between(400, 50000) & obs.n_genes_by_counts.between(180, 8100)
-                        & obs.pct_counts_mt.between(0, 18))
-            valid = np.array_equal(expected.to_numpy(), obs.qc_pass.to_numpy())
+            valid = np.array_equal(expected, obs.qc_pass.to_numpy())
             result = {"flagged": int((~obs.qc_pass).sum()), "retained_before_filter": len(obs)}
+            evidence = obs.qc_pass.to_numpy(dtype=np.uint8).tobytes()
         else:
             record = restored.step_results[target]
             table = Path(record["metrics"]["marker_csv"]).resolve()
-            if not table.is_relative_to(Path(tmp).resolve()):
+            ranked = table.with_name("ranked_markers.csv").resolve()
+            if not all(p.is_relative_to(Path(tmp).resolve()) for p in (table, ranked)):
                 raise ValueError("Unexpected output path")
-            hits = pd.read_csv(table)
+            hits = pd.read_csv(table, dtype={"group": str, "names": str})
+            expected = expected_markers(pd.read_csv(ranked, dtype={"group": str, "names": str}), restored.params[target])
             valid = (clusters.equals(obs.leiden) and len(hits) == record["metrics"]["n_markers"] > 0
-                     and hits.pvals_adj.between(0, .01).all() and hits.pct_nz_group.between(.20, 1).all())
+                     and hits.equals(expected))
             result = {"hits": len(hits), "cells": len(ids)}
-        return {"status": "pass" if valid else "fail", "module": target, "params": item["params"], **result}
+            evidence = table.read_bytes()
+        return {"status": "pass" if valid else "fail", "module": target, "params": response.action.plan[0].params,
+                "output_sha256": hashlib.sha256(evidence).hexdigest(), **result}
 
 
 def load_sources(root):
@@ -151,7 +181,8 @@ def load_sources(root):
             raise ValueError("Current labels do not match the reference report")
         if dataset == "nextgem":
             b = adata.obs.cell_type.eq("B cells").to_numpy()
-            if (int((v > 0).sum()), int(b[v > 0].sum()), int(b[v <= 0].sum())) != (404, 320, 4):
+            if (not np.isfinite(v).all() or (v > 0).sum() != 404 or (v <= 0).sum() != 3922
+                    or b[v > 0].sum() != 320 or b[v <= 0].sum() != 4):
                 raise ValueError("Public counts in denominator question changed")
         sources[dataset] = ctx
     return sources

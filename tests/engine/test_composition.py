@@ -28,6 +28,19 @@ def parameters(paired=False):
             "group_1": "A", "group_2": "B", "paired_design": paired, "test_method": "cell_proportions"}
 
 
+def test_unknown_category_is_not_missing_or_filtered_by_expression_settings():
+    obs = observations(paired=True)
+    params = {**parameters(paired=True), "celltype_1": "T", "comparison_mode": "same_celltype"}
+    obs.loc["cell0", "cell_type"] = "Unknown"
+    design = prepare_composition(obs, params)
+    assert design.metadata.n_cells.eq(100).all()
+    assert design.proportions.Unknown.max() == pytest.approx(.01)
+    for invalid in (" ", None):
+        obs.loc["cell0", "cell_type"] = invalid
+        with pytest.raises(ValueError, match="blank|complete"):
+            prepare_composition(obs, params)
+
+
 def test_pools_captures_and_keeps_zero_celltype_counts():
     obs = observations()
     obs.loc[(obs.donor == "A0"), "cell_type"] = "T"
