@@ -83,7 +83,10 @@ choose **Home → Settings → LLM Provider**, leave the model blank for the def
 enter an available model ID, enter a session key and select **Test connection**.
 The test sends a fixed request without project data and may incur a small charge.
 Use `/ask What could explain this difference?` for an answer without actions.
-Model requests include recent model turns and selected project summaries.
+Ordinary model requests include recent model turns and selected project summaries.
+Ask **“What is my QC flag rate?”** for a local calculation. For external totals, try
+`Counts: total=100,A=40,B=30,both=10; how many meet either rule?`
+Add `/ask` to request a separate interpretation. [Evidence and limits](docs/RESEARCH_EVIDENCE.md)
 Review any proposed steps and settings before confirming.
 [Assistant workflow](docs/ASSISTANT_RELIABILITY.md) · [Privacy](SECURITY.md)
 

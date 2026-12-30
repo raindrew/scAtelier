@@ -30,7 +30,13 @@ The demo, local result explanations and cross-step reviews do not require a mode
 account. The optional connection test sends a fixed sample action, not project
 data or chat history. The test may incur usage charges. It does not run the action.
 
-For desktop chat, a model request includes the software manual, your question,
+For [supported calculations](docs/RESEARCH_EVIDENCE.md), the desktop assistant
+answers locally by default. An explicit `/ask` or `问模型：` interpretation sends the
+question, manual and relevant local arithmetic, without earlier turns or the
+general project summary. These exchanges do not enter model history. This is not
+a privacy filter for unsupported questions, user text or the separate analysis module.
+
+For ordinary desktop chat, a model request includes the software manual, your question,
 up to six recent model conversation messages (1,000 characters each), counts,
 step identifiers/status, focused and latest results and a cross-step review.
 The input profile is restricted to fixed categories for species, assay type

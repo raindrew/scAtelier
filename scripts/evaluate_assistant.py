@@ -40,11 +40,11 @@ def revision():
 
 def check_answer(item, response):
     """Numeric evidence is necessary, not sufficient. Prose always needs independent review."""
-    text = response.reply.strip()
+    text = "\n".join(filter(None, (response.local_evidence, response.reply))).strip()
     numbers = re.sub(r"(?<=\d)[,，](?=\d{3}(?!\d))", "", text)
     observed = set(re.findall(r"(?<![\d.])\d+(?:\.\d+)?", numbers))
     missing = [n for n in item["numbers"] if str(n) not in observed]
-    status = "review" if text and not missing and response.action is None else "fail"
+    status = "review" if response.reply.strip() and not missing and response.action is None else "fail"
     return {"status": status, "missing_numbers": missing, "answer": text}
 
 

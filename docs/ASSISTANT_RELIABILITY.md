@@ -70,6 +70,13 @@ of how integration changes the data. Donor identity alone is not cell-type truth
 项目汇总及历史对话。需要结合实际结果时，请明确写“结合当前项目”。设计缺陷限制可作
 出的推断，不代表必然显著或校正必然消除某个信号；供体身份也不能证明细胞类型。
 
+For [supported counts](RESEARCH_EVIDENCE.md), the app computes and displays the facts
+first. It can withhold the model answer or label a contiguous excerpt. Other
+turns follow the original behavior below.
+
+对[支持的计数问题](RESEARCH_EVIDENCE.md)，先在本机复算，模型解释可能被隐藏或标明节选。
+以下原文提示机制适用于其他对话。
+
 The chat panel may show a separate local caution for some strong statistical or
 identity claims. It uses wording cues, not a second model. It can miss errors or
 flag valid text. It does not edit the original answer or certify its accuracy.

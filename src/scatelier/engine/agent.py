@@ -43,6 +43,7 @@ class AgentResponse:
     action: Optional[AgentAction] = None
     raw: str = ""
     local_caution: str = ""
+    local_evidence: str = ""
 
 
 @dataclass

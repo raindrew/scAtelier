@@ -48,6 +48,7 @@ class AgentContext:
     obs_columns: list[str] = field(default_factory=list)
     step_results: dict[str, str] = field(default_factory=dict)
     interpretations: dict[str, str] = field(default_factory=dict, repr=False)
+    verified_steps: dict[str, str] = field(default_factory=dict, repr=False)
     overview: str = field(default="", repr=False)
     latest_step: str = ""
     online: bool = False
@@ -181,6 +182,8 @@ class LLMBridge:
                 self.ctx.quality_notes.append(hint)
             self.ctx.project_name = getattr(analysis_context, "project_name", "")
             from scatelier.engine.shared.result_insights import explain_step, latest_step, result_available
+            from .research_evidence import project_lines
+            self.ctx.verified_steps = project_lines(analysis_context)
             self.ctx.completed_steps = sorted(key for key in analysis_context.completed_steps
                                               if result_available(analysis_context, key))
             steps = set(analysis_context.step_results) | set(analysis_context.plugin_data.get("analysis_attempts", {}))
@@ -233,8 +236,26 @@ class LLMBridge:
                         self.ctx.quality_notes.append(f"{unknown} cells have Unknown/Unassigned annotation")
                         break
 
+    def _evidence(self, message):
+        from .research_evidence import for_question
+        direct = model_question(message)
+        question = direct if direct is not None else message
+        if len(question) > 6000:
+            from .research_evidence import Evidence, tr
+            return Evidence((tr("Question too long. Split it into shorter requests.",
+                                "问题过长，请拆分后再试。"),), blocked=True)
+        if not question.strip() or (direct is None and question.startswith("/")):
+            return None
+        return for_question(question, self.ctx.verified_steps, self.ctx.focused_step,
+                            project=not standalone_hypothesis(question) and not permits_plan(message))
+
     def local_response(self, user_message: str) -> AgentResponse | None:
         """Return a local response for simple commands or beginner basics."""
+        evidence = self._evidence(user_message)
+        if evidence:
+            if evidence.blocked or self.provider == "offline" or model_question(user_message) is None:
+                return AgentResponse(reply=evidence.report)
+            return None
         response = local_assist(user_message, self.ctx)
         if response is None and self.provider == "offline":
             from scatelier.engine.shared.i18n import get_language
@@ -257,6 +278,9 @@ class LLMBridge:
         if local is not None:
             return local
 
+        evidence = self._evidence(user_message)
+        if evidence:
+            return self._explain_evidence(user_message, evidence)
         reply = self.chat(user_message)
         try:
             response = parse_agent_response(reply)
@@ -273,7 +297,39 @@ class LLMBridge:
             response.local_caution = interpretation_caution(user_message, response.reply)
         return response
 
+    def _explain_evidence(self, message, evidence):
+        """Keep untrusted responses out of both history and the local calculation."""
+        from .assistant_harness import ProviderError, looks_like_credential
+        from .research_evidence import tr
+
+        raw = ""
+        try:
+            raw = self._request(message, evidence)
+            parsed = parse_agent_response(raw)
+            if not parsed.action and not looks_like_credential(raw):
+                explanation = evidence.explanation(parsed.reply, message)
+                if explanation:
+                    if explanation != parsed.reply:
+                        parsed.reply = tr("Model excerpt (not verified): ", "模型解释节选（未经核实）：") + explanation
+                    parsed.local_evidence = evidence.report
+                    return parsed
+        except ProviderError as exc:
+            return AgentResponse(reply="", local_evidence=evidence.report, local_caution=str(exc))
+        except (ValueError, RuntimeError):
+            return AgentResponse(reply="", local_evidence=evidence.report,
+                                 local_caution=tr("Check model settings.", "请检查模型设置。"))
+        return AgentResponse(reply="", raw="" if looks_like_credential(raw) else raw,
+                             local_evidence=evidence.report,
+                             local_caution=tr("Model explanation withheld. Only the local calculation is shown.",
+                                              "模型解释未通过检查，仅显示本地复算。"))
+
     def chat(self, user_message: str) -> str:
+        evidence = self._evidence(user_message)
+        if evidence:
+            return evidence.report
+        return self._request(user_message)
+
+    def _request(self, user_message: str, evidence=None) -> str:
         """Send one bounded request with data separate from the trusted software instructions."""
         from .assistant_harness import ProviderError
         direct = model_question(user_message)
@@ -283,6 +339,8 @@ class LLMBridge:
             raise ProviderError("invalid")
         isolated = direct is not None and standalone_hypothesis(user_message)
         system_prompt = build_system_prompt(self.llm_language, read_only=direct is not None)
+        if evidence:
+            system_prompt += evidence.instruction()
         if isolated:
             system_prompt += (
                 "\nThis is a hypothetical design, not a project review. Use only the stated assumptions. "
@@ -290,9 +348,9 @@ class LLMBridge:
                 "design change. A risk is not a predicted outcome: do not infer a probability of significance "
                 "or predict how correction will change the signal. State what is unidentifiable instead."
             )
-        history = [] if isolated else self.ctx.messages[-6:]
-        project = {} if isolated else self.ctx.provider_summary()
-        if not any(project.values()):
+        history = [] if isolated or evidence else self.ctx.messages[-6:]
+        project = {} if isolated or evidence else self.ctx.provider_summary()
+        if not any(project.values()) and not evidence:
             project = {}
             system_prompt += "\nNo project evidence was supplied. Do not infer a project state from this."
         prompt = json.dumps({
@@ -313,6 +371,8 @@ class LLMBridge:
             max_tokens=4000,
         )
 
+        if evidence:
+            return reply
         self.ctx.messages.append(ConversationTurn(role="user", content=user_message))
         self.ctx.messages.append(ConversationTurn(role="assistant", content=reply))
         self.ctx.messages = self.ctx.messages[-6:]
