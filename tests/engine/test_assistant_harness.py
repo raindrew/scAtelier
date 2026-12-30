@@ -206,6 +206,61 @@ def test_read_only_model_turns_skip_local_keywords_but_cannot_act(monkeypatch, m
         assert not bridge.ctx.messages
 
 
+@pytest.mark.parametrize(("question", "standalone"), [
+    ("/ask Hypothetical: each donor is from a different lab. How would we compare labs?", True),
+    ("问模型：假如每个文库只有一种处理，怎样区分技术和处理效应？", True),
+    ("问模型：假设有三组，结合当前项目应该如何分层？", False),
+    ("/ask Suppose we apply this to my project. Which steps are missing?", False),
+    ("/ask How does my QC compare with the hypothetical design?", False),
+])
+def test_hypothetical_turns_omit_unrelated_project_and_history(monkeypatch, question, standalone):
+    from scatelier.engine.llm_bridge import ConversationTurn
+    seen = []
+    def answer(**kwargs):
+        seen.append(kwargs)
+        return "Check the design."
+
+    monkeypatch.setattr(s20_llm, "_call_llm", answer)
+    bridge = LLMBridge(provider="deepseek")
+    bridge.load_context(project())
+    bridge.ctx.messages.append(ConversationTurn("user", "Earlier project question"))
+    assert bridge.respond(question).action is None
+    assert len(seen) == 1
+    payload = json.loads(seen[0]["prompt"])
+    assert (payload["recorded_project"] == {}) is standalone
+    assert (payload["previous_turns"] == []) is standalone
+    assert ("hypothetical design, not a project review" in seen[0]["system"]) is standalone
+    assert "execute_plan" not in seen[0]["system"]
+
+
+@pytest.mark.parametrize(("question", "reply", "expected"), [
+    ("Can I make more donors by splitting cells?", "It always produces false positives.", "Pseudoreplication"),
+    ("同一供体分成两组呢？", "这样做必然产生显著差异。", "Pseudoreplication"),
+    ("Does batch correction fix confounding?", "It would remove all disease signal.", "confounding"),
+    ("Batch confounding?", "Correction cannot separate effects\u2014it would erase the difference.", "confounding"),
+    ("批次混杂怎么办？", "校正必定消除真实差异。", "confounding"),
+    ("怎么判断细胞类型？", "可以用供体基因型验证。", "genotypes"),
+    ("怎么判断细胞类型？", "用基因型确认供体，另用独立标签验证细胞类型。", ""),
+    ("What does a donor genotype reveal?", "It identifies the sample.", ""),
+    ("一个供体够吗？", "伪重复不一定会产生假阳性。", ""),
+    ("Batch confounding?", "We cannot say correction will remove the effect.", ""),
+    ("Can expression confirm cell type?", "Verify with an independent protein panel.", ""),
+])
+def test_local_cautions_keep_the_raw_reply_and_do_not_call_again(monkeypatch, question, reply, expected):
+    calls = []
+    def answer(**kwargs):
+        calls.append(kwargs)
+        return reply
+    monkeypatch.setattr(s20_llm, "_call_llm", answer)
+    bridge = LLMBridge(provider="deepseek")
+    response = bridge.respond("/ask " + question)
+    assert len(calls) == 1 and response.raw == response.reply == bridge.ctx.messages[-1].content == reply
+    if expected:
+        assert expected in response.local_caution
+    else:
+        assert not response.local_caution
+
+
 def test_reject_credential_in_model_or_question_before_sending(monkeypatch):
     monkeypatch.setattr(httpx.Client, "send", lambda *a, **kw: pytest.fail("Sent a credential in the body"))
     with pytest.raises(ProviderError, match="rejected"):

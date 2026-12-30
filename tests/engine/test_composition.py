@@ -120,6 +120,7 @@ def test_runs_without_accessing_expression_and_blocks_stale_gsea(tmp_path):
     assert result.metrics["donor_conditions"] == 6
     audit = json.loads((tmp_path / "13-composition/design.json").read_text())
     assert audit["possible_label_assignments"] == 8
+    assert "including literal Unknown" in audit["denominator"]
     assert len(result.artifacts["figures"]) == 2
     stale = tmp_path / "13-deg"
     stale.mkdir()

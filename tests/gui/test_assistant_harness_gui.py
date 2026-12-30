@@ -135,6 +135,19 @@ def test_old_response_cannot_act_on_new_revision(window, monkeypatch):
     assert "Old response" not in text and "Project changed" in text
 
 
+def test_model_overstatement_gets_separate_local_note(window, monkeypatch):
+    home = window._pages["home"]
+    home._llm_provider.setCurrentText("deepseek")
+    home._api_key.setText("test-placeholder")
+    monkeypatch.setattr(s20_llm, "_call_llm", lambda **kw: "Correction will remove the signal.")
+    window._assistant_btn.click()
+    send(window, "/ask How does batch confounding affect analysis?")
+    text = window._llm_panel._chat_display.toPlainText()
+    assert "Correction will remove the signal." in text
+    assert "Local interpretation" in text and "does not guarantee signal loss" in text
+    assert window._llm_panel._input.isEnabled()
+
+
 def test_bad_probe_and_missing_key_are_recoverable(window, monkeypatch):
     home = window._pages["home"]
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)

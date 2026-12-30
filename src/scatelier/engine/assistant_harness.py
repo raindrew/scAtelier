@@ -14,6 +14,33 @@ def looks_like_credential(text):
         r"[\w./+=-]{12,})", text))
 
 
+def interpretation_caution(question: str, reply: str) -> str:
+    """Flag a few high-impact claims for review, without grading or rewriting the model."""
+    context = (question + "\n" + reply).casefold()
+    zh = get_language() == "zh"
+    # Limit certainty checks to a single clause; do not warn on ordinary caveats.
+    for clause in re.split(r"[。！？；;!?\n\u2014]|\.(?:\s|$)", reply.casefold()):
+        if re.search(r"\b(?:not|never|cannot|may|might|could|unlikely)\b|n't\b|不一定|不会|不必然|并非|不能|未必|可能", clause):
+            continue
+        if (re.search(r"伪重复|供体|生物学重复|pseudoreplic|donor|biological replicat", context)
+                and re.search(r"(?:必然|必定|一定会|肯定会).{0,18}(?:显著|假阳性)|"
+                              r"(?:guarantee\w*|inevitably|always|certainly).{0,40}(?:significan|false positive)", clause)):
+            return ("伪重复会使供体层面的推断失效，但不能据此预言结果是否显著。" if zh else
+                    "Pseudoreplication invalidates donor-level inference. It does not predict significance.")
+        if (re.search(r"混杂|confound", context)
+                and re.search(r"(?:校正|整合|correction|integration|batch)", context)
+                and re.search(r"(?:will|would|always|must) (?:remove|erase|eliminate).{0,50}(?:difference|signal|effect)|"
+                              r"(?:必然|一定|必定).{0,12}(?:抹去|去除|消除|去掉).{0,16}(?:差异|信号|效应)", clause)):
+            return ("完全混杂时无法区分批次与生物效应，不能断言校正后信号一定消失。" if zh else
+                    "Perfect confounding prevents separating batch from biology. It does not guarantee signal loss.")
+        if (re.search(r"注释准确|细胞类型|cell[- ]type|annotation accuracy", context)
+                and re.search(r"基因型(?:[/或和、].{0,12})?(?:验证|证实|确认)(?!供体|样本)|"
+                              r"(?:validate|verify|confirm).{0,25}cell[- ]type.{0,24}genotyp", clause)):
+            return ("供体基因型可核对供体来源，不能单独证明细胞类型。请用独立身份标签或经验证的蛋白组合复核。" if zh else
+                    "Donor genotypes identify donors, not cell types. Check independent labels or a validated protein panel.")
+    return ""
+
+
 def model_parameters(module):
     """Use the same action surface for prompt generation and model reply validation."""
     if module.module_id in {"s01_load", "s20_llm"}:

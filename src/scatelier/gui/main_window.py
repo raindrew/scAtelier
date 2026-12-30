@@ -1439,6 +1439,8 @@ class MainWindow(QMainWindow):
             return
         if response.reply and not (response.action and response.action.skill in {"explain_results", "project_insights"}):
             self._llm_panel.show_response(response.reply, local=local, provider=provider)
+        if response.local_caution:
+            self._llm_panel.show_response(response.local_caution, local=True)
         if response.action:
             self._handle_agent_action(response.action)
 

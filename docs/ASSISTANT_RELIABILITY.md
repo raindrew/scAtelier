@@ -48,6 +48,23 @@ unassigned cells as a known type. Only link enrichment to a gene comparison
 with a matching comparison run ID. Proportions are not gene rankings. Failed
 or interrupted steps take priority over downstream narratives.
 
+In read-only mode, explicit standalone hypotheticals (for example, `/ask Suppose
+each condition was sequenced in a different lab...`) omit the project summary
+and prior turns from that request. Mention the current project explicitly to
+include its context. A design limitation is not a prediction of significance or
+of how integration changes the data. Donor identity alone is not cell-type truth.
+
+在只读问答中，以“假设”“假如”等开头、且不引用项目或上文的独立问题，默认不附带
+项目汇总及历史对话。需要结合实际结果时，请明确写“结合当前项目”。设计缺陷限制可作
+出的推断，不代表必然显著或校正必然消除某个信号；供体身份也不能证明细胞类型。
+
+The chat panel may show a separate local caution for some strong statistical or
+identity claims. It uses wording cues, not a second model. It can miss errors or
+flag valid text. It does not edit the original answer or certify its accuracy.
+
+聊天面板可能在模型原文下另列本地复核提示。提示只识别部分高风险措辞，可能漏报或
+误报，不修改原文、不追加模型请求；没有提示不代表回答已验证。
+
 ## User Experience
 
 The assistant still uses the existing chat panel and confirmation dialog. No new
