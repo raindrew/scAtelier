@@ -131,7 +131,10 @@ class BackedExpression:
             self._gene_cache.move_to_end(key)
             return self._gene_cache[key]
         cache = self._disk_cache
-        token = cache.token(self._source_identity, layer, index) if cache is not None else None
+        # Reference overlays verify the file digest on reopen. Plain browsing
+        # keeps the cheap file identity and does not scan the entire matrix.
+        identity = getattr(self, "_digest", self._source_identity)
+        token = cache.token(identity, layer, index) if cache is not None else None
         values = cache.get(token, self.n_obs) if cache is not None else None
         if values is None:
             values = self._read_source_column(layer, index, chunk_size)
@@ -158,7 +161,9 @@ class BackedExpression:
             raise ValueError("A cached gene must contain one value per source cell.")
         with self._read_lock:
             if self._disk_cache is not None:
-                token = self._disk_cache.token(self._source_identity, layer, int(self.var_names.get_loc(gene)))
+                # Use the same digest as the saved overlay: metadata-only changes
+                # (e.g. Finder tags) must not invalidate a verified marker vector.
+                token = self._disk_cache.token(self.source_digest(), layer, int(self.var_names.get_loc(gene)))
                 self._disk_cache.put(token, values)
 
     def _read_source_column(self, layer, index, chunk_size):

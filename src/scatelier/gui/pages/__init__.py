@@ -96,7 +96,7 @@ class HomePage(BasePage):
         project_layout = QVBoxLayout(project_box)
         project_layout.setSpacing(10)
 
-        self._project_name = QLabel(t("No project selected"))
+        self._project_name = QLabel()
         self._project_name.setStyleSheet("font-weight: 600; font-size: 15px;")
         self._project_name.setWordWrap(True)
         project_layout.addWidget(self._project_name)
@@ -105,13 +105,28 @@ class HomePage(BasePage):
         self._project_path.setWordWrap(True)
         self._project_path.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self._project_path.setStyleSheet("color: #6e6e73; font-size: 12px;")
-        self._project_path.setWordWrap(True)
         project_layout.addWidget(self._project_path)
 
         self._project_metrics = QLabel(t("Create or open a project on Home before loading data."))
         self._project_metrics.setStyleSheet("color: #1d1d1f; font-size: 13px; line-height: 1.45;")
         self._project_metrics.setWordWrap(True)
+        for label in (self._project_name, self._project_path, self._project_metrics):
+            label.setTextFormat(Qt.PlainText)
         project_layout.addWidget(self._project_metrics)
+        self._history_toggle = QToolButton()
+        self._history_toggle.setObjectName("disclosure")
+        self._history_toggle.setText(t("Analysis history"))
+        self._history_toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self._history_toggle.setArrowType(Qt.RightArrow)
+        self._history_toggle.setCheckable(True)
+        self._history_toggle.toggled.connect(self._show_history)
+        project_layout.addWidget(self._history_toggle, 0, Qt.AlignLeft)
+        self._history = QLabel()
+        self._history.setTextFormat(Qt.PlainText)
+        self._history.setWordWrap(True)
+        self._history.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._history.hide()
+        project_layout.addWidget(self._history)
 
         project_buttons = QHBoxLayout()
         self._new_project_btn = QPushButton(t("Create Project"))
@@ -128,8 +143,17 @@ class HomePage(BasePage):
         project_buttons.addWidget(self._open_project_btn)
         project_buttons.addStretch()
         project_layout.addLayout(project_buttons)
+        self._demo_btn = QToolButton()
+        self._demo_btn.setObjectName("disclosure")
+        self._demo_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self._demo_btn.setIcon(icon("ChartScatter"))
+        self._demo_btn.setText(t("Try a demo with 720 simulated cells"))
+        self._demo_btn.setToolTip(t("Creates a separate practice project offline. No data or account needed."))
+        self._demo_btn.clicked.connect(lambda: self.window()._on_demo())
+        project_layout.addWidget(self._demo_btn, 0, Qt.AlignLeft)
         branch_row = QHBoxLayout()
-        branch_row.addWidget(QLabel(t("Analysis Branch")))
+        self._branch_label = QLabel(t("Analysis Branch"))
+        branch_row.addWidget(self._branch_label)
         self._branch_selector = NoWheelComboBox()
         self._branch_selector.setMinimumWidth(160)
         self._branch_selector.setSizeAdjustPolicy(NoWheelComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -248,7 +272,20 @@ class HomePage(BasePage):
         if expanded:
             QTimer.singleShot(0, self, lambda: self._scroll_area.ensureWidgetVisible(self._settings_box, 0, 12))
 
+    def _show_history(self, expanded):
+        self._history_toggle.setArrowType(Qt.DownArrow if expanded else Qt.RightArrow)
+        self._history.setVisible(expanded)
+
     def set_project_context(self, ctx: Optional[AnalysisContext]) -> None:
+        for widget in (self._branch_label, self._branch_selector, self._branch_menu, self._project_path,
+                       self._project_name):
+            widget.setVisible(ctx is not None)
+        self._demo_btn.setVisible(ctx is None)
+        has_history = bool(ctx and (ctx.completed_steps or ctx.step_results or ctx.plugin_data.get("analysis_attempts")))
+        self._history_toggle.setVisible(has_history)
+        if not has_history:
+            self._history_toggle.setChecked(False)
+            self._history.clear()
         self._branch_selector.blockSignals(True)
         self._branch_selector.clear()
         if ctx is not None:
@@ -263,19 +300,21 @@ class HomePage(BasePage):
             self._project_name.setText(t("No project selected"))
             self._project_path.setText("")
             self._project_path.setToolTip("")
-            self._project_metrics.setText(t("Create or open a project on Home before loading data."))
+            self._project_metrics.setText(t("A project folder keeps your analysis, results and progress together."))
             return
         name = ctx.project_name or "scAtelier Project"
-        self._project_name.setText(name)
+        self._project_name.setText(t(name) if name == "Synthetic demo" else name)
         self._project_path.setText(ctx.project_dir)
         self._project_path.setToolTip(ctx.project_dir)
-        self._project_metrics.setText(self._project_summary(ctx))
+        self._project_metrics.setText(self._project_summary(ctx, compact=True))
+        if has_history:
+            self._history.setText(self._project_summary(ctx))
 
     def _select_branch(self, index):
         if index >= 0 and self._branch_selector.currentData():
             self.window()._on_switch_branch(self._branch_selector.currentData())
 
-    def _project_summary(self, ctx: AnalysisContext) -> str:
+    def _project_summary(self, ctx: AnalysisContext, *, compact=False) -> str:
         from scatelier.engine.registry import get_module
 
         def step_name(key):
@@ -285,14 +324,22 @@ class HomePage(BasePage):
             return t(module.name) if module is not None else key
 
         lines = []
-        if ctx.adata is not None:
+        if compact and ctx.adata is not None:
             lines.append(t("Data: {cells} cells, {genes} genes").format(cells=f"{ctx.adata.n_obs:,}", genes=f"{ctx.adata.n_vars:,}"))
-            if ctx.adata.obsm:
-                lines.append(t("Embeddings:") + " " + ", ".join(map(str, ctx.adata.obsm.keys())))
-        else:
-            lines.append(t("Project selected. Load data in Project Setup."))
+            from scatelier.gui.guidance import cell_summary
+            summary = cell_summary(ctx)
+            if summary:
+                lines.append(summary)
+        elif compact:
+            lines.append(t("Ready to import a 10x matrix, an AnnData file or a sample table."))
+        elif ctx.adata is not None and ctx.adata.obsm:
+            lines.append(t("Embeddings:") + " " + ", ".join(map(str, ctx.adata.obsm.keys())))
         failed = sorted(key for key in set(ctx.step_results) | set(ctx.plugin_data.get("analysis_attempts", {}))
                         if ctx.step_status(key) == "failed")
+        if compact:
+            if failed:
+                lines.append(t("Failed:") + " " + ", ".join(map(step_name, failed)))
+            return "\n".join(lines)
         skipped = sorted(key for key in ctx.step_results if ctx.step_status(key) == "skipped")
         completed = sorted(set(ctx.completed_steps).difference(failed, skipped))
         if completed:

@@ -43,6 +43,33 @@ def test_replacing_source_does_not_reuse_old_gene_values(tmp_path):
     second.close()
 
 
+def test_verified_marker_cache_survives_metadata_changes_but_not_changed_values(tmp_path):
+    source, cache = tmp_path / "source.h5ad", tmp_path / "cache"
+    data = anndata.AnnData(sparse.eye(4, format="csr"))
+    data.write_h5ad(source)
+    first = BackedExpression(source, cache)
+    first.cache_gene_vector("0", np.array([1, 0, 0, 0]), layer="X")
+    digest = first.source_digest()
+    first.close()
+    # Same content, different metadata, as when moving a checked project.
+    stamp = source.stat().st_mtime_ns + 2_000_000_000
+    os.utime(source, ns=(stamp, stamp))
+    restored = BackedExpression(source, cache)
+    assert restored.source_digest() == digest
+    np.testing.assert_array_equal(restored.gene_vector("0"), [1, 0, 0, 0])
+    assert restored.cache_stats["disk_hits"] == 1 and restored.cache_stats["source_reads"] == 0
+    restored.close()
+
+    data.X *= 3
+    data.write_h5ad(source)
+    os.utime(source, ns=(stamp, stamp))
+    changed = BackedExpression(source, cache)
+    assert changed.source_digest() != digest
+    assert changed.gene_vector("0")[0] == 3
+    assert changed.cache_stats["disk_hits"] == 0 and changed.cache_stats["source_reads"] == 1
+    changed.close()
+
+
 def test_corrupt_cache_or_unwritable_cache_never_blocks_source_reading(tmp_path):
     source = tmp_path / "source.h5ad"
     anndata.AnnData(sparse.eye(4, format="csr")).write_h5ad(source)

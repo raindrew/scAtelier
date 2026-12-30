@@ -188,7 +188,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Scatter": {"zh": "质控散点图"},
     "UMAP by cluster": {"zh": "按群着色"},
     "UMAP by sample": {"zh": "按样本着色"},
-    "QC preview: {n_flagged:,} flagged out of {n_cells_before:,}. Apply in Filter Cells.": {
+    "QC preview: {n_flagged:,} flagged out of {n_cells_before:,}. No cells removed. Apply in Filter Cells.": {
         "zh": "质控预览：共 {n_cells_before:,} 个细胞，标记 {n_flagged:,} 个，尚未删除。双细胞检测会跳过已标记细胞；请在“细胞过滤”中应用建议。"},
     "{count:,} untested cells were flagged by QC. Apply exclusions in Filter Cells.": {
         "zh": "未检测的细胞中，{count:,} 个已由质控标记。请在“细胞过滤”中应用排除建议。"},
@@ -207,8 +207,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Violin plot {number}": {"zh": "小提琴图 {number}"},
     "Save table": {"zh": "导出表格"},
     "Cannot read the result table.": {"zh": "无法读取结果表格。"},
-    "{total_doublets:,} doublets among {tested_cells:,} tested cells. Untested: {untested_cells:,}.": {
-        "zh": "已检测 {tested_cells:,} 个细胞，其中 {total_doublets:,} 个疑似双细胞。未检测：{untested_cells:,} 个。"},
+    "{total_doublets:,} predicted doublets among {tested_cells:,} tested cells. Untested: {untested_cells:,}. No cells removed.": {
+        "zh": "已检测 {tested_cells:,} 个细胞，其中 {total_doublets:,} 个疑似双细胞。另有 {untested_cells:,} 个未检测。本步未删除细胞。"},
     "Retained {n_after:,} of {n_before:,} cells ({pct_retained}%). Exclusions recorded.": {
         "zh": "从 {n_before:,} 个细胞中保留了 {n_after:,} 个（{pct_retained}%）。已记录排除原因。"},
     "Target count: {target_sum:,}. Highly variable genes: {n_hvg:,} ({hvg_flavor}).": {
@@ -925,6 +925,27 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Ready - warnings": {"zh": "就绪 - 有警告"},
     "Project": {"zh": "项目"},
     "No project selected": {"zh": "未选择项目"},
+    "Analysis history": {"zh": "分析记录"},
+    "Synthetic demo": {"zh": "模拟数据练习"},
+    "A project folder keeps your analysis, results and progress together.": {"zh": "每个项目用一个文件夹保存分析进度和结果。"},
+    "Ready to import a 10x matrix, an AnnData file or a sample table.": {"zh": "可导入 10x 矩阵、AnnData 文件或样本表。"},
+    "Try a demo with 720 simulated cells": {"zh": "用 720 个模拟细胞体验分析"},
+    "Creates a separate practice project offline. No data or account needed.": {"zh": "离线生成独立练习项目，无需准备数据或登录。"},
+    "Create a new scAtelier Demo folder inside": {"zh": "选择位置，在其中新建 scAtelier Demo 文件夹"},
+    "The demo folder already exists. Open it or choose another location.": {"zh": "scAtelier Demo 文件夹已存在。请打开已有项目或选择其他位置。"},
+    "Preparing simulated cells": {"zh": "准备模拟细胞"},
+    "Creating demo: {stage}": {"zh": "正在创建练习项目：{stage}"},
+    "Demo saved in {path}": {"zh": "练习项目已保存到 {path}"},
+    "Simulated cells for practice, not research results.": {"zh": "模拟细胞仅供练习，不代表真实研究结果。"},
+    "Next: {page}": {"zh": "下一步：{page}"},
+    "Review: {page}": {"zh": "复核：{page}"},
+    "View: {page}": {"zh": "查看：{page}"},
+    "QC flagged {n:,} cells. No filtering applied.": {"zh": "质控标记了 {n:,} 个细胞，尚未过滤。"},
+    "Predicted doublets: {n:,}.": {"zh": "疑似双细胞：{n:,} 个。"},
+    "Filter: {kept:,} retained, {removed:,} excluded from {total:,} cells.": {
+        "zh": "过滤结果：共 {total:,} 个细胞，保留 {kept:,} 个，排除 {removed:,} 个。"},
+    "No doublet calls. Turn off Remove Doublets to filter by QC alone.": {
+        "zh": "没有双细胞检测结果。若只按质控过滤，请关闭“移除双细胞”。"},
     "Create Project": {"zh": "新建项目"},
     "Open Project": {"zh": "打开项目"},
     "Create or Select Project Folder": {"zh": "新建或选择项目文件夹"},

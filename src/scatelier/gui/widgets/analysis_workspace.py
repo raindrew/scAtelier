@@ -107,8 +107,8 @@ def _summary_message(module, message, metrics):
             return t("Cell cycle scored: {counts}").format(
                 counts=" · ".join(f"{phase}{sep}{n:,} ({100*n/total:.1f}%)" for phase, n in counts.items()))
     templates = {
-        "s02_qc": ("QC preview:", "QC preview: {n_flagged:,} flagged out of {n_cells_before:,}. Apply in Filter Cells."),
-        "s03_doublets": ("Detected ", "{total_doublets:,} doublets among {tested_cells:,} tested cells. Untested: {untested_cells:,}."),
+        "s02_qc": ("QC preview:", "QC preview: {n_flagged:,} flagged out of {n_cells_before:,}. No cells removed. Apply in Filter Cells."),
+        "s03_doublets": ("Detected ", "{total_doublets:,} predicted doublets among {tested_cells:,} tested cells. Untested: {untested_cells:,}. No cells removed."),
         "s04_filter": ("Filtered ", "Retained {n_after:,} of {n_before:,} cells ({pct_retained}%). Exclusions recorded."),
         "s05_normalize": ("Normalized to CP", "Target count: {target_sum:,}. Highly variable genes: {n_hvg:,} ({hvg_flavor})."),
         "s07_batch": ("batch_enabled=false", "Batch correction disabled. Step skipped."),

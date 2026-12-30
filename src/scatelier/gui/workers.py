@@ -13,6 +13,31 @@ from scatelier.engine.project_io import ProjectConflictError
 from scatelier.engine.shared.i18n import t
 
 
+class DemoWorker(QThread):
+    """Build the same synthetic project as the CLI, without blocking the window."""
+
+    stage = Signal(str)
+
+    def __init__(self, destination, parent=None):
+        super().__init__(parent)
+        self.destination = destination
+        self.result = None
+        self.error = ""
+
+    def run(self):
+        try:
+            import matplotlib
+            from scatelier.cli.demo import make_demo
+
+            matplotlib.use("Agg", force=True)
+            project = make_demo(self.destination, self.stage.emit)
+            self.result = AnalysisContext.load_project_file(str(project))
+        except FileExistsError:
+            self.error = t("The demo folder already exists. Open it or choose another location.")
+        except Exception as exc:
+            self.error = str(exc)
+
+
 class SoupXSetupWorker(QThread):
     """Install only the optional R backend after the user confirms."""
 
