@@ -152,3 +152,32 @@ how often a live model selects the right evidence on unseen questions.
 同一批历史回答中，能展示解释的由 10/32 增至 20/32，主要增加的是独立、连续的提醒，
 不是完整答案。另用 PBMC 3k 和 Next GEM PBMC 5k 的真实项目记录，各跑 7 个中英文场景，
 两个服务商均用模拟返回，28/28 通过。这验证本地处理，不是新协议的在线准确率。
+
+### First prospective selection check / 首次在线选证据测试
+
+At `e3db503`, both providers answered the same 12 new questions, plus one
+connection check each. Project values and history were not sent. Five existing
+public-data projects (breast cancer, lung, peripheral blood, mouse pancreas and
+spleen) supplied the local records, not independent biological ground truth.
+Questions and grading criteria were fixed before the requests. One reviewer
+graded shuffled A/B answers before unmasking; style can reveal model identity.
+Some options were required by local routing. This measures the system with
+constraints, not unconstrained model ability. One item required abstention.
+
+| Model | Relevant selection incl. abstention | Useful displayed explanations |
+| --- | ---: | ---: |
+| DeepSeek Flash | 11/12 | 6/11 |
+| Kimi K3.2 Flash | 12/12 | 11/11 |
+| Minimum per model | 10/12 | 8/11 |
+
+The local output matched the selected records or abstained in 24/24 turns.
+That does **not** mean the selections or prose were all correct. One selection
+omitted the label record. An answer confused coverage with negative calls and
+another inferred a direction of bias. The usefulness target was missed. Later
+offline replay can check local safeguards but cannot validate the revised prompt.
+
+两个模型各做一次连接检查和 12 道新题，共 26 次请求，未向模型发送项目数值或历史。
+匿名逐题评分后揭盲。选项受软件约束，不能视为模型完全独立作答。两家选项均达到
+预设的 10/12，但 DeepSeek 实际展示且有帮助的解释仅 6/11，未达 8/11。
+修复后的离线回放不计作新在线测试。未检测不等于预测阴性，覆盖率不能估算漏检率，
+混合标签群不等于单个细胞未分配。仅凭项目汇总不能判断治疗效果。

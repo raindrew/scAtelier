@@ -233,6 +233,65 @@ def test_natural_question_and_ordinary_commands_remain_distinct(monkeypatch):
     assert "295/320" in bridge.respond("Where did my cells go?").local_evidence
 
 
+@pytest.mark.parametrize("q", [
+    "我的群落数量等于身份种类数吗？",
+    "Do these communities and the number of biological identities match?",
+])
+def test_identity_comparison_needs_both_measurements(monkeypatch, q):
+    monkeypatch.setattr(s20_llm, "_call_llm", lambda **kw: reply(["clusters"]))
+    bridge = LLMBridge(provider="deepseek")
+    bridge.load_context(project())
+    response = bridge.respond("/ask " + q)
+    assert "Clusters: 13" in response.local_evidence and "3/295" in response.local_evidence
+    assert not response.reply and "one-to-one" in response.local_caution
+
+
+@pytest.mark.parametrize("question,choice,interpretation,expected", [
+    ("本次多细胞液滴的阴性结果可信度如何？", "doublets", "未测的数据是否视作阴性取决于覆盖率。", "Untested is not negative"),
+    ("Are these doublet calls reliable?", "doublets", "These predictions underestimate the incidence.", "10/303"),
+    ("本次注释是否可信？", "labels", "未分配就是混合群。", "Mixed is a cluster property"),
+    ("What does my Unknown fraction mean?", "labels", "Unknown fraction represents assigned labels.", "3/295"),
+    ("这个项目的相同基因在不同簇出现怎么办？", "markers", "不能判断重复基因。", "163"),
+    ("What is my QC rate?", "qc", "The records are missing.", "17/320"),
+])
+def test_answer_cannot_invent_status_or_measurement_semantics(monkeypatch, question, choice, interpretation, expected):
+    monkeypatch.setattr(s20_llm, "_call_llm", lambda **kw: reply([choice], interpretation))
+    bridge = LLMBridge(provider="moonshot")
+    bridge.load_context(project())
+    answer = bridge.respond("/ask " + question)
+    assert expected in answer.local_evidence
+    assert answer.local_caution and not answer.reply and not answer.action
+
+
+def test_only_category_separators_not_paths_and_ratios_are_allowed():
+    from scatelier.engine.research_evidence import safe_interpretation
+    for text in ("核对混合/未知类别的区别。", "Check positive/negative calls."):
+        assert safe_interpretation(text, "")
+    for text in ("Check /tmp/positive/negative", "See A/B.", "The frequency is 10/90.", "See mixed/unknown/data"):
+        assert not safe_interpretation(text, "")
+
+
+@pytest.mark.parametrize("question", [
+    "Do my results prove a cure?", "问模型：我的聚类可以说明治疗有效吗？", "/ask Is clinical benefit evident in our labels?",
+])
+def test_unsupported_outcomes_never_request_or_execute(question):
+    bridge = LLMBridge(provider="deepseek")
+    bridge.load_context(project())
+    answer = bridge.respond(question)
+    assert "independent outcome data" in answer.reply and not answer.action
+    assert not bridge.ctx.messages and not answer.local_evidence
+
+
+def test_do_questions_cannot_enable_an_analysis_plan():
+    from scatelier.engine.agent import permits_plan, local_assist
+    for text in ("Do our clusters need QC?", "Do I run quality control", "Do the labels match?",
+                 "Do these cells cluster together", "Do doublets affect results?"):
+        assert not permits_plan(text)
+        response = local_assist(text)
+        assert not (response and response.action and response.action.action == "execute_plan")
+    assert permits_plan("Do QC") and local_assist("Do QC").action.action == "execute_plan"
+
+
 def test_offline_replay_validates_pairing_without_transport(monkeypatch):
     from pathlib import Path
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))

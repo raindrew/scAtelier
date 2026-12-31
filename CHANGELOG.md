@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- [Evidence selection follow-up](docs/RESEARCH_EVIDENCE.md): distinguish
+  questions from commands, require both records for group versus identity
+  totals, and clarify untested predictions, mixed clusters and error rates.
+  The first prospective run missed a model explanation target.
+
 - [Read-only evidence selection](docs/RESEARCH_EVIDENCE.md): the model can
   select relevant checks for a project question. The app validates local
   denominators, separates reference projections from full clustering and

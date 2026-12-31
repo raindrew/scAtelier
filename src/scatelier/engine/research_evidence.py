@@ -111,6 +111,9 @@ _NUMBER_WORD = re.compile(
 
 def qualitative(text, identifiers):
     text = _SYMBOL.sub(lambda m: "" if m[0] in identifiers else m[0], text)
+    # A short list of paired categories, not arbitrary ratios, paths or URLs.
+    text = re.sub(r"混合/未知|未知/混合|阳性/阴性|阴性/阳性|\b(?:mixed/unknown|unknown/mixed|positive/negative)\b",
+                  "categories", text, flags=re.I)
     text = re.sub(r"两者|二者|两组|两个条件|一个条件|同一个|同一批|一一对应", "", text)
     return (bool(re.search(r"[a-zA-Z一-鿿]", text))
             and not re.search(r"[%‰=<>≤≥+/∪∩⊆]|[零〇百千万亿]", text)
@@ -240,7 +243,7 @@ CELL_LOSS = re.compile(
     r"(?:细胞|质控|QC).{0,14}(?:去掉|移除|删除|筛掉|还剩)|(?:去掉|移除|删除|筛掉|还剩).{0,10}细胞", re.I)
 _STEPS = {
     "s02_qc": r"(?<![a-z])qc(?![a-z])|quality control|质控",
-    "s03_doublets": r"doublets?|multiplets?|untested|singlets?|双细胞|多细胞液滴|未检测|漏检",
+    "s03_doublets": r"doublets?|multiplets?|untested|singlets?|双细胞|(?:多细胞|混合)液滴|未检测|漏检",
     "s04_filter": r"filter|retention|retained|excluded|exclusions?|removed|discarded|cell loss|过滤|保留|排除|删掉|剩下|剔除|损失",
     "s08_clustering": r"\bclusters?\b(?![- ]gene)|clustering|分群|聚类|几个群|多少个?群",
     "s09_markers": r"\bmarkers?\b|标记基因|标志基因",
@@ -271,9 +274,9 @@ def step_line(step, data):
         value = rate(get("total_doublets"), tested)
         coverage = rate(tested, tested + untested)
         return tr(f"Possible doublets among tested: {value}; untested: {untested:,}; coverage: {coverage}. "
-                  "Neither untested nor negative confirms a singlet. Miss and false-positive rates require independent labels.",
+                  "Untested is not negative. Neither confirms a singlet. Miss and false-positive rates require independent labels.",
                   f"受检中疑似双细胞：{value}；未检测：{untested:,}；覆盖率：{coverage}。"
-                  "未检测或阴性都不能确认单细胞。漏检率和误报率需要独立标签。")
+                  "未检测不等于预测阴性，二者都不能确认单细胞。漏检率和误报率需要独立标签。")
     if step == "s04_filter":
         total, kept = get("n_before"), get("n_after")
         population(total, kept)
@@ -335,6 +338,9 @@ def step_line(step, data):
         mixed = data.get("mixed_clusters")
         if isinstance(mixed, list):
             line += tr(f" Mixed clusters: {len(mixed):,}.", f" 混合标签群：{len(mixed):,} 个。")
+            if mixed:
+                line += tr(" Mixed is a cluster property, not an Unknown cell label.",
+                           " 混合描述群内标签构成，不等同于单个细胞的 Unknown 标签。")
             if mixed and all(re.fullmatch(r"[0-9]{1,4}", str(v)) for v in mixed):
                 line += tr(" IDs: ", " 群号：") + ", ".join(map(str, mixed[:5])) + ("..." if len(mixed) > 5 else "")
         return line
@@ -406,8 +412,17 @@ def boundary(question):
 
 def mentioned_steps(question):
     loss = CELL_LOSS.search(question)
-    return tuple(k for k, pattern in _STEPS.items() if
-                 (k == "s04_filter" and loss) or re.search(pattern, question, re.I))
+    mentioned = {k for k, pattern in _STEPS.items() if re.search(pattern, question, re.I)}
+    if loss:
+        mentioned.add("s04_filter")
+    if (re.search(r"群落|簇数|群数|分群|聚类|\b(?:clusters?|communities)\b", question, re.I)
+            and re.search(r"身份.{0,8}(?:种类|数量)|几种身份|种类数|how many (?:distinct )?identities|"
+                          r"(?:number|count) of (?:biological )?identities", question, re.I)):
+        mentioned.update(("s08_clustering", "s10_annotation"))
+    if (re.search(r"同一.{0,3}基因|相同基因|same (?:gene|feature)", question, re.I)
+            and re.search(r"多个群|不同群|跨群|不同簇|communities|across clusters", question, re.I)):
+        mentioned.add("s09_markers")
+    return tuple(step for step in _STEPS if step in mentioned)
 
 
 def unrelated(question):
@@ -420,6 +435,11 @@ def for_question(question, records, focus, *, project=True):
         return Evidence((*external.lines, note), external=True)
     if external or not project:
         return external
+    if (not unrelated(question) and re.search(r"本次|项目|我的|这批|结果|\b(?:my|our|these|project)\b", question, re.I)
+            and re.search(r"治愈|疗效|治疗有效|能否治好|\bcures?\b|treatment efficacy|clinical benefit", question, re.I)):
+        return Evidence((tr("These project summaries cannot establish treatment efficacy. "
+                            "That requires independent outcome data and an appropriate comparison.",
+                            "这些项目汇总不能证明治疗有效，需要独立的结局数据和合适的对照。"),), blocked=True)
     if not re.search(r"核算|复算|比例|百分比|多少|几个|几种|占比|覆盖率|recalculate|how many|fraction|percentage|coverage|\brate\b",
                      question, re.I):
         if not (CELL_LOSS.search(question) and re.search(r"\bhow much\b", question, re.I)):

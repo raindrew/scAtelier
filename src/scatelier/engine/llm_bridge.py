@@ -319,7 +319,7 @@ class LLMBridge:
     def _select_evidence(self, message, route):
         """Select by intent, then bind the result to this turn's checked local snapshot."""
         from .assistant_harness import ProviderError
-        from .research_evidence import safe_interpretation, tr
+        from .research_evidence import tr
 
         records = self.ctx.verified_steps
         raw = error = ""
@@ -333,7 +333,7 @@ class LLMBridge:
         facts = route.resolve(records, chosen)
         if facts.blocked:
             return AgentResponse(reply="", local_evidence=facts.report, local_caution=error)
-        if chosen and safe_interpretation(prose, message):
+        if route.interpretation_allowed(chosen, prose, message):
             return AgentResponse(reply=prose, raw=raw, local_evidence=facts.report)
         return AgentResponse(reply="", local_evidence=facts.report,
                              local_caution=error or route.guidance(chosen))
