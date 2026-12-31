@@ -97,8 +97,7 @@ def compare(before, proposed):
     switches = int((x.ne(y) & known).to_numpy().sum())
     worst = int((y.eq("Unknown").sum() - x.eq("Unknown").sum()).max())
     worst_total = int((proposed.eq("Unknown").sum() - before.eq("Unknown").sum()).max())
-    worse = [key for key in ("variable", "ever_unknown", "unknown")
-             if candidate[key] > baseline[key]]
+    worse = [key for key in baseline if candidate[key] > baseline[key]]
     worse.extend("total_" + key for key in total if revised[key] > total[key])
     if max(worst, worst_total) > 0:
         worse.append("probe_unknown")

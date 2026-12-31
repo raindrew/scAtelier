@@ -32,6 +32,17 @@ def test_compare_pairs_ids_preserves_unknown_and_switch_limits():
     assert "no_evidence" in guard.compare(before, before.mask(before.ne("Unknown"), "Unknown"))["blocked_by"]
 
 
+def test_removed_conflict_cannot_hide_new_conflict_in_shared_cells():
+    before = calls(501)
+    before.iloc[0, 0] = "NK Cells"
+    before.iloc[1, 0] = "Unknown"
+    proposed = before.iloc[1:].copy()
+    proposed.iloc[0, 0] = "NK Cells"
+    report = guard.compare(before, proposed)
+    assert report["total_before"]["conflicts"] == report["total_proposed"]["conflicts"] == 1
+    assert report["blocked_by"] == ["conflicts"]
+
+
 def test_bad_previews_cannot_approve():
     before = calls()
     for bad in (before.iloc[1:], before.iloc[:, 1:], pd.concat([before, before]),
