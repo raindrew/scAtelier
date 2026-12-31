@@ -1,5 +1,8 @@
 # Immune lineage checks and MT review / 免疫细胞与线粒体复核
 
+For the default workflow, see [QC sensitivity without refitting /
+不重新拟合的质控敏感性复核](STABLE_REVIEW.md). The opt-in rerun below is separate.
+
 **Use the default first.** Compare a separate branch before relaxing QC.
 Check thresholds, doublets and unassigned clusters, not just the number
 of retained cells. This is an exploratory RNA rule, not diagnostic

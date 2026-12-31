@@ -65,7 +65,8 @@ def test_local_review_resets_and_rejects_stale_outcomes(monkeypatch):
                        qc_adaptive_only=1, qc_reason_counts={"total_counts": 4}),
         "s03_doublets": dict(untested_cells=4, qc_excluded=4),
         "s04_filter": dict(n_after=8, filter_doublets=True),
-        "s10_annotation": dict(unassigned_cells=7, lineage_conflict=1),
+        "s10_annotation": dict(unassigned_cells=7, lineage_conflict=1, stable_version="stable-mt-v1",
+                               stable_suggested=3, stable_tagged=1, stable_conflicts=2),
     }.items():
         context.step_results[key] = {"status": "warning", "artifacts": info}
         context.completed_steps.add(key)
@@ -74,6 +75,7 @@ def test_local_review_resets_and_rejects_stale_outcomes(monkeypatch):
     response = bridge.local_response("review my results")
     answer = run_agent_skill(response.action, bridge.ctx)
     assert "7 unassigned" in answer and "2 high-RNA" in answer
+    assert "No cells were restored" in answer and "2 have doublet tags" in answer
     assert "counts 4" in answer and "independent labels" in answer
     assert "incomplete or disabled" not in answer and "MT% unavailable" in answer
     context.plugin_data["analysis_attempts"] = {"s10_annotation": {"status": "failed"}}

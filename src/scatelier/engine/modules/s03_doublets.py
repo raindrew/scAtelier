@@ -85,6 +85,9 @@ class S03DoubletDetection(BaseModule):
         predictions = np.zeros(adata.n_obs, dtype=bool)
         statuses = np.full(adata.n_obs, "not_tested", dtype=object)
         qc_candidates = adata.obs["qc_pass"].fillna(False).to_numpy(dtype=bool) if "qc_pass" in adata.obs else np.ones(adata.n_obs, dtype=bool)
+        from scatelier.engine.shared.stable_review import review_mask, MAX_QUERIES
+        review = review_mask(adata, batch_key)
+        pair_max = np.full(adata.n_obs, np.nan)
         statuses[~qc_candidates] = "qc_excluded"
         warnings, rows = [], []
         distributions = []
@@ -93,6 +96,7 @@ class S03DoubletDetection(BaseModule):
             progress.step_start(len(samples), "Detecting doublets per capture library...")
         for i, sample in enumerate(samples):
             indices = np.flatnonzero((batches == sample) & qc_candidates)
+            query = np.flatnonzero((batches == sample) & review)
             n_cells = len(indices)
             cross = None
             row = {"sample": str(sample), "n_input_cells": int((batches == sample).sum()), "n_cells": n_cells, "n_doublets": 0, "status": "not_tested", "threshold": np.nan, "neighbor_search": "sklearn_exact", "error": ""}
@@ -176,7 +180,18 @@ class S03DoubletDetection(BaseModule):
                 else:
                     try:
                         if cross is None:
-                            cross = cross_scores(counts[indices, :], adata.obs_names[indices])
+                            if 0 < query.size <= MAX_QUERIES and not row["threshold_review"] and n_cells >= 500:
+                                try:
+                                    fit = cross_scores(counts[indices, :], adata.obs_names[indices],
+                                                       queries=counts[query, :])
+                                    if fit is not None:
+                                        cross, pair_max[query] = fit
+                                except (ValueError, RuntimeError, ArithmeticError, MemoryError, np.linalg.LinAlgError):
+                                    # A failed projection must not disable the primary pair review.
+                                    cross = cross_scores(counts[indices, :], adata.obs_names[indices])
+                                    warnings.append(t("MT projection unavailable; original analysis retained."))
+                            else:
+                                cross = cross_scores(counts[indices, :], adata.obs_names[indices])
                         if cross is None:
                             row["cross_status"] = "insufficient_panel"
                         else:
@@ -249,6 +264,9 @@ class S03DoubletDetection(BaseModule):
                                          & (simulated_rank[indices] >= 75))
                     row.update(low_coverage=True, priority_candidates=int(priority[indices].sum()))
             rows.append(row)
+            if (row["cross_status"] != "tested" or used_fallback
+                    or not np.isfinite(row["simulation_auc"]) or row["simulation_auc"] < .75):
+                pair_max[query] = np.nan
             if progress:
                 progress.step_progress(int((i + 1) / len(samples) * 100), f"{sample}: {row['status']}")
 
@@ -293,6 +311,9 @@ class S03DoubletDetection(BaseModule):
         calls = pd.array(predictions, dtype="boolean", copy=True)
         calls[statuses != "tested"] = pd.NA
         adata.obs["doublet_score"] = scores
+        adata.obs.drop(columns=["qc_pair_max"], errors="ignore", inplace=True)
+        if review.any():
+            adata.obs["qc_pair_max"] = pair_max
         adata.obs["doublet_sim_pct"] = simulated_rank
         adata.obs["doublet_coex_pct"] = coex
         adata.obs["doublet_coex_call"] = pd.array(additional, dtype="boolean", copy=True)
@@ -353,6 +374,7 @@ class S03DoubletDetection(BaseModule):
         total_doublets = int(predictions.sum())
         pct = total_doublets / tested * 100 if tested else 0.0
         cross_info = {"cross_model": doublet_review.VERSION, "cross_cells": int(cross_tested.sum()),
+                      "stable_pair_scored": int(np.isfinite(pair_max).sum()),
                       "priority_candidates": int(priority.sum()), "low_coverage_libraries": low_coverage,
                       "coex_version": coexpression.VERSION, "coex_cells": int(np.isfinite(coex).sum()),
                       "coex_recovered": int(additional.sum()),

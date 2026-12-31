@@ -331,6 +331,15 @@ def render_methods(snapshot, installed, *, lang):
                         f"细胞注释：{label}。未分配细胞：{unknown}。预测标签需独立复核。"))
         if comparison := agreement_note(ann, tr):
             lines.append(comparison)
+        if ann.get("stable_version") == "stable-mt-v1":
+            queries, suggested, tagged, conflicts = nums(
+                ann, "stable_queries", "stable_suggested", "stable_tagged", "stable_conflicts")
+            lines.append(tr(
+                f"Stable MT sensitivity (stable-mt-v1): {queries} adaptive MT-only exclusions screened; {suggested} RNA suggestions, {tagged} singlet tags, {conflicts} doublet tags among suggestions. Only singlet-tagged suggestions contributed to hypothetical counts. Primary cells, graph and annotations were unchanged.",
+                f"线粒体敏感性复核（stable-mt-v1）：筛查 {queries} 个仅因自适应 MT 被排除的细胞，得到 {suggested} 个 RNA 提示，其中 {tagged} 个带单细胞标签，{conflicts} 个带双细胞标签。只有带单细胞标签的提示用于假设计数。主分析细胞、邻接图和注释均未改变。"))
+            lines.append(tr(
+                "Queries required MT ≤15%, ≥500 genes, genes/counts ≥0.35, ≥750 non-MT counts, HB ≤20% if available and maximum held-out pair score <0.10. Two disjoint variance-ranked panels, each with 24 SVD components, required ≥12/15 same-library neighbors agreeing on the same cluster and assigned type. Hash tags do not certify cell type.",
+                "候选条件为 MT ≤15%、≥500 个基因、基因数/计数 ≥0.35、非 MT 计数 ≥750、有 HB 时 HB ≤20%，三次外推配对分均 <0.10。按方差分成两组不重叠基因，每组 24 个 SVD 分量，各须至少 12/15 个同文库邻居支持相同簇和已分配类型。哈希标签不能确认细胞类型。"))
         if method in {"score_cell", "score_cluster"}:
             preset = _choice(ann.get("marker_set"), ("multi_tissue", "canonical", "sc_subtype", "schwannoma_major", "immune_focused", "custom"))
             if preset != "?":

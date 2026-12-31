@@ -258,6 +258,12 @@ def review_project(context, *, design_notes=None):
         n = int(ann["sorted_conflicts"])
         notes.append(_tr(f"Sorted reference disagrees on {n:,} DC2 calls. Labels kept. Compare monocyte and macrophage markers by donor.",
                          f"分选参考与 {n:,} 个 DC2 判断冲突，已保留原判。请分供体核对单核和巨噬细胞标记。"))
+    if (ann.get("stable_version") == "stable-mt-v1"
+            and all(type(ann.get(k)) is int for k in ("stable_suggested", "stable_tagged", "stable_conflicts"))):
+        total, tagged, conflicts = (int(ann[k]) for k in ("stable_suggested", "stable_tagged", "stable_conflicts"))
+        notes.append(_tr(
+            f"Of {total:,} RNA suggestions for excluded cells, {tagged:,} have singlet tags and {conflicts:,} have doublet tags. Compare the sensitivity table by library. Tags do not establish cell type. No cells were restored.",
+            f"排除细胞中有 {total:,} 个 RNA 提示，其中 {tagged:,} 个带单细胞标签，{conflicts:,} 个带双细胞标签。请分文库比较敏感性表。标签不能证明细胞类型，未实际补回细胞。"))
     if "unassigned_cells" in ann:
         n = int(ann["unassigned_cells"])
         uncertain = sum(int(ann.get("lineage_" + k, 0)) for k in ("conflict", "isolated", "limited_panel"))

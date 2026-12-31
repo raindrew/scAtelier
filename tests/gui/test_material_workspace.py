@@ -257,6 +257,10 @@ def test_qc_preview_and_reopened_review_are_distinct(material_window, monkeypatc
      "sample,reference,cells,pass_pct,fixed_failed,adaptive_only,boundary_retained\na,DC,100,94,2,4,3\n"),
     ("s03_doublets", "doublet_candidates.csv",
      "cell_id,sample,doublet_score,doublet_cross_score\nid1,a,0.42,0.72\n"),
+    ("s10_annotation", "stable_composition.csv",
+     "library,cell_type,primary,tag_supported,sensitivity_only\na,T,12,1,13\n"),
+    ("s10_annotation", "stable_review.csv",
+     "cell_id,library,hash_tag,review_status,suggestion\nid1,a,doublet,tag_conflict,T\n"),
 ])
 def test_optional_review_tables_clear_on_rerun(material_window, tmp_path, key, name, table):
     directory = tmp_path / "outputs"

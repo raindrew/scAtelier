@@ -188,6 +188,13 @@ class S04FilterCells(BaseModule):
             "filter_mixture": remove_mix,
             "filter_candidates": bool(remove_candidates),
         }
+        stable = {}
+        if mode == "qc_recommendations" and params.get("filter_doublets", True):
+            from scatelier.engine.shared.stable_review import prepare_review
+            try:
+                stable = prepare_review(adata, filtered, gene_keep)
+            except (KeyError, ValueError, RuntimeError, ArithmeticError, MemoryError, np.linalg.LinAlgError):
+                warnings.append(t("MT projection unavailable; original analysis retained."))
         directory = ensure_dir(f"{output_dir}/01-qc")
         audit = pd.DataFrame({"retained": keep, "reason": reasons}, index=adata.obs_names.rename("cell_id"))
         if "doublet_status" in adata.obs:
@@ -197,7 +204,8 @@ class S04FilterCells(BaseModule):
         if "doublet_candidate" in adata.obs:
             audit["doublet_candidate"] = adata.obs["doublet_candidate"].array
         for key in ("doublet_watch", "doublet_priority", "doublet_recovered", "scrublet_call", "doublet_refit_call",
-                    "doublet_mix_call", "doublet_coex_call", "qc_mt_kept", "qc_mt_limit", "qc_mt_candidate"):
+                    "doublet_mix_call", "doublet_coex_call", "qc_mt_kept", "qc_mt_limit", "qc_mt_candidate",
+                    "qc_pair_max"):
             if key in adata.obs:
                 audit[key] = adata.obs[key].array
         if "qc_rna_review" in adata.obs:
@@ -216,6 +224,7 @@ class S04FilterCells(BaseModule):
             adata=filtered,
             messages=[f"Filtered {adata.n_obs:,} -> {filtered.n_obs:,} cells ({pct:.1f}% retained); every exclusion is recorded."],
             artifacts={
+                **stable,
                 "n_before": adata.n_obs, "n_after": filtered.n_obs,
                 "filter_mode": mode, "filter_doublets": bool(params.get("filter_doublets", True)),
                 "min_cells_per_gene": min_cells,

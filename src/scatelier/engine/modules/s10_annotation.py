@@ -669,6 +669,12 @@ class S10Annotation(BaseModule):
                 trained=review["sklearn_training"], runtime=review["sklearn_runtime"]))
         totals = {"composition": {str(k): int(v) for k, v in comp.items()},
                   "unassigned_cells": int(comp.get("Unknown", 0))}
+        if review.get("lineage_version") and cluster_key == "leiden":
+            from scatelier.engine.shared.stable_review import report_review
+            summary = report_review(adata, Path(ann_dir))
+            if summary:
+                review.update(summary)
+                all_tables.extend(["stable_review.csv", "stable_composition.csv"])
         comparison = annotation_audit(adata.obs, cluster_key, method)
         if comparison:
             review["label_comparison"] = comparison
