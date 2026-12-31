@@ -301,6 +301,7 @@ def render_methods(snapshot, installed, *, lang):
 
     ann = result("s10_annotation")
     if ann:
+        from .shared.label_agreement import agreement_note
         method = _choice(ann.get("method"), ("score_cluster", "score_cell", "apply", "celltypist", "pbmc_reference", "rare_immune"))
         names = {"score_cluster": tr("cluster marker scores", "按簇标记评分"),
                  "score_cell": tr("per-cell marker scores with cluster voting", "逐细胞标记评分后按簇投票"),
@@ -311,6 +312,8 @@ def render_methods(snapshot, installed, *, lang):
         label = names.get(method, "?")
         lines.append(tr(f"Annotation: {label}. Unassigned cells: {unknown}. Verify predicted labels independently.",
                         f"细胞注释：{label}。未分配细胞：{unknown}。预测标签需独立复核。"))
+        if comparison := agreement_note(ann, tr):
+            lines.append(comparison)
         if method in {"score_cell", "score_cluster"}:
             preset = _choice(ann.get("marker_set"), ("multi_tissue", "canonical", "sc_subtype", "schwannoma_major", "immune_focused", "custom"))
             if preset != "?":

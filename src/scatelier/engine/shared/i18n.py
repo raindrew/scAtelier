@@ -1016,6 +1016,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Cancelled": {"zh": "已取消"},
     "An analysis is already running.": {"zh": "已有分析正在运行。"},
     "Stopping after the current operation...": {"zh": "当前计算结束后停止..."},
+    "Label comparison skipped. Use one separate reference and independent predictions.": {"zh": "已跳过标签核对。请使用单一参考列，并与预测过程分开。"},
     "Built-in marker presets are exploratory, not validated reference labels; review marker evidence before scientific use.": {"zh": "内置标记基因预设用于探索，不是经过验证的参考标签；用于科研结论前，请复核标记基因证据。"},
     "Analysis failed. Previous saved results were restored.": {"zh": "本次分析失败，已恢复之前保存的结果。"},
     "The latest attempt failed. Showing the previous saved result.": {"zh": "最近一次分析未成功；当前显示上一次保存的有效结果。"},

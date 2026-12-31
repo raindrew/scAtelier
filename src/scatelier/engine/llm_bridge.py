@@ -56,6 +56,7 @@ class AgentContext:
     focused_step: str = ""
     quality_notes: list[str] = field(default_factory=list)
     review_notes: list[str] = field(default_factory=list)
+    design_notes: list[str] = field(default_factory=list, repr=False)
     input_profile: dict = field(default_factory=dict)
     skipped_steps: list[str] = field(default_factory=list)
     messages: list[ConversationTurn] = field(default_factory=list)
@@ -172,7 +173,8 @@ class LLMBridge:
             from scatelier.engine.shared.decision_review import review_project
             from scatelier.engine.shared.project_insights import interpret_project
             self.ctx.overview = interpret_project(analysis_context)
-            self.ctx.review_notes = review_project(analysis_context)
+            self.ctx.design_notes = []
+            self.ctx.review_notes = review_project(analysis_context, design_notes=self.ctx.design_notes)
             self.ctx.quality_notes.extend(self.ctx.review_notes)
             from scatelier.engine.shared.input_profile import profile_hint
             load = analysis_context.step_results.get("s01_load", {})
@@ -274,6 +276,12 @@ class LLMBridge:
 
     def local_response(self, user_message: str) -> AgentResponse | None:
         """Return a local response for simple commands or beginner basics."""
+        from .claim_review import claim_intent, review
+        topics = claim_intent(user_message)
+        if topics:
+            if self.provider == "offline" or model_question(user_message) is None:
+                return review(topics, self.ctx)
+            return None
         evidence = self._evidence(user_message)
         if (not user_message.lstrip().startswith("/") and len(user_message) <= 6000
                 and (self.provider == "offline" or evidence)
@@ -313,6 +321,16 @@ class LLMBridge:
         if local is not None:
             return local
 
+        from .claim_review import claim_intent, instruction, review
+        if topics := claim_intent(user_message):
+            try:
+                raw = self._request(user_message, claim_prompt=instruction(self.llm_language))
+            except ProviderError as exc:
+                return review(topics, self.ctx, raw="", error=str(exc))
+            except (ValueError, RuntimeError):
+                from .research_evidence import tr
+                return review(topics, self.ctx, raw="", error=tr("Check model settings.", "请检查模型设置。"))
+            return review(topics, self.ctx, raw=raw)
         evidence = self._evidence(user_message)
         if not (evidence and evidence.external) and (route := self._selection(user_message)):
             return self._select_evidence(user_message, route)
@@ -383,6 +401,10 @@ class LLMBridge:
                                               "模型解释未通过检查，仅显示本地复算。"))
 
     def chat(self, user_message: str) -> str:
+        from .claim_review import claim_intent
+        if claim_intent(user_message):
+            response = self.respond(user_message)
+            return "\n".join(filter(None, (response.local_evidence, response.reply, response.local_caution)))
         evidence = self._evidence(user_message)
         if evidence:
             return evidence.report
@@ -391,7 +413,7 @@ class LLMBridge:
             return "\n".join(filter(None, (response.local_evidence, response.reply, response.local_caution)))
         return self._request(user_message)
 
-    def _request(self, user_message: str, evidence=None, *, selection=None) -> str:
+    def _request(self, user_message: str, evidence=None, *, selection=None, claim_prompt="") -> str:
         """Send one bounded request with data separate from the trusted software instructions."""
         from .assistant_harness import ProviderError
         direct = model_question(user_message)
@@ -400,7 +422,7 @@ class LLMBridge:
         if not user_message.strip() or len(user_message) > 6000:
             raise ProviderError("invalid")
         isolated = direct is not None and standalone_hypothesis(user_message)
-        system_prompt = (selection.instruction(self.llm_language) if selection else
+        system_prompt = claim_prompt or (selection.instruction(self.llm_language) if selection else
                          build_system_prompt(self.llm_language, read_only=direct is not None))
         if evidence:
             system_prompt += evidence.instruction()
@@ -411,7 +433,7 @@ class LLMBridge:
                 "design change. A risk is not a predicted outcome: do not infer a probability of significance "
                 "or predict how correction will change the signal. State what is unidentifiable instead."
             )
-        scoped = evidence or selection
+        scoped = evidence or selection or claim_prompt
         history = [] if isolated or scoped else self.ctx.messages[-6:]
         project = {} if isolated or scoped else self.ctx.provider_summary()
         if not any(project.values()) and not scoped:
