@@ -17,6 +17,8 @@ ANNOTATION_TABLES = {
     "cell_type_summary.csv": "Broad types",
     "cluster_annotation_labels.csv": "Cluster evidence",
     "lineage_review.csv": "Lineage review",
+    "stable_composition.csv": "QC sensitivity",
+    "stable_review.csv": "Excluded cells",
     "dc2_review.csv": "DC2 review",
     "rare_review.csv": "Rare cell review",
     "subtype_summary.csv": "Reference subtypes",
@@ -71,6 +73,15 @@ class ResultModel(QAbstractTableModel):
             return None
         key = self.fields[index.column()][0]
         value = self.rows[index.row()].get(key) or ""
+        if key == "review_status":
+            return t({"supported": "Tag + RNA", "rna_only": "RNA only", "tag_conflict": "Doublet tag",
+                      "discordant": "No consensus", "limited": "Insufficient evidence",
+                      "not_scored": "Not scored", "pair_risk": "Pair score high"}.get(value, value))
+        if key == "hash_tag":
+            return t({"unavailable": "Not available", "negative": "Negative tag",
+                      "singlet": "Singlet tag", "doublet": "Doublet tag"}.get(value, value))
+        if key == "pair_max" and role == Qt.ToolTipRole:
+            return t("Highest of three pair scores. Not a probability or a Scrublet call.")
         if key == "pass_low_pct" and value:
             if role == Qt.ToolTipRole:
                 return t("Within-sample Wilson interval, not donor uncertainty.")
@@ -157,7 +168,7 @@ class ResultModel(QAbstractTableModel):
                                                "celltypist_confidence", "celltypist_subtype_score", "myeloid_score",
                                                "sorted_margin", "atlas_margin", "state_margin", "doublet_coex_pct",
                                                "doublet_refit_min", "doublet_mix_pct",
-                                               "doublet_score", "doublet_cross_score", "doublet_sim_pct"}:
+                                               "pair_max", "doublet_score", "doublet_cross_score", "doublet_sim_pct"}:
             try:
                 number = float(value)
                 rounded = f"{number:.4g}"
@@ -341,6 +352,13 @@ class ResultTable(QTableView):
                 fields.insert(2, ("celltypist_prediction", "Raw prediction"))
                 fields.insert(-2, ("celltypist_subtype_prediction", "Original subtype"))
             fields.insert(2, ("myeloid_label", "Myeloid detail"))
+        elif filename == "stable_composition.csv":
+            fields = [("library", "Sample"), ("cell_type", "Cell Types"), ("primary", "Primary count"),
+                      ("tag_supported", "Tag + RNA"), ("sensitivity_only", "What-if count")]
+        elif filename == "stable_review.csv":
+            fields = [("cell_id", "Cell ID"), ("library", "Sample"), ("review_status", "Evidence"),
+                      ("suggestion", "RNA suggestion"), ("cluster", "Cluster"), ("votes", "Min votes / 15"),
+                      ("hash_tag", "Hash tag"), ("pair_max", "Max pair score")]
         elif filename == "lineage_review.csv":
             fields = [("cluster", "Cluster"), ("initial", "Before"), ("final", "After"),
                       ("decision", "Evidence"), ("cell_id", "Cell ID")]
@@ -376,7 +394,7 @@ class ResultTable(QTableView):
         self.empty.setText(t("No cells in this score range."))
         self.empty.setVisible(not model.rows)
         fit = detail or filename in {"subtype_pairs.csv", "qc_reference_retention.csv", "doublet_candidates.csv",
-                                     "cell_filter_decisions.csv"}
+                                     "cell_filter_decisions.csv", "stable_review.csv", "stable_composition.csv"}
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents if fit else QHeaderView.Stretch)
         if not detail:
             self.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)

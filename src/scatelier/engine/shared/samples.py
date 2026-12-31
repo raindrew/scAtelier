@@ -87,5 +87,10 @@ def apply_cell_metadata(data, filename):
         raise ValueError(f"Cell metadata is missing {len(missing)} input cells. Use the exact cell IDs, including sample prefixes.")
     aligned = table.reindex(data.obs_names)
     for column in aligned:
-        data.obs[column] = aligned[column].to_numpy()
+        # Filtered checkpoints can contain only missing tags. An object array
+        # of missing values cannot be serialized as HDF5 strings.
+        if column == "HTO_classification.global":
+            data.obs[column] = pd.Categorical(aligned[column])
+        else:
+            data.obs[column] = aligned[column].to_numpy()
     return data

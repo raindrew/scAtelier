@@ -238,6 +238,13 @@ def _analysis_notes(module, info):
         lines.append(t("Absolute score order · Top 10 by |log2 FC| per cluster." if info.get("absolute_rank")
                        else "Score order · Top 10 by |log2 FC| per cluster."))
     if module == "s10_annotation" and "unassigned_cells" in info:
+        if (info.get("stable_version") == "stable-mt-v1"
+                and all(type(info.get(k)) is int for k in ("stable_suggested", "stable_tagged", "stable_conflicts"))):
+            lines.append(t("QC sensitivity: {n:,} RNA suggestions · {k:,} singlet tags in agreement. Primary counts unchanged.").format(
+                n=info["stable_suggested"], k=info["stable_tagged"]))
+            if info.get("stable_conflicts"):
+                lines.append(t("{n:,} suggestions with doublet tags excluded from both counts.").format(
+                    n=info["stable_conflicts"]))
         if info.get("lineage_revised") or info.get("lineage_conflict") or info.get("lineage_isolated"):
             lines.append(t("Lineage review: {n:,} revised · {k:,} uncertain, original kept.").format(
                 n=info.get("lineage_revised", 0), k=info.get("lineage_conflict", 0) + info.get("lineage_isolated", 0)))

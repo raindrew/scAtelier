@@ -7,8 +7,8 @@ from scipy import sparse
 VERSION = "pair-trees-v3"
 
 
-def cross_scores(counts, cell_ids, *, seed=42):
-    """Return relative pair evidence, not calibrated doublet probabilities."""
+def cross_scores(counts, cell_ids, *, seed=42, queries=None):
+    """Score training cells out of fold, optionally projecting disjoint QC exclusions."""
     from sklearn.decomposition import TruncatedSVD
     from sklearn.ensemble import ExtraTreesRegressor
     from sklearn.model_selection import KFold
@@ -27,6 +27,11 @@ def cross_scores(counts, cell_ids, *, seed=42):
     x.sort_indices()
     x.eliminate_zeros()
     scores = np.empty(n)
+    if queries is not None:
+        queries = sparse.csr_matrix(queries, dtype=np.float64, copy=True)
+        queries.sum_duplicates()
+        queries.eliminate_zeros()
+        query_max = np.zeros(queries.shape[0])
     rng = np.random.default_rng(seed)
     # Fit even the feature panel on training cells only. Cap training and
     # project held-out cells in chunks to bound extra memory on large runs.
@@ -64,6 +69,10 @@ def cross_scores(counts, cell_ids, *, seed=42):
         for start in range(0, len(test), 4096):
             batch = test[start:start + 4096]
             scores[order[batch]] = model.predict(features(x[batch], svd.transform))
+        if queries is not None:
+            query_max = np.maximum(query_max, model.predict(features(queries, svd.transform)))
+    if queries is not None:
+        return scores, query_max
     return scores
 
 
