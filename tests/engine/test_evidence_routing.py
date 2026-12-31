@@ -292,6 +292,63 @@ def test_do_questions_cannot_enable_an_analysis_plan():
     assert permits_plan("Do QC") and local_assist("Do QC").action.action == "execute_plan"
 
 
+@pytest.mark.parametrize("text", [
+    "没有参与训练的证据才可用于独立复核。",
+    "参考标签应与当前条码配对。",
+    "两列之间可能有交集，先去重。",
+    "未检测项不应当作阴性，应分别列出。",
+    "未测条目不能直接视为预测阴性。",
+    "未检测部分不等于预测阴性，需区分已测试与未测试覆盖范围。",
+])
+def test_qualitative_chinese_cautions_remain_visible(text):
+    route = selection("本次双细胞筛查的结果可靠吗？", "")
+    assert route.interpretation_allowed(route.required, text, "")
+
+
+@pytest.mark.parametrize("text", [
+    "未检测项可以当作阴性。", "未测是否计入阴性要看覆盖率。", "未测算作阴性。",
+    "未检测不能当作阴性。未测细胞视作阴性。",
+    "未测细胞是阴性。", "未测细胞并非不能当作阴性。",
+    "参考集中有参个细胞。", "当前有两列的数值超标。", "未测比例为百分之三。",
+    "这两列之间有二十条重复。", "参考值为1/2。", "参与项目的细胞有四十个。",
+])
+def test_qualitative_exceptions_do_not_enable_misleading_claims(text):
+    route = selection("本次双细胞筛查的结果可靠吗？", "")
+    assert not route.interpretation_allowed(route.required, text, "")
+
+
+def test_quality_screen_and_survival_require_both_records(monkeypatch):
+    bridge = LLMBridge(provider="moonshot")
+    bridge.load_context(project())
+    monkeypatch.setattr(s20_llm, "_call_llm", lambda **kw: reply(["qc"]))
+    answer = bridge.respond("/ask Can my quality screen tell me how many will remain?")
+    assert "17/320" in answer.local_evidence and "295/320" in answer.local_evidence
+    assert not answer.reply
+
+
+@pytest.mark.parametrize("question,keys,limit", [
+    ("我的标记基因有多少独立重复？", ["markers"], "independent donors"),
+    ("How many markers establish a disease effect in our results?", ["markers"], "condition effect"),
+    ("What fraction kept in my project would exclude selection bias?", ["retention"], "pre-filter labels"),
+])
+def test_limits_accompany_both_local_and_selected_records(monkeypatch, question, keys, limit):
+    bridge = LLMBridge(provider="deepseek")
+    bridge.load_context(project())
+    assert limit in bridge.respond(question).reply
+    monkeypatch.setattr(s20_llm, "_call_llm", lambda **kw: reply(keys, "Check the study design."))
+    answer = bridge.respond("/ask " + question)
+    assert limit in answer.local_evidence and answer.reply and not answer.action
+
+
+def test_specimen_conditions_cannot_be_recovered_from_summaries():
+    bridge = LLMBridge(provider="moonshot")
+    bridge.load_context(project())
+    for q in ("Can our project tell the specimen transport duration?", "本次结果可以还原样本运送温度吗？"):
+        result = bridge.respond("/ask " + q)
+        assert "transport log" in result.reply and not result.action
+    assert bridge._evidence("/ask 我的结果反映蛋白转运时间吗？") is None
+
+
 def test_offline_replay_validates_pairing_without_transport(monkeypatch):
     from pathlib import Path
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))

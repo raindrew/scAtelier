@@ -4,7 +4,7 @@ import json
 import re
 
 from .assistant_harness import ProviderError, _unique_keys, looks_like_credential
-from .research_evidence import CELL_LOSS, Evidence, mentioned_steps, tr, unrelated
+from .research_evidence import CELL_LOSS, Evidence, mentioned_steps, project_limit, tr, unrelated
 
 
 # Only these fixed descriptions, not project values, go into the selector prompt.
@@ -41,6 +41,7 @@ _GUIDANCE = {
 class Selection:
     candidates: tuple[str, ...]
     required: tuple[str, ...]
+    limit: str = ""
 
     def instruction(self, language):
         catalog = {_CATALOG[s][0]: _CATALOG[s][1] for s in self.candidates}
@@ -87,11 +88,16 @@ class Selection:
         if re.search(r"缺少.{0,12}(?:记录|结果|数据)|仅凭现有记录无法判断|记录不存在|"
                      r"\b(?:records?|results?|data) (?:are|is) (?:missing|unavailable|absent)", prose, re.I):
             return False
-        if "s03_doublets" in chosen and re.search(
-            r"低估|高估|(?:未测|未检).{0,12}(?:是否|计入|视作|算作|当作).{0,5}阴性|"
-            r"\b(?:under|over)estimat\w*|untested.{0,15}(?:counts? as|are|treated as) negative", prose, re.I
-        ):
-            return False
+        if "s03_doublets" in chosen:
+            # Ignore only explicit negations, then check for any conflicting positive claim.
+            checked = re.sub(
+                r"(?<![不非])(?:不等于|(?:不能|不应|不可|不宜|不得)(?:直接)?(?:计入|视作|视为|算作|当作))(?:预测)?阴性",
+                "未作判定", prose)
+            if re.search(
+                r"低估|高估|(?:未测|未检).{0,12}(?:是否|计入|视作|视为|算作|当作|是|等于).{0,5}阴性|"
+                r"\b(?:under|over)estimat\w*|untested.{0,15}(?:counts? as|are|treated as) negative", checked, re.I
+            ):
+                return False
         if "s09_markers" in chosen and re.search(
             r"(?:无法|不能)(?:确认|判断).{0,24}(?:同一|重复|去重)|"
             r"cannot (?:tell|determine).{0,30}(?:duplicates?|unique genes)", prose, re.I
@@ -115,15 +121,17 @@ class Selection:
             names = ", ".join(tr(alias, zh) for alias, _, zh in missing)
             return Evidence((tr(f"Current records missing, stale or inconsistent: {names}. Check these runs first.",
                                 f"以下步骤记录缺失、已过期或不一致：{names}。请先核对运行记录。"),), blocked=True)
-        return Evidence(tuple(records[s] for s in steps))
+        rows = tuple(records[s] for s in steps)
+        return Evidence((*rows, self.limit) if self.limit else rows)
 
     def guidance(self, chosen):
         steps = chosen or self.required
-        if not steps:
+        if not steps or self.limit:
             return ""
         if {"s02_qc", "s04_filter"} <= set(steps):
-            return tr("Preview flags are not exclusions. Check the applied filters and the cell exclusion log.",
-                      "预览标记不等于实际排除。请核对执行过滤时的设置和逐细胞排除记录。")
+            return tr("Preview flags are not exclusions. Check the cell exclusion log. "
+                      "Re-evaluate the filters to measure the effect of changed thresholds.",
+                      "预览标记不等于实际排除。请核对逐细胞排除记录。改变阈值后的保留数需要重新评估。")
         if {"s08_clustering", "s10_annotation"} <= set(steps):
             return tr("Clusters and labels need not match one-to-one. Check mixed clusters by sample and marker panel.",
                       "分群和类型标签不必一一对应。请按样本和多个标记基因复核混合群。")
@@ -157,4 +165,4 @@ def selection(question, focus):
         candidates.extend(_CATALOG)
     if not candidates:
         return None
-    return Selection(tuple(dict.fromkeys(candidates)), required)
+    return Selection(tuple(dict.fromkeys(candidates)), required, project_limit(question, required))
