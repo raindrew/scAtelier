@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## v0.2.0-beta
+
+Source only (`0.2.0b1`). The optional AI Assistant is experimental. Software
+checks and model quality are evaluated separately. Neither provider met both
+quality targets on the second blinded set. Improved local fallback, Chinese
+cautions and checks on filtering, replication and condition comparisons.
+
+- [Evidence selection follow-up](docs/RESEARCH_EVIDENCE.md): distinguish
+  questions from commands, require both records for group versus identity
+  totals, and clarify untested predictions, mixed clusters and error rates.
+  The first prospective run missed a model explanation target.
 
 - [Read-only evidence selection](docs/RESEARCH_EVIDENCE.md): the model can
   select relevant checks for a project question. The app validates local
@@ -22,7 +32,7 @@
 
 - [Dual PBMC regression](docs/BENCHMARK.md): separate current and historical
   QC profiles, identity-aware comparisons and per-step analysis environments.
-  This does not change the desktop QC defaults or the published source beta.
+  This does not change the desktop QC defaults.
 
 ## v0.1.0-beta
 

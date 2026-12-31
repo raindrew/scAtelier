@@ -51,9 +51,12 @@ def inspect_history(root):
         if SENSITIVE.search(data):
             issues.append(f"Review commit message or headers in {key}")
         # The initial public branch should not expose personal email addresses.
-        for email in git("show", "-s", "--format=%ae%n%ce", commit).splitlines():
-            if not email.lower().endswith(b"@users.noreply.github.com"):
-                issues.append(f"Confirm author/committer email privacy in {key}")
+        author, committer = git("show", "-s", "--format=%ae%n%ce", commit).lower().splitlines()
+        # GitHub uses a shared service address when committing a merged PR.
+        private_domain = b"@users.noreply.github.com"
+        if not author.endswith(private_domain) or not (
+                committer.endswith(private_domain) or committer == b"noreply@github.com"):
+            issues.append(f"Confirm author/committer email privacy in {key}")
         for row in git("ls-tree", "-rlz", commit).split(b"\0"):
             if not row:
                 continue

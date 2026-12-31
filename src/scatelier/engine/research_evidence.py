@@ -111,9 +111,18 @@ _NUMBER_WORD = re.compile(
 
 def qualitative(text, identifiers):
     text = _SYMBOL.sub(lambda m: "" if m[0] in identifiers else m[0], text)
+    # A short list of paired categories, not arbitrary ratios, paths or URLs.
+    text = re.sub(r"混合/未知|未知/混合|阳性/阴性|阴性/阳性|\b(?:mixed/unknown|unknown/mixed|positive/negative)\b",
+                  "categories", text, flags=re.I)
+    # Unicode also classifies 参 as numeric (formal three). Only exempt lexical uses.
+    text = re.sub(r"参与|参考|参数|参加|参照|参阅|参选", "词", text)
     text = re.sub(r"两者|二者|两组|两个条件|一个条件|同一个|同一批|一一对应", "", text)
+    # A relation between columns is not a claim that a table contains two columns.
+    text = re.sub(r"(?<![有共含为计余零一二三四五六七八九十])两列(?=(?:可能|也许|会|是否|存在|之间|均|都|的|不|在))",
+                  "列间", text)
+    # Unicode versions before 15.1 miss common Chinese forms of "two".
     return (bool(re.search(r"[a-zA-Z一-鿿]", text))
-            and not re.search(r"[%‰=<>≤≥+/∪∩⊆]|[零〇百千万亿]", text)
+            and not re.search(r"[%‰=<>≤≥+/∪∩⊆]|[零〇两兩俩倆百千万亿]", text)
             and not any(c.isnumeric() and c != "一" for c in text)
             and not _NUMBER_WORD.search(text))
 
@@ -239,11 +248,12 @@ CELL_LOSS = re.compile(
     r"细胞.{0,12}(?:去哪|到哪|少了|变少|不见|损失|丢了)|(?:少了|丢了).{0,10}细胞|"
     r"(?:细胞|质控|QC).{0,14}(?:去掉|移除|删除|筛掉|还剩)|(?:去掉|移除|删除|筛掉|还剩).{0,10}细胞", re.I)
 _STEPS = {
-    "s02_qc": r"(?<![a-z])qc(?![a-z])|quality control|质控",
-    "s03_doublets": r"doublets?|multiplets?|untested|singlets?|双细胞|多细胞液滴|未检测|漏检",
+    "s02_qc": r"(?<![a-z])qc(?![a-z])|quality (?:control|screen(?:ing)?)|质控|质量筛查",
+    "s03_doublets": r"doublets?|multiplets?|untested|singlets?|双细胞|(?:多细胞|混合)液滴|未检测|漏检",
     "s04_filter": r"filter|retention|retained|excluded|exclusions?|removed|discarded|cell loss|过滤|保留|排除|删掉|剩下|剔除|损失",
     "s08_clustering": r"\bclusters?\b(?![- ]gene)|clustering|分群|聚类|几个群|多少个?群",
-    "s09_markers": r"\bmarkers?\b|标记基因|标志基因",
+    "s09_markers": r"\bmarkers?\b|标记基因|标志基因|候选基因.{0,8}(?:条目|命中)|"
+                   r"\bgenes (?:separating|distinguishing) (?:communities|clusters)\b",
     "s10_annotation": r"unassigned|unknown|annotation|cell[ -]types?|mixed labels|未分配|未注释|注释|细胞类型|混合标签",
     "s14_gsea": r"gsea|enrichment|富集",
 }
@@ -271,9 +281,9 @@ def step_line(step, data):
         value = rate(get("total_doublets"), tested)
         coverage = rate(tested, tested + untested)
         return tr(f"Possible doublets among tested: {value}; untested: {untested:,}; coverage: {coverage}. "
-                  "Neither untested nor negative confirms a singlet. Miss and false-positive rates require independent labels.",
+                  "Untested is not negative. Neither confirms a singlet. Miss and false-positive rates require independent labels.",
                   f"受检中疑似双细胞：{value}；未检测：{untested:,}；覆盖率：{coverage}。"
-                  "未检测或阴性都不能确认单细胞。漏检率和误报率需要独立标签。")
+                  "未检测不等于预测阴性，二者都不能确认单细胞。漏检率和误报率需要独立标签。")
     if step == "s04_filter":
         total, kept = get("n_before"), get("n_after")
         population(total, kept)
@@ -335,6 +345,9 @@ def step_line(step, data):
         mixed = data.get("mixed_clusters")
         if isinstance(mixed, list):
             line += tr(f" Mixed clusters: {len(mixed):,}.", f" 混合标签群：{len(mixed):,} 个。")
+            if mixed:
+                line += tr(" Mixed is a cluster property, not an Unknown cell label.",
+                           " 混合描述群内标签构成，不等同于单个细胞的 Unknown 标签。")
             if mixed and all(re.fullmatch(r"[0-9]{1,4}", str(v)) for v in mixed):
                 line += tr(" IDs: ", " 群号：") + ", ".join(map(str, mixed[:5])) + ("..." if len(mixed) > 5 else "")
         return line
@@ -406,8 +419,39 @@ def boundary(question):
 
 def mentioned_steps(question):
     loss = CELL_LOSS.search(question)
-    return tuple(k for k, pattern in _STEPS.items() if
-                 (k == "s04_filter" and loss) or re.search(pattern, question, re.I))
+    mentioned = {k for k, pattern in _STEPS.items() if re.search(pattern, question, re.I)}
+    if loss:
+        mentioned.add("s04_filter")
+    after_qc = "s02_qc" in mentioned and re.search(r"surviv|remain|留下|剩余|留存|剩多少", question, re.I)
+    if after_qc or re.search(r"\b(?:proportion|fraction|percentage|number) (?:of cells )?kept\b|留存率", question, re.I):
+        mentioned.add("s04_filter")
+    if (re.search(r"群落|簇数|群数|分群|聚类|\b(?:clusters?|communities)\b", question, re.I)
+            and re.search(r"身份.{0,8}(?:种类|数量)|几种身份|种类数|how many (?:distinct )?identities|"
+                          r"(?:number|count) of (?:biological )?identities", question, re.I)):
+        mentioned.update(("s08_clustering", "s10_annotation"))
+    if (re.search(r"同一.{0,3}基因|相同基因|same (?:gene|feature)", question, re.I)
+            and re.search(r"多个群|不同群|跨群|不同簇|communities|across clusters", question, re.I)):
+        mentioned.add("s09_markers")
+    return tuple(step for step in _STEPS if step in mentioned)
+
+
+def project_limit(question, steps):
+    """Some questions need a denominator or experimental unit absent from step totals."""
+    if "s04_filter" in steps and re.search(
+        r"selective loss|preferential|rare (?:cells|populations|types)|selection bias|"
+        r"稀有|选择性损失|过滤偏倚|偏向某类", question, re.I
+    ):
+        return tr("Check retention by sample and independent pre-filter labels. Survivors alone cannot show which types were lost.",
+                  "按样本和过滤前的独立标签计算各类保留率。只看保留下来的细胞，不能判断哪些类型丢失。")
+    if "s09_markers" in steps and re.search(
+        r"replicat|independent (?:units?|samples?)|生物学重复|独立样本|独立重复", question, re.I
+    ):
+        return tr("Neither table rows nor distinct genes are biological replicates. Check independent donors or samples.",
+                  "标记表的行和去重基因都不是生物学重复。请核对独立供体或样本。")
+    if "s09_markers" in steps and re.search(r"disease|treatment|condition|疾病|处理组|组间差异", question, re.I):
+        return tr("Cluster markers do not test a condition effect. Compare conditions within comparable cell types using independent samples.",
+                  "群间标记不能证明条件效应。请在可比细胞类型内，用独立样本做条件间比较。")
+    return ""
 
 
 def unrelated(question):
@@ -420,6 +464,17 @@ def for_question(question, records, focus, *, project=True):
         return Evidence((*external.lines, note), external=True)
     if external or not project:
         return external
+    if (not unrelated(question) and re.search(r"本次|项目|这批|我的|结果|\b(?:my|our|these|project)\b", question, re.I)
+            and re.search(r"样本|标本|样品|\b(?:samples?|specimens?)\b", question, re.I)
+            and re.search(r"运输|运送|转运|transport|ship(?:ping|ped)", question, re.I)
+            and re.search(r"温度|时长|时间|temperature|duration|time", question, re.I)):
+        return Evidence((tr("Analysis summaries cannot recover specimen handling conditions. Check the specimen intake or transport log.",
+                            "分析汇总无法还原样本运输条件，请核对样本接收或运输记录。"),), blocked=True)
+    if (not unrelated(question) and re.search(r"本次|项目|我的|这批|结果|\b(?:my|our|these|project)\b", question, re.I)
+            and re.search(r"治愈|疗效|治疗有效|能否治好|\bcures?\b|treatment efficacy|clinical benefit", question, re.I)):
+        return Evidence((tr("These project summaries cannot establish treatment efficacy. "
+                            "That requires independent outcome data and an appropriate comparison.",
+                            "这些项目汇总不能证明治疗有效，需要独立的结局数据和合适的对照。"),), blocked=True)
     if not re.search(r"核算|复算|比例|百分比|多少|几个|几种|占比|覆盖率|recalculate|how many|fraction|percentage|coverage|\brate\b",
                      question, re.I):
         if not (CELL_LOSS.search(question) and re.search(r"\bhow much\b", question, re.I)):
@@ -436,4 +491,6 @@ def for_question(question, records, focus, *, project=True):
             return Evidence((tr("Current step counts are missing, stale or inconsistent. Check the run and denominators.",
                                 "本次步骤计数缺失、已过期或相互矛盾，请核对运行记录和分母。"),), blocked=True)
         return None
-    return Evidence(tuple(records[k] for k in steps))
+    rows = tuple(records[k] for k in steps)
+    note = project_limit(question, steps)
+    return Evidence((*rows, note) if note else rows)

@@ -29,10 +29,10 @@ jobs:
         run: |
           python -m pip install --upgrade "pip>=26.2"
           python -m pip install pip-audit==2.10.1
-      - name: Audit macOS runtime pins (bounded 0.1.0 source beta decision)
+      - name: Audit macOS runtime pins (time-limited source beta decision)
         env:
           SCATELIER_ADVISORY_TOKEN: ${{ github.token }}
-          SOURCE_BETA: ${{ github.ref_type == 'branch' || github.ref == 'refs/tags/v0.1.0-beta' }}
+          SOURCE_BETA: ${{ github.ref_type == 'branch' || github.ref == 'refs/tags/v0.1.0-beta' || github.ref == 'refs/tags/v0.2.0-beta' }}
         run: |
           args=()
           if [ "$SOURCE_BETA" = true ]; then args+=(--source-beta); fi

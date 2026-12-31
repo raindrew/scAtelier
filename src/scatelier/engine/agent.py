@@ -773,10 +773,17 @@ def _looks_like_next_step_question(text: str) -> bool:
     return any(k in text for k in ["下一步", "接下来", "next step", "what next", "建议"])
 
 
+def _do_question(text: str) -> bool:
+    """Distinguish 'Do these cells ...?' from 'Do QC' before either plan path."""
+    return bool(re.match(r"^do\s+", text) and (
+        re.search(r"[?？]", text) or re.match(
+            r"^do\s+(?:i|we|you|they|these|those|my|our|your|the|all|any)\b", text)))
+
+
 def permits_plan(text: str) -> bool:
     """Online replies cannot initiate a plan from a question or opt-out."""
     lowered = text.lower().strip()
-    if model_question(text) is not None or re.search(
+    if _do_question(lowered) or model_question(text) is not None or re.search(
         r"\b(?:never|without|don't|do not|not|avoid|explain|how|why)\b|不要|不执行|不用|不跑|不运行|请勿|别|解释|怎么|如何",
         lowered,
     ):
@@ -791,7 +798,7 @@ def _looks_like_run_request(text: str) -> bool:
         word in text for word in ("不要运行", "不要执行", "别运行", "不运行", "不执行")
     ):
         return False
-    if re.match(r"^(?:what|why|how|when|which)\b", text) or any(
+    if _do_question(text) or re.match(r"^(?:what|why|how|when|which)\b", text) or any(
         word in text for word in ("是什么", "什么意思", "什么原理", "为什么", "如何解读")
     ):
         return False

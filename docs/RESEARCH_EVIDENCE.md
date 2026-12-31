@@ -1,5 +1,25 @@
 # Research evidence / 科研证据核验
 
+## Separate acceptance criteria / 分项验收
+
+**Release checks.** The software must compute supported results from current
+local records, preserve denominators and reject inconsistent records. In CI,
+`tests/engine/test_research_evidence.py` checks the arithmetic and provenance.
+`tests/engine/test_evidence_routing.py` compares the same required records with
+and without simulated model help, including wrong selections and outages.
+Read-only turns must not execute plans or send recorded project values through
+the selector. Privacy or execution failures still block release.
+
+**Experimental AI.** A model can choose the wrong evidence or give an unhelpful
+interpretation even when the displayed measurements are correct. After the
+second trial, we separated these quality targets from the source beta gate.
+Neither provider met both original targets. The original scores stand;
+new provider calls are not part of CI. Review the records and study design.
+
+**软件验收**检查本地计算、分母、记录时效、隐私和执行边界。**实验性 AI 助手**
+另行评估模型选项及解释质量。第二轮后才决定分开验收；不修改原目标或成绩。
+模型选错核对项时，即使数字来自正确记录，也可能答非所问。请对照原始结果复核。
+
 ## Ask for a calculation
 
 In desktop chat, ask “What fraction was flagged by QC?” or “How many cells
@@ -152,3 +172,61 @@ how often a live model selects the right evidence on unseen questions.
 同一批历史回答中，能展示解释的由 10/32 增至 20/32，主要增加的是独立、连续的提醒，
 不是完整答案。另用 PBMC 3k 和 Next GEM PBMC 5k 的真实项目记录，各跑 7 个中英文场景，
 两个服务商均用模拟返回，28/28 通过。这验证本地处理，不是新协议的在线准确率。
+
+### First prospective selection check / 首次在线选证据测试
+
+At `e3db503`, both providers answered the same 12 new questions, plus one
+connection check each. Project values and history were not sent. Five existing
+public-data projects (breast cancer, lung, peripheral blood, mouse pancreas and
+spleen) supplied the local records, not independent biological ground truth.
+Questions and grading criteria were fixed before the requests. One reviewer
+graded shuffled A/B answers before unmasking; style can reveal model identity.
+Some options were required by local routing. This measures the system with
+constraints, not unconstrained model ability. One item required abstention.
+
+| Model | Relevant selection incl. abstention | Useful displayed explanations |
+| --- | ---: | ---: |
+| DeepSeek Flash | 11/12 | 6/11 |
+| Kimi K3.2 Flash | 12/12 | 11/11 |
+| Minimum per model | 10/12 | 8/11 |
+
+The local output matched the selected records or abstained in 24/24 turns.
+That does **not** mean the selections or prose were all correct. One selection
+omitted the label record. An answer confused coverage with negative calls and
+another inferred a direction of bias. The usefulness target was missed. Later
+offline replay can check local safeguards but cannot validate the revised prompt.
+
+两个模型各做一次连接检查和 12 道新题，共 26 次请求，未向模型发送项目数值或历史。
+匿名逐题评分后揭盲。选项受软件约束，不能视为模型完全独立作答。两家选项均达到
+预设的 10/12，但 DeepSeek 实际展示且有帮助的解释仅 6/11，未达 8/11。
+修复后的离线回放不计作新在线测试。未检测不等于预测阴性，覆盖率不能估算漏检率，
+混合标签群不等于单个细胞未分配。仅凭项目汇总不能判断治疗效果。
+
+### Second prospective selection check / 第二次在线选证据测试
+
+At `94ea5e4`, the providers independently answered 12 fresh paired questions
+in shuffled order, with one connection check each (26 requests, no retries).
+Five other public-data project records were checked locally: human breast
+tumour, lung and sorted immune cells, and mouse kidney and lung. No project
+values or conversation history were sent. Seven questions had no mandatory
+evidence IDs. The same thresholds and single-reviewer A/B procedure applied.
+One abstention counted toward selection, not explanation usefulness.
+
+| Model | Relevant selection incl. abstention | Visible prose | Useful displayed explanations |
+| --- | ---: | ---: | ---: |
+| DeepSeek Flash | 9/12 | 11/11 | 10/11 |
+| Kimi K3.2 Flash | 12/12 | 8/11 | 7/11 |
+| Minimum per model | 10/12 | n/a | 8/11 |
+
+Neither provider met both criteria. All 24 local outputs matched selected
+records or abstained. This does not validate evidence choice or interpretation.
+One selection omitted retention; two included off-topic records. Local checks
+hid three relevant Chinese cautions. Offline replay after the changes restored
+those cautions and routed the three selection errors to local records alone.
+It cannot establish generalisation or change the prospective scores.
+
+两家独立回答相同的 12 道新题，顺序打乱；各另做一次连接检查，无重试。
+项目记录留在本机，5 道题有必选项，评分后才揭示模型身份。两家都没有同时达到
+两项门槛。24 次本地输出与所选记录相符或安全拒答，不等同于选对证据或正确解读。
+离线修复恢复了 3 段被误拦的中文提醒，另有 3 次选项不合要求时改为仅展示本地依据。
+两轮题目不同，不能据此推断模型变好或变差。回放不重新计分。

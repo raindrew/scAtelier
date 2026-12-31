@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import runpy
 import subprocess
@@ -66,6 +67,20 @@ def test_sensitive_content_is_flagged_without_echoing_values(tmp_path):
     assert any("personal path: example.md" in item for item in findings)
     assert any("personal path: token.md" in item for item in findings)
     assert all("researcher" not in item and "ghp_" not in item for item in findings)
+
+
+def test_github_service_email_is_exact_and_committer_only(tmp_path):
+    inspect = runpy.run_path(str(SCRIPTS / "check_index.py"))["inspect_history"]
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    user = "tester@users.noreply.github.com"
+    service = "noreply@github.com"
+    for author, committer, expected in [(user, service, 0), (service, user, 1), (user, service + ".example", 2)]:
+        env = dict(os.environ, GIT_AUTHOR_EMAIL=author, GIT_COMMITTER_EMAIL=committer)
+        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "commit.gpgSign=false",
+                        "commit", "-q", "--allow-empty", "-m", "Fixture"], cwd=tmp_path, env=env, check=True)
+        findings = inspect(tmp_path)
+        assert len(findings) == expected
+        assert all("email privacy" in issue for issue in findings)
 
 
 def test_removed_secret_and_private_email_are_still_checked(tmp_path):

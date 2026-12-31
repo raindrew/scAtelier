@@ -53,6 +53,15 @@ def test_beta_decision_expires_and_rechecks_upstream():
                 "13.1.0": [{"yanked": True}]}
     today = date(2026, 12, 28)
     assert not check(advisory, releases, "0.1.0", today)
+    beta = "refs/tags/v0.2.0-beta"
+    assert not check(advisory, releases, "0.2.0b1", today, ref=beta)
+    assert not check(advisory, releases, "0.2.0b1", today, ref="refs/heads/main")
+    assert check(advisory, releases, "0.2.0b1", checker["REVIEW_BY"], ref=beta)
+    assert check(advisory, releases, "0.1.0", today, ref=beta)
+    for tag in ("v0.2.0", "v0.2.0-beta2", "v0.1.0-beta", "v0.2.0-BETA"):
+        assert check(advisory, releases, "0.2.0b1", today, ref="refs/tags/" + tag)
+    for version in ("0.2.0", "0.2.0b2", "0.2.1", "0.3.0b1"):
+        assert check(advisory, releases, version, today, ref=beta)
     assert check(advisory, releases, "0.1.1", today)
     assert check(advisory, releases, "0.1.0", checker["REVIEW_BY"])
     assert check(dict(advisory, severity="high"), releases, "0.1.0", today)
@@ -142,7 +151,7 @@ def test_advisory_credential_is_scoped_to_github(monkeypatch):
     monkeypatch.setattr("urllib.request.urlopen", opener)
     main = runpy.run_path(str(ROOT / "scripts/check_dependencies.py"))["main"]
     monkeypatch.setitem(main.__globals__, "assess", lambda *args, **kwargs: [])
-    monkeypatch.setitem(main.__globals__, "beta_checks", lambda *args: [])
+    monkeypatch.setitem(main.__globals__, "beta_checks", lambda *args, **kwargs: [])
     main()
     assert opener.call_count == 2
 

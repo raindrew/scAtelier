@@ -227,7 +227,7 @@ class HomePage(BasePage):
         selectors.addLayout(ui_lang_layout)
 
         llm_layout = QVBoxLayout()
-        llm_layout.addWidget(QLabel(t("LLM Provider")))
+        llm_layout.addWidget(QLabel(t("AI provider (experimental)")))
         self._llm_provider = NoWheelComboBox()
         from scatelier.engine.modules.s20_llm import PROVIDERS
         self._llm_provider.addItems(list(PROVIDERS))
