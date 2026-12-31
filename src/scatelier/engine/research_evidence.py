@@ -486,6 +486,9 @@ def mt_limits(data):
             or not all(type(v) in (float, int) and 0 <= v <= 100 for v in pair) or pair[0] > pair[1]):
         return ""
     value = f"{pair[0]:.2f}%" + (f" – {pair[1]:.2f}%" if pair[0] != pair[1] else "")
+    if data.get("qc_mt_kept"):
+        return tr(f"MT% upper limit before review: {value}. See mt_review_cap in qc_thresholds.csv.",
+                  f"复核前 MT% 上限：{value}。复核上限见 qc_thresholds.csv 的 mt_review_cap 列。")
     return tr(f"Applied MT% upper limit: {value}.", f"实际 MT% 上限：{value}。")
 
 

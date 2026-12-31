@@ -238,6 +238,20 @@ def test_qc_translates_both_fresh_and_reopened_headlines(material_window, monkey
     assert messages[0].startswith("QC preview:")
 
 
+def test_qc_preview_and_reopened_review_are_distinct(material_window, monkeypatch):
+    monkeypatch.setattr(i18n, "_current_language", "zh")
+    ws = material_window._pages["s02_qc"]._workspace
+    data = dict(n_cells_before=600, n_flagged=20, qc_mt_candidates=8, qc_mt_upper=9.41)
+    ws.set_results(StepResult.ok(artifacts=data))
+    preview = ws.result_summary.toPlainText()
+    assert "8 个可做线粒体复核" in preview and "复核保留" not in preview
+    data.update(qc_method="adaptive_mt", n_flagged=12, qc_mt_kept=8)
+    ws.set_results(StepResult.ok(metrics=data))
+    reopened = ws.result_summary.toPlainText()
+    assert "复核保留 8" in reopened and "复核前 MT% 上限" in reopened and "双细胞阈值" in reopened
+    assert "可做线粒体复核" not in reopened
+
+
 @pytest.mark.parametrize(("key", "name", "table"), [
     ("s02_qc", "qc_reference_retention.csv",
      "sample,reference,cells,pass_pct,fixed_failed,adaptive_only,boundary_retained\na,DC,100,94,2,4,3\n"),

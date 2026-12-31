@@ -197,7 +197,7 @@ class S04FilterCells(BaseModule):
         if "doublet_candidate" in adata.obs:
             audit["doublet_candidate"] = adata.obs["doublet_candidate"].array
         for key in ("doublet_watch", "doublet_priority", "doublet_recovered", "scrublet_call", "doublet_refit_call",
-                    "doublet_mix_call", "doublet_coex_call", "qc_mt_kept", "qc_mt_limit"):
+                    "doublet_mix_call", "doublet_coex_call", "qc_mt_kept", "qc_mt_limit", "qc_mt_candidate"):
             if key in adata.obs:
                 audit[key] = adata.obs[key].array
         if "qc_rna_review" in adata.obs:
@@ -224,6 +224,7 @@ class S04FilterCells(BaseModule):
                 "excluded_qc": excluded_qc,
                 "untested_qc": untested_qc,
                 "low_rna_retained": int(filtered.obs["qc_low_rna_kept"].sum()) if "qc_low_rna_kept" in filtered.obs else 0,
+                "mt_review_retained": int(filtered.obs["qc_mt_kept"].sum()) if "qc_mt_kept" in filtered.obs else 0,
                 "excluded_recovered": int((reasons == "doublet_recovered").sum()),
                 "filter_mixture": remove_mix,
                 "excluded_mixture": int(((reasons == "doublet_recovered") & mixture).sum()),

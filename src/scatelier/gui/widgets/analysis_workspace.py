@@ -173,6 +173,10 @@ def _analysis_notes(module, info):
         lines.append(t("Low RNA: {n:,} retained for review.").format(n=info["qc_low_rna_kept"]))
     if module == "s02_qc" and info.get("qc_mt_kept"):
         lines.append(t("Skewed MT%: {n:,} retained for review.").format(n=info["qc_mt_kept"]))
+        if info.get("qc_method") == "adaptive_mt":
+            lines.append(t("Compare doublet thresholds and unassigned clusters on a separate branch."))
+    elif module == "s02_qc" and info.get("qc_mt_candidates"):
+        lines.append(t("{n:,} flagged cells qualify for optional MT review.").format(n=info["qc_mt_candidates"]))
     if module == "s02_qc":
         from scatelier.engine.research_evidence import mt_limits
         ranges = info.get("qc_ranges") or {}

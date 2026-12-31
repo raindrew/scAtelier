@@ -153,6 +153,15 @@ def test_translated_choices_keep_the_correct_engine_value(monkeypatch):
     assert editor.get_values()["qc_method"] == "adaptive"
     choice.setCurrentIndex(1)
     assert editor.get_values()["qc_method"] == "manual"
+    choice.setCurrentIndex(choice.findData("adaptive_mt"))
+    assert "线粒体复核" in choice.currentText()
+    assert editor.get_values()["qc_method"] == "adaptive_mt"
+    monkeypatch.setattr(i18n, "_current_language", "en")
+    editor.set_definitions(S02QC().parameters())
+    choice = editor._widgets["qc_method"]
+    choice.setCurrentIndex(choice.findData("adaptive_mt"))
+    assert "MT review" in choice.currentText()
+    assert editor.get_values()["qc_method"] == "adaptive_mt"
     editor.deleteLater()
     app.processEvents()
 
