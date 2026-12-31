@@ -26,6 +26,8 @@ EVIDENCE_COLUMNS = ("celltypist_prediction", "celltypist_max_score", "celltypist
 
 
 def missing_models(params):
+    if params.get("method", "score_cluster") == "score_cluster" and params.get("graph_reference") is True:
+        return missing_models({"method": "celltypist", "celltypist_model": IMMUNE_MODELS[1]})
     if params.get("method") not in {"pbmc_reference", "rare_immune", "celltypist"}:
         return []
     folder = Path(os.environ.get("CELLTYPIST_FOLDER", Path.home() / ".celltypist")) / "data" / "models"
@@ -77,7 +79,7 @@ def _aligned(frame, ids):
     return frame.reindex(ids)
 
 
-def predict(data, model, threshold, majority_voting=False, block_size=2048):
+def predict(data, model, threshold, majority_voting=False, block_size=2048, *, expected_sha256=None):
     import warnings
     # CellTypist 1.7 imports Scanpy's deprecated version property at import time.
     with warnings.catch_warnings():
@@ -113,6 +115,8 @@ def predict(data, model, threshold, majority_voting=False, block_size=2048):
             "min_confidence": threshold, "majority_voting": majority_voting}
     if path.is_file():
         info["model_sha256"] = sha256(path.read_bytes()).hexdigest()
+    if expected_sha256 is not None and info.get("model_sha256") != expected_sha256:
+        raise ValueError(t("Unexpected graph reference version. Check the model or disable reference arbitration."))
     if model == state_mapping.MODEL and info.get("model_sha256") != state_mapping.SHA256:
         raise ValueError(t("Unexpected blood state model version. Check the reference or disable state mapping."))
     # Keep the legacy explicit majority-vote helper whole. Voting on arbitrary

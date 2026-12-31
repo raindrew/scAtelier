@@ -270,7 +270,11 @@ def review_project(context, *, design_notes=None):
         notes.append(_tr(
             f"Of {total:,} RNA suggestions for excluded cells, {tagged:,} have singlet tags and {conflicts:,} have doublet tags. Compare the sensitivity table by library. Tags do not establish cell type. No cells were restored.",
             f"排除细胞中有 {total:,} 个 RNA 提示，其中 {tagged:,} 个带单细胞标签，{conflicts:,} 个带双细胞标签。请分文库比较敏感性表。标签不能证明细胞类型，未实际补回细胞。"))
-    if ann.get("partition_version") == "partition-review-v1":
+    if ann.get("graph_version") == "graph-consensus-v1":
+        n = int(ann.get("graph_low", 0))
+        notes.append(_tr(f"{n:,} cells have low graph support. Compare conflicting markers and independent tags by donor. Support is not accuracy.",
+                         f"{n:,} 个细胞的跨图证据较弱。请按供体对照冲突标记和独立标签。支持程度不是正确率。"))
+    elif ann.get("partition_version") == "partition-review-v1":
         notes.append(_tr("Five related partitions are not independent validation. Inspect competing markers and Unknown separately.",
                          "五次分群不是独立验证。请分别检查标记冲突和未分配细胞。"))
     if "unassigned_cells" in ann:

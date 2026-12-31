@@ -35,9 +35,11 @@ def _summary(frames):
     return report
 
 
-def compare(paths, *, neighborhood=False, filtered=None):
+def compare(paths, *, neighborhood=False, graph=False, filtered=None):
     """Keep the complete denominators even when comparing shared IDs across filters."""
-    start = "before_local" if neighborhood else "before"
+    if graph and neighborhood:
+        raise ValueError("Choose one review stage.")
+    start = "before_graph" if graph else "before_local" if neighborhood else "before"
     original = _read(paths, start)
     if filtered is None:
         return _summary(original)
@@ -56,10 +58,14 @@ def compare(paths, *, neighborhood=False, filtered=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--neighborhood", action="store_true",
-                        help="Compare the five-partition result with the final neighborhood review.")
+    stages = parser.add_mutually_exclusive_group()
+    stages.add_argument("--neighborhood", action="store_true",
+                        help="Compare the five-partition result with all subsequent reviews.")
+    stages.add_argument("--graph", action="store_true",
+                        help="Compare the neighborhood result with the final cross-graph review only.")
     parser.add_argument("tables", type=Path, nargs="+", help="One partition_review.csv per seed")
     parser.add_argument("--filtered", type=Path, nargs="+",
                         help="Second filter on the same input, same graph settings and order")
     args = parser.parse_args()
-    print(json.dumps(compare(args.tables, neighborhood=args.neighborhood, filtered=args.filtered), indent=2))
+    print(json.dumps(compare(args.tables, neighborhood=args.neighborhood, graph=args.graph,
+                             filtered=args.filtered), indent=2))

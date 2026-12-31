@@ -50,6 +50,13 @@ def sample(monkeypatch, tmp_path):
     return data
 
 
+def test_graph_model_digest_checked_before_loading_weights(sample, monkeypatch):
+    from celltypist import models
+    monkeypatch.setattr(models.Model, "load", lambda _: pytest.fail("unverified model loaded"))
+    with pytest.raises(ValueError):
+        predict(sample, IMMUNE_MODELS[1], .75, expected_sha256="0" * 64)
+
+
 def test_pair_review_is_conservative_and_aligned_by_id():
     broad = pd.Series(["A"] * 3 + ["B", "Unknown"] + ["A", "A", "B"] + ["A", "B"] * 3 + ["B"])
     fine = pd.Series(["majority"] * 5 + ["small"] * 3 + ["tie"] * 6 + ["Unknown"])

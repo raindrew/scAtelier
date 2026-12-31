@@ -280,6 +280,9 @@ def test_qc_preview_and_reopened_review_are_distinct(material_window, monkeypatc
      "cluster,before,after,decision,votes,cell_id\n0,Unknown,T,consensus,4,id1\n"),
     ("s10_annotation", "partition_review.csv",
      "cluster,before,after,decision,votes,cell_id,local_label,near_support,wide_support\n0,Unknown,T,neighborhood,2,id1,T,6,14\n"),
+    ("s10_annotation", "partition_review.csv",
+     "cluster,before,after,decision,votes,cell_id,graph_confidence,graph_votes,reference_family,reference_conflict\n"
+     "0,T,T,review,2,id1,low,1,NK Cells,True\n"),
 ])
 def test_optional_review_tables_clear_on_rerun(material_window, tmp_path, key, name, table):
     directory = tmp_path / "outputs"
@@ -290,7 +293,15 @@ def test_optional_review_tables_clear_on_rerun(material_window, tmp_path, key, n
     ws = material_window._pages[key]._workspace
     ws.set_results(StepResult.ok(artifacts={"tables": [str(path)]}))
     assert ws.table.model().rowCount() == 1
-    assert ws.table.model().columnCount() == len(table.splitlines()[0].split(","))
+    model = ws.table.model()
+    columns = table.splitlines()[0].split(",")
+    if "reference_conflict" in columns:
+        # The reference cell displays disagreement inline, not as a raw Boolean.
+        columns.remove("reference_conflict")
+        fields = [key for key, _ in model.fields]
+        assert model.index(0, fields.index("reference_family")).data() == i18n.t("Disagrees: {label}").format(label="NK Cells")
+        assert model.index(0, fields.index("graph_confidence")).data() == i18n.t("Low support")
+    assert model.columnCount() == len(columns)
     ws.set_results(StepResult.ok(artifacts={"tables": []}))
     assert not ws.table.sources and ws.table.model() is None and not ws.table_toggle.isVisible()
 
@@ -872,8 +883,16 @@ def test_annotation_only_shows_settings_for_the_selected_method(material_window)
     page = window._pages["s10_annotation"]
     editor = page._param_editor
     assert editor._widgets["celltypist_model"].parentWidget().isHidden()
+    editor.set_choices("cluster_key", ["leiden", "leiden_sub_1"], "leiden")
+    assert "graph_reference" not in page.get_params()
+    editor.set_values({"graph_reference": True, "cluster_key": "leiden"})
+    assert page.get_params()["graph_reference"] is True
+    editor.set_values({"cluster_key": "leiden_sub_1"})
+    assert "graph_reference" not in page.get_params()
+    editor.set_values({"cluster_key": "leiden"})
     method = editor._widgets["method"]
     method.setCurrentIndex(method.findData("celltypist"))
+    assert "graph_reference" not in page.get_params()
     assert not editor._widgets["celltypist_model"].parentWidget().isHidden()
     assert editor._widgets["marker_set"].parentWidget().isHidden()
 
