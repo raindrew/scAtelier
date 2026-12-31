@@ -19,6 +19,7 @@ from scatelier.engine.base import BaseModule, StepResult
 from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
+from scatelier.engine.shared.annotation_state import cluster_basis
 from scatelier.engine.shared.scanpy_inputs import compute_neighbors
 from scatelier.engine.shared.expression import normalized_subset
 from scatelier.engine.shared.i18n import t
@@ -234,6 +235,10 @@ class S08ClusteringUMAP(BaseModule):
         n_clusters = adata.obs["leiden"].nunique()
         if "connectivities" in adata.obsp:
             provenance.update(_graph_digests(adata.obsp["connectivities"]))
+            adata.uns.setdefault("leiden", {})["scatelier_basis"] = {
+                "cells": cluster_basis(adata, "leiden")["sha256"],
+                "graph": provenance["weighted_graph_sha256"], "resolution": float(leiden_res),
+            }
         provenance["partition_sha256"] = _partition_digest(adata.obs["leiden"])
         if progress:
             progress.step_progress(50, f"Leiden: {n_clusters} clusters")

@@ -180,6 +180,9 @@ def review_project(context, *, design_notes=None):
         left = int(filt["n_after"])
         notes.append(_tr(f"Filter retained {left:,} cells. Check the exclusion log.", f"过滤实际保留 {left:,} 个细胞，可核对逐细胞排除记录。"))
     untested = max(0, int(doublets.get("untested_cells", 0)) - int(doublets.get("qc_excluded", 0)))
+    if filt.get("boundary_version") == "boundary-v1":
+        notes.append(_tr("Experimental retest: compare retention by type and doublet evidence by library on a separate branch.",
+                         "已用试验性复测。请在独立分支按细胞类型对比保留率、按文库检查双细胞证据。"))
     if qc.get("qc_mt_kept"):
         n = int(qc["qc_mt_kept"])
         notes.append(_tr(f"Skewed MT%: inspect the {n:,} cells retained by upper-tail review for stress.",
@@ -264,6 +267,9 @@ def review_project(context, *, design_notes=None):
         notes.append(_tr(
             f"Of {total:,} RNA suggestions for excluded cells, {tagged:,} have singlet tags and {conflicts:,} have doublet tags. Compare the sensitivity table by library. Tags do not establish cell type. No cells were restored.",
             f"排除细胞中有 {total:,} 个 RNA 提示，其中 {tagged:,} 个带单细胞标签，{conflicts:,} 个带双细胞标签。请分文库比较敏感性表。标签不能证明细胞类型，未实际补回细胞。"))
+    if ann.get("partition_version") == "partition-review-v1":
+        notes.append(_tr("Five related partitions are not independent validation. Inspect competing markers and Unknown separately.",
+                         "五次分群不是独立验证。请分别检查标记冲突和未分配细胞。"))
     if "unassigned_cells" in ann:
         n = int(ann["unassigned_cells"])
         uncertain = sum(int(ann.get("lineage_" + k, 0)) for k in ("conflict", "isolated", "limited_panel"))

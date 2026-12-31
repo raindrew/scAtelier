@@ -297,6 +297,12 @@ def step_line(step, data):
                 raise ValueError("Exclusions do not reconcile")
             line += tr(f" QC: {qc:,}; additional doublet exclusions: {extra:,}.",
                        f" 质控排除：{qc:,}；双细胞额外排除：{extra:,}。")
+            if data.get("boundary_version") == "boundary-v1":
+                n, r, d = get("boundary_tested"), get("boundary_retained"), get("boundary_removed")
+                if r > min(n, kept) or d > extra or n - r > qc or bool(r) != bool(d):
+                    raise ValueError("Inconsistent boundary retest counts")
+                line += tr(f" Retested {n:,}; retained {r:,}. Additional candidate removals: {d:,}. Already included.",
+                           f" 复测 {n:,} 个，保留 {r:,} 个，另移除候选 {d:,} 个。均已计入总数。")
         return line
     if step == "s08_clustering":
         if "reference_cells" in data or "reference_clusters" in data:
@@ -344,6 +350,13 @@ def step_line(step, data):
         line = tr(f"Assigned categories: {types:,}. Literal Unknown in label table: {value}. Not an error rate. "
                   "Accuracy requires independent labels on the same cells.",
                   f"已分配标签 {types:,} 种。标签表内 Unknown：{value}。不是错误率。准确率需要同一批细胞的独立标签。")
+        if data.get("partition_version") == "partition-review-v1":
+            changed, conflicts = get("partition_changes"), get("partition_conflicts")
+            if (changed > total - get("unassigned_cells")
+                    or changed + conflicts + get("partition_disputed") > total):
+                raise ValueError("Inconsistent partition review counts")
+            line += tr(f" Five partitions: {changed:,} changes; {conflicts:,} marker conflicts kept. Not independent validation.",
+                       f" 五次分群复核调整 {changed:,} 个，另有 {conflicts:,} 个标记冲突保留原判。这不是独立验证。")
         if "label_comparison" in data and data["label_comparison"] != {"status": "skipped"}:
             note = agreement_note(data, tr)
             if not note:
@@ -380,6 +393,8 @@ def project_lines(context):
             for key in metrics.keys() & artifacts.keys():
                 if key in {"n_before", "n_after", "n_flagged", "n_cells_before", "tested_cells",
                            "untested_cells", "total_doublets", "excluded_qc", "excluded_doublets",
+                           "boundary_tested", "boundary_retained", "boundary_removed",
+                           "partition_changes", "partition_conflicts", "partition_disputed",
                            "passing_terms", "tested_terms", "unassigned_cells", "n_clusters",
                            "n_markers", "unique_markers", "n_cell_types", "reference_cells",
                            "reference_clusters", "input_cells"} and (

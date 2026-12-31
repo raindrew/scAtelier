@@ -222,6 +222,9 @@ def _analysis_notes(module, info):
             n=info.get("retained_mixture", 0), k=info.get("excluded_mixture", 0)))
     if module == "s04_filter" and info.get("excluded_candidates"):
         lines.append(t("Includes {n:,} review candidates.").format(n=info["excluded_candidates"]))
+    if module == "s04_filter" and info.get("boundary_version"):
+        lines.append(t("Retest: {n:,} MT exclusions retained · {k:,} additional candidates removed.").format(
+            n=info.get("boundary_retained", 0), k=info.get("boundary_removed", 0)))
     if module == "s02_qc" and info.get("qc_rna_review"):
         lines.append(t("{n:,} high-RNA cells kept for review. Check doublets separately.").format(n=info["qc_rna_review"]))
     if module == "s02_qc" and info.get("qc_retention_gap_pp") is not None:
@@ -238,6 +241,9 @@ def _analysis_notes(module, info):
         lines.append(t("Absolute score order · Top 10 by |log2 FC| per cluster." if info.get("absolute_rank")
                        else "Score order · Top 10 by |log2 FC| per cluster."))
     if module == "s10_annotation" and "unassigned_cells" in info:
+        if info.get("partition_version"):
+            lines.append(t("Five partitions: {n:,} changes · {k:,} conflicts kept.").format(
+                n=info.get("partition_changes", 0), k=info.get("partition_conflicts", 0)))
         if (info.get("stable_version") == "stable-mt-v1"
                 and all(type(info.get(k)) is int for k in ("stable_suggested", "stable_tagged", "stable_conflicts"))):
             lines.append(t("QC sensitivity: {n:,} RNA suggestions · {k:,} singlet tags in agreement. Primary counts unchanged.").format(

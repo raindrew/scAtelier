@@ -1,5 +1,8 @@
 # Immune lineage checks and MT review / 免疫细胞与线粒体复核
 
+For the additional multi-seed check **after** these rules, see
+[partition stability / 分群稳定性](PARTITION_REVIEW.md).
+
 For the default workflow, see [QC sensitivity without refitting /
 不重新拟合的质控敏感性复核](STABLE_REVIEW.md). The opt-in rerun below is separate.
 

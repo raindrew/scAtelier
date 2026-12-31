@@ -472,6 +472,28 @@ class S10Annotation(BaseModule):
                 from scatelier.engine.shared.lineage_review import review_lineages, RULES, MIN_HITS, CHECKS, CONTEXT
                 details = annotation_details["cluster_labels"]
                 audit = review_lineages(adata, clusters, labels, cluster_labels=details)
+                if cluster_key == "leiden":
+                    from scatelier.engine.shared.partition_review import partition_review, VERSION, TRIALS, B_ANCHORS
+                    try:
+                        votes = partition_review(adata, markers_dict, audit, details)
+                    except (ValueError, KeyError, TypeError, RuntimeError, ArithmeticError, MemoryError, ImportError):
+                        warnings.append(t("Partition review unavailable. Original annotation retained."))
+                        votes = None
+                    if votes is not None:
+                        audit["before_partition"] = audit["final"]
+                        audit["before_decision"] = audit["decision"]
+                        changed = votes.before.ne(votes.after)
+                        audit.loc[changed, "decision"] = votes.loc[changed, "decision"]
+                        audit["final"] = votes.after
+                        votes["cluster"] = clusters
+                        ranks = pd.Categorical(votes.decision, categories=["conflict", "consensus", "review", "kept"])
+                        votes.iloc[ranks.argsort(kind="stable")].to_csv(
+                            Path(ann_dir) / "partition_review.csv", index_label="cell_id")
+                        all_tables.append("partition_review.csv")
+                        review.update(partition_version=VERSION, partition_changes=int(changed.sum()),
+                                      partition_conflicts=int(votes.decision.eq("conflict").sum()),
+                                      partition_disputed=int(votes.decision.eq("review").sum()))
+                        adata.uns["scatelier_annotation"]["partition_version"] = VERSION
                 labels = audit["final"]
                 cluster_mapping, _, breakdown = cluster_summary(clusters, labels)
                 review["mixed_clusters"] = breakdown.loc[breakdown.mixed, "cluster"].unique().tolist()
@@ -482,7 +504,8 @@ class S10Annotation(BaseModule):
                 details["reviewed_majority"] = details["cluster"].astype(str).map(cluster_mapping)
                 # The UI streams the first 200 rows. Put actionable calls first;
                 # the in-memory labels stay in their original cell order.
-                priority = ["conflict", "revised", "isolated", "limited_panel", "cluster_only", "supported", "unchanged"]
+                priority = ["consensus", "conflict", "revised", "isolated",
+                            "limited_panel", "cluster_only", "supported", "unchanged"]
                 order = pd.Categorical(audit.decision, categories=priority, ordered=True).argsort(kind="stable")
                 audit.iloc[order].to_csv(f"{ann_dir}/lineage_review.csv", index_label="cell_id")
                 breakdown.to_csv(f"{ann_dir}/cluster_composition.csv", index=False)
@@ -507,6 +530,15 @@ class S10Annotation(BaseModule):
                                   "NK to T is vetoed by >=3 NK hits matching or exceeding T hits. "
                                   "T/NK changes require 5% cluster support. "
                                   "Retain original call on conflict or insufficient evidence."}
+                if review.get("partition_version"):
+                    rules["partition_review"] = dict(version=VERSION, seed_resolution_factor=TRIALS,
+                        basis={**adata.uns["leiden"]["scatelier_basis"],
+                               "resolution": float(adata.uns["leiden"]["scatelier_basis"]["resolution"])},
+                        votes_required=4,
+                        exception="Unknown only within a measured pair, no opposing votes. Three votes need three markers.",
+                        b_anchors=B_ANCHORS,
+                        veto="Two opposing anchors; one DC anchor or one T anchor for NK. B/plasma: review only.",
+                        scope="After lineage review. Same graph; votes are correlated. T/NK and monocyte/macrophage only.")
                 (Path(ann_dir) / "lineage_rules.json").write_text(json.dumps(rules, indent=2), encoding="utf-8")
                 all_tables.extend(["lineage_review.csv", "lineage_rules.json", "cluster_composition.csv"])
                 adata.uns["scatelier_annotation"]["lineage_version"] = review["lineage_version"]

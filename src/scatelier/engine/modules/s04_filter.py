@@ -29,6 +29,7 @@ class S04FilterCells(BaseModule):
         return {
             "filter_mode": ParamDefinition("filter_mode", "Filtering Method", "choice", "qc_recommendations", choices=["qc_recommendations", "manual"]),
             "filter_doublets": ParamDefinition("filter_doublets", "Remove Doublets", "bool", True),
+            "boundary_review": ParamDefinition("boundary_review", "Boundary retest (experimental)", "bool", False, advanced=True),
             "filter_recovered": ParamDefinition("filter_recovered", "Remove joint calls", "bool", True, advanced=True),
             "filter_mixture": ParamDefinition("filter_mixture", "Remove mixture calls", "bool", False, advanced=True),
             "filter_candidates": ParamDefinition("filter_candidates", "Also remove review candidates", "bool", False, advanced=True),
@@ -46,7 +47,7 @@ class S04FilterCells(BaseModule):
         if not adata.obs_names.is_unique:
             return StepResult.fail([t("Filtering requires unique cell IDs.")])
         if any(not isinstance(params[k], (bool, np.bool_))
-               for k in ("filter_doublets", "filter_recovered", "filter_candidates") if k in params):
+               for k in ("filter_doublets", "filter_recovered", "filter_candidates", "boundary_review") if k in params):
             return StepResult.fail([t("Invalid doublet filtering options.")])
         mode = params.get("filter_mode", "qc_recommendations")
         if mode not in {"qc_recommendations", "manual"}:
@@ -163,6 +164,30 @@ class S04FilterCells(BaseModule):
             if missing or "doublet_status" not in adata.obs:
                 warnings.append("Some cells have no doublet prediction and were retained without doublet filtering.")
 
+        boundary = None
+        changes = {}
+        if params.get("boundary_review"):
+            from scatelier.engine.shared.boundary_filter import boundary_filter, VERSION
+            if (mode != "qc_recommendations" or not params.get("filter_doublets", True)
+                    or not remove_joint or remove_candidates or remove_mix
+                    or not isinstance(params.get("filter_mixture", False), bool)):
+                return StepResult.fail([t("Boundary retesting requires default QC and doublet filtering.")])
+            try:
+                boundary = boundary_filter(adata, keep)
+            except (ValueError, KeyError, TypeError, AttributeError, RuntimeError, ArithmeticError,
+                    ImportError, np.linalg.LinAlgError):
+                return StepResult.fail([t("Boundary retesting failed. Rerun adaptive QC and automatic doublet detection.")])
+            admitted = boundary.boundary_retained.to_numpy()
+            removed_tail = boundary.boundary_removed.to_numpy()
+            keep = (keep | admitted) & ~removed_tail
+            reasons[admitted] = "boundary_retained"
+            reasons[removed_tail] = "boundary_doublet"
+            excluded_qc -= int(admitted.sum())
+            untested_qc -= int(admitted.sum())
+            changes = dict(boundary_version=VERSION, boundary_retained=int(admitted.sum()),
+                           boundary_removed=int(removed_tail.sum()),
+                           boundary_tested=int(boundary.boundary_score.notna().sum()))
+            warnings.append(t("Experimental filter: compare a separate branch. A low retest score does not confirm a singlet."))
         if not keep.any():
             return StepResult.fail(["All cells would be removed. Review the QC recommendations or relax the manual thresholds."])
         filtered = adata[keep, :].copy()
@@ -181,6 +206,7 @@ class S04FilterCells(BaseModule):
         removed_symbols = gene_symbols(filtered)[~gene_keep]
         filtered = filtered[:, gene_keep].copy()
         filtered.uns["scatelier_filter"] = {
+            **changes,
             "method": mode, "n_before": adata.n_obs, "n_after": filtered.n_obs,
             "removed_features": np.unique(np.concatenate((removed, removed_symbols)).astype(str)),
             "filter_doublets": bool(params.get("filter_doublets", True)),
@@ -197,6 +223,10 @@ class S04FilterCells(BaseModule):
                 warnings.append(t("MT projection unavailable; original analysis retained."))
         directory = ensure_dir(f"{output_dir}/01-qc")
         audit = pd.DataFrame({"retained": keep, "reason": reasons}, index=adata.obs_names.rename("cell_id"))
+        if boundary is not None:
+            for col in boundary:
+                audit[col] = boundary[col].array
+                filtered.obs[col] = boundary.loc[filtered.obs_names, col].array
         if "doublet_status" in adata.obs:
             audit["doublet_status"] = adata.obs["doublet_status"].to_numpy()
         if label_col is not None:
@@ -225,6 +255,7 @@ class S04FilterCells(BaseModule):
             messages=[f"Filtered {adata.n_obs:,} -> {filtered.n_obs:,} cells ({pct:.1f}% retained); every exclusion is recorded."],
             artifacts={
                 **stable,
+                **changes,
                 "n_before": adata.n_obs, "n_after": filtered.n_obs,
                 "filter_mode": mode, "filter_doublets": bool(params.get("filter_doublets", True)),
                 "min_cells_per_gene": min_cells,

@@ -261,6 +261,8 @@ def test_qc_preview_and_reopened_review_are_distinct(material_window, monkeypatc
      "library,cell_type,primary,tag_supported,sensitivity_only\na,T,12,1,13\n"),
     ("s10_annotation", "stable_review.csv",
      "cell_id,library,hash_tag,review_status,suggestion\nid1,a,doublet,tag_conflict,T\n"),
+    ("s10_annotation", "partition_review.csv",
+     "cluster,before,after,decision,votes,cell_id\n0,Unknown,T,consensus,4,id1\n"),
 ])
 def test_optional_review_tables_clear_on_rerun(material_window, tmp_path, key, name, table):
     directory = tmp_path / "outputs"
@@ -640,6 +642,24 @@ def test_review_priority_is_not_a_joint_call(material_window, tmp_path):
     model = ws.table.model()
     assert model.index(0, 1).data() == i18n.t("Review first")
     assert model.index(1, 1).data() == i18n.t("Review candidate")
+
+
+def test_retest_only_for_compatible_library_and_filter(material_window):
+    material_window._navigate_to_page("s04_filter")
+    page = material_window._pages["s04_filter"]
+    data = material_window.context.adata
+    data.obs["qc_pass"] = True
+    data.uns["scatelier_qc"] = dict(method="adaptive", batch_key="sample")
+    data.uns["scatelier_doublets"] = dict(boundary_ready=True, batch_key="other")
+    page.refresh_data()
+    assert "boundary_review" not in page.get_params()
+    data.uns["scatelier_doublets"]["batch_key"] = "sample"
+    page.refresh_data()
+    assert page.get_params()["boundary_review"] is False
+    page._param_editor.set_values({"boundary_review": True})
+    assert page.get_params()["boundary_review"] is True
+    page._param_editor.set_values({"filter_candidates": True})
+    assert "boundary_review" not in page.get_params()
 
 
 def test_mixture_filter_only_shown_for_detected_calls(material_window):

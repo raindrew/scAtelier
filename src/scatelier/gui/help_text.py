@@ -212,6 +212,8 @@ GENERIC_PARAM_HELP = {
     "n_mads": ("一般 3–5，越大越宽松。自适应的低计数、低基因数和高线粒体界限用 1.4826 倍中位绝对偏差；固定界限仍有效。", "Usually 3–5. Larger is looser. Adaptive low counts, low genes and high MT use 1.4826 times raw MAD. Fixed limits still apply."),
     "qc_batch_key": ("每个独立样本分别估计 QC 分布，通常使用 sample。", "Estimate QC distributions independently per sample, usually sample."),
     "filter_mode": ("qc_recommendations 使用 QC 页保存的建议；manual 使用高级选项中的固定阈值。", "qc_recommendations applies saved QC flags; manual uses fixed thresholds under Advanced Options."),
+    "boundary_review": ("试验性，默认关闭。另建分支比较。单独复测部分仅线粒体超限细胞，并移除多项证据一致的高风险候选。会改变细胞名单与聚类，可能误删高 RNA 细胞。",
+                        "Experimental, off by default. Compare a separate branch: retest selected MT-only exclusions and remove high-risk candidates with multiple signals. May remove high-RNA cells and change clustering."),
     "min_confidence": ("CellTypist 对最终标签的模型分数低于此值则保留为 Unknown；不是经过校准的正确率。", "Cells below this model score for their assigned CellTypist label remain Unknown; the score is not calibrated accuracy."),
     "min_ncount": ("过滤总 UMI 太少的细胞；过低常见于空滴或破碎细胞。常用 500-1000。", "Remove cells with too few total UMIs, often empty droplets or damaged cells. Typical 500-1000."),
     "max_ncount": ("自动（0）仅复核高计数；手动或严格模式使用 50000。填写正数即设置硬上限。", "Auto (0): review high counts; manual and strict use 50000. Positive values set a hard ceiling."),
