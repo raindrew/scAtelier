@@ -56,6 +56,10 @@ population alone cannot measure type-specific losses.
 
 ## Per-cell annotation
 
+See [lineage-v2 and optional MT review](LINEAGE_CONTEXT.md) for the newer
+paired checks, including adverse downstream changes. 下表为历史结果，
+新版规则、蛋白和受体对照，以及线粒体复核风险见上述链接。
+
 Default multi-tissue **cluster scoring only**. No automatic revision of
 manual, custom or reference-model calls. Initial calls are preserved in
 `cluster_annotation_labels.csv`; `lineage_review.csv` contains before/after

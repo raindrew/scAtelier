@@ -68,6 +68,7 @@ def retention_audit(obs, batch_key):
     data["protected"] = obs.loc[known, "qc_low_rna_kept"] if "qc_low_rna_kept" in obs else False
     data["mt_limit"] = obs.loc[known, "qc_mt_limit"] if "qc_mt_limit" in obs else False
     data["mt_kept"] = obs.loc[known, "qc_mt_kept"] if "qc_mt_kept" in obs else False
+    data["mt_candidate"] = obs.loc[known, "qc_mt_candidate"] if "qc_mt_candidate" in obs else False
     data["gene_floor_only"] = obs.loc[known, "qc_gene_floor_only"] if "qc_gene_floor_only" in obs else False
     data["sample"] = obs.loc[known, batch_key] if batch_key in obs else "all_cells"
     data["reference"] = label.loc[known].astype("string").str.strip()
@@ -78,6 +79,7 @@ def retention_audit(obs, batch_key):
         low_rna_kept=("protected", "sum"),
         above_mt_limit=("mt_limit", "sum"),
         mt_kept=("mt_kept", "sum"),
+        mt_candidates=("mt_candidate", "sum"),
         gene_floor_only=("gene_floor_only", "sum"),
     ).reset_index()
     summary["pass_pct"] = 100 * summary.passing / summary.cells
@@ -124,15 +126,28 @@ def rna_ceilings(params):
             float(params.get("max_nfeature", 0)) or (8100 if fixed else None))
 
 
+def _mt_complexity(obs, indices, cap):
+    """Check RNA support independently of cell type, including non-MT depth."""
+    frame = obs.iloc[indices]
+    counts = frame["total_counts"].to_numpy(dtype=float)
+    genes = frame["n_genes_by_counts"].to_numpy(dtype=float)
+    mt = frame["pct_counts_mt"].to_numpy(dtype=float)
+    supported = ((mt <= cap) & (genes >= 500) & (genes >= .60 * counts)
+                 & (counts * (1 - mt / 100) >= 750))
+    if "pct_counts_hb" in frame:
+        supported &= frame["pct_counts_hb"].to_numpy(dtype=float) <= 20
+    return supported
+
+
 def recommend_qc(adata, params):
     """Flag cells within each sample and retain the thresholds and reasons."""
     method = params.get("qc_method", "adaptive")
-    if method not in {"adaptive", "low_rna", "adaptive_raw", "strict_adaptive", "manual"}:
+    if method not in {"adaptive", "adaptive_mt", "low_rna", "adaptive_raw", "strict_adaptive", "manual"}:
         raise ValueError(f"Unknown QC method: {method}")
-    soft = method in {"adaptive", "low_rna", "adaptive_raw"}
+    soft = method in {"adaptive", "adaptive_mt", "low_rna", "adaptive_raw"}
     # Normal-consistent MAD for exclusion bounds; preserve the more
     # sensitive raw MAD for non-destructive high-RNA flags.
-    scale = 1.482602218505602 if method in {"adaptive", "low_rna"} else 1.0
+    scale = 1.482602218505602 if method in {"adaptive", "adaptive_mt", "low_rna"} else 1.0
     n_mads = float(params.get("n_mads", 5))
     if not np.isfinite(n_mads) or n_mads <= 0:
         raise ValueError("MAD distance must be positive.")
@@ -163,6 +178,7 @@ def recommend_qc(adata, params):
     fixed_pass = adata.obs["total_counts"].to_numpy(dtype=float) > 0
     above_mt_limit = np.zeros(adata.n_obs, dtype=bool)
     mt_kept = np.zeros(adata.n_obs, dtype=bool)
+    mt_candidate = np.zeros(adata.n_obs, dtype=bool)
     below_min_genes = np.zeros(adata.n_obs, dtype=bool)
     high_rna = np.zeros(adata.n_obs, dtype=bool)
     boundary = np.zeros(adata.n_obs, dtype=bool)
@@ -226,6 +242,11 @@ def recommend_qc(adata, params):
                         high = estimate if review_only and hard_upper is None else min(high, estimate)
                         # A pile-up at zero can collapse a symmetric MT bound.
                         # The upper half can support review, never override a hard cap.
+                        if (method in {"adaptive", "adaptive_mt"} and available and not is_log and len(finite) >= 500
+                                and high < min(15, hard_upper)):
+                            spread = np.quantile(finite, .75) - center
+                            if spread >= 1.25 * mad:
+                                mt_review_cap = min(15, hard_upper, center + n_mads * scale * spread)
                         if (method == "low_rna" and available and not is_log and len(finite) >= 100
                                 and high < min(10, hard_upper) and np.mean(finite == 0) >= .25):
                             upper_mad = np.median(finite[finite >= center]) - center
@@ -259,6 +280,16 @@ def recommend_qc(adata, params):
                 reason_bits[indices[local]].append(metric)
         for index in indices[adata.obs["total_counts"].to_numpy()[indices] <= 0]:
             reason_bits[index].append("empty_cell")
+        if method in {"adaptive", "adaptive_mt"} and np.isfinite(mt_review_cap):
+            supported = _mt_complexity(adata.obs, indices, mt_review_cap)
+            for index in indices[supported & fixed_pass[indices] & ~high_rna[indices]]:
+                if reason_bits[index] != ["pct_counts_mt"]:
+                    continue
+                mt_candidate[index] = True
+                if method == "adaptive_mt":
+                    reason_bits[index].clear()
+                    mt_kept[index] = True
+                    other_failure[index] = False
         if method == "low_rna" and sample_mt and len(indices) >= 100 and len(adaptive_lower) == 2:
             floor, mt = _protection_masks(adata.obs, indices, sample_limits, overrides, adaptive_lower, mt_review_cap)
             for pos in np.flatnonzero((floor | mt) & ~high_rna[indices]):
@@ -280,6 +311,7 @@ def recommend_qc(adata, params):
     adata.obs["qc_floor_reason"] = protected_reason
     adata.obs["qc_mt_limit"] = above_mt_limit
     adata.obs["qc_mt_kept"] = mt_kept
+    adata.obs["qc_mt_candidate"] = mt_candidate
     adata.obs["qc_boundary_review"] = boundary & fixed_pass & ~mt_kept & adata.obs["qc_pass"].to_numpy()
     adata.obs["qc_high_rna_only"] = high_rna & ~other_failure
     adata.obs["qc_rna_review"] = high_rna & ~other_failure & ~explicit_high & adata.obs["qc_pass"].to_numpy()
@@ -304,6 +336,7 @@ def recommend_qc(adata, params):
         boundary_retained=("qc_boundary_review", "sum"),
         low_rna_kept=("qc_low_rna_kept", "sum"),
         mt_kept=("qc_mt_kept", "sum"),
+        mt_candidates=("qc_mt_candidate", "sum"),
     ).reset_index(names="sample")
     summary["flagged"] = summary["cells"] - summary["retained"]
     from scatelier.engine.shared.i18n import t

@@ -301,7 +301,8 @@ class ResultTable(QTableView):
                       ("pass_pct", "Pass (%)"), ("pass_low_pct", "95% interval (%)"), ("fixed_failed", "Fixed exclusions"),
                       ("gene_floor_only", "Gene floor only"), ("adaptive_only", "Adaptive only"),
                       ("boundary_retained", "Borderline kept"),
-                      ("low_rna_kept", "Low RNA kept"), ("mt_kept", "MT review kept"), ("above_mt_limit", "Above MT cap")]
+                      ("low_rna_kept", "Low RNA kept"), ("mt_candidates", "MT candidates"),
+                      ("mt_kept", "MT review kept"), ("above_mt_limit", "Above MT cap")]
         elif filename == "cell_filter_decisions.csv":
             fields = [("cell_id", "Cell ID"), ("retained", "Retained"), ("reason", "Reason"),
                       ("doublet_status", "Doublet status")]

@@ -184,6 +184,10 @@ def review_project(context, *, design_notes=None):
         n = int(qc["qc_mt_kept"])
         notes.append(_tr(f"Skewed MT%: inspect the {n:,} cells retained by upper-tail review for stress.",
                          f"线粒体比例分布偏斜，请检查上侧复核保留的 {n:,} 个细胞是否存在应激。"))
+    elif qc.get("qc_mt_candidates"):
+        n = int(qc["qc_mt_candidates"])
+        notes.append(_tr(f"{n:,} exclusions qualify for MT review. Compare on a branch and recheck doublet thresholds.",
+                         f"{n:,} 个待排除细胞可做线粒体复核。建议在分支中比较并重新检查双细胞阈值。"))
     if qc.get("qc_low_rna_kept"):
         n = int(qc["qc_low_rna_kept"])
         notes.append(_tr(f"QC retained {n:,} low-RNA cells below a default floor. Review their markers and complexity.",

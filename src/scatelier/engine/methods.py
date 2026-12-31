@@ -77,15 +77,24 @@ def render_methods(snapshot, installed, *, lang):
         total, flagged, groups, mads, high = nums(qc, "n_cells_before", "n_flagged", "qc_groups", "qc_n_mads", "qc_high_rna_only")
         lines.append(tr(f"QC preview flagged {flagged} of {total} cells in {groups} groups without removing cells.",
                         f"在 {groups} 个分组中预览质控，{total} 个细胞中有 {flagged} 个被标记，此步未剔除细胞。"))
-        if qc.get("qc_method") in {"low_rna", "adaptive", "adaptive_raw", "strict_adaptive"}:
+        if qc.get("qc_method") in {"low_rna", "adaptive", "adaptive_mt", "adaptive_raw", "strict_adaptive"}:
             lines.append(tr(f"Groups of at least 20 cells used {mads} median absolute deviations from the median (log1p counts and gene counts, upper tail of mitochondrial percentage; fixed bounds for zero dispersion).",
                             f"不少于 20 个细胞的组以中位数为中心、{mads} 倍中位绝对偏差识别离群值（总计数和基因数取 log1p，线粒体比例只看上侧；离散度为零时沿用固定界限）。"))
         elif qc.get("qc_method") == "manual":
             lines.append(tr("QC used fixed thresholds.", "质控使用固定阈值。"))
-        if qc.get("qc_method") in {"low_rna", "adaptive"} and "qc_mad_scale" in qc:
+        if qc.get("qc_method") in {"low_rna", "adaptive", "adaptive_mt"} and "qc_mad_scale" in qc:
             n = _number(qc.get("qc_boundary_review"))
             lines.append(tr(f"Exclusion used normal-consistent MAD (1.4826 times raw MAD) within fixed limits. Compared with raw MAD, {n} borderline cells passed QC. High-RNA review used raw MAD.",
                             f"在固定界限内按正态尺度缩放 MAD（原始值的 1.4826 倍）筛查。相比原始 MAD，另有 {n} 个边界细胞通过质控。高 RNA 提示仍用原始 MAD。"))
+        if qc.get("qc_method") == "adaptive_mt":
+            mt = _number(qc.get("qc_mt_kept"))
+            lines.append(tr(
+                f"Experimental MT review admitted {mt} cells failing only the adaptive MT bound. Groups required at least 500 finite values and Q3 minus median ≥1.25 raw MAD. The review used that upper spread in place of MAD, capped at 15% and the user limit. Candidates required ≥500 genes, genes/counts ≥0.60, ≥750 non-MT counts, no high RNA flag and HB ≤20% if measured.",
+                f"试验性线粒体复核放行了 {mt} 个仅超出自适应 MT 界限的细胞。每组需至少 500 个有效值，且上四分位数与中位数之差 ≥1.25 倍原始 MAD。以该差值替代 MAD 复核，不超过 15% 和用户上限。要求基因数 ≥500、基因数/总计数 ≥0.60、非线粒体计数 ≥750、无高 RNA 标记，有 HB 数据时 HB ≤20%。"))
+        elif qc.get("qc_method") == "adaptive" and qc.get("qc_mt_candidates"):
+            mt = _number(qc["qc_mt_candidates"])
+            lines.append(tr(f"{mt} potential MT review candidates remained flagged. No MT rescue was applied.",
+                            f"{mt} 个线粒体复核候选仍被标记，未因候选身份放行。"))
         if qc.get("qc_method") == "low_rna":
             n = _number(qc.get("qc_low_rna_kept"))
             if qc.get("qc_mt_kept"):
@@ -96,10 +105,10 @@ def render_methods(snapshot, installed, *, lang):
             lines.append(tr(
                 f"After thresholding, low-RNA review retained {n} cells missing only the default counts (300–499) or gene (150–199) floor in groups of 100+ cells. Both adaptive lower bounds, genes/counts ≥ 0.12, MT ≤ 10% and HB ≤ 20% when measured were required.",
                 f"初筛后，低 RNA 保护保留 {n} 个仅低于一项默认下限的细胞（总计数 300–499 或基因数 150–199）。分组至少 100 个细胞，满足两项自适应下限、基因数/总计数 ≥ 0.12、MT ≤ 10%，有 HB 数据时须 ≤ 20%。"))
-        if qc.get("qc_method") in {"low_rna", "adaptive", "adaptive_raw"} and "qc_rna_review" in qc and qc.get("cap_high_rna"):
+        if qc.get("qc_method") in {"low_rna", "adaptive", "adaptive_mt", "adaptive_raw"} and "qc_rna_review" in qc and qc.get("cap_high_rna"):
             n = _number(qc["qc_rna_review"])
-            lines.append(tr(f"Adaptive RNA upper outliers were reviewed separately; {n} passed QC pending review. Only explicit RNA ceilings excluded high values. Reported bounds are exclusion limits.",
-                            f"自适应 RNA 上侧离群值单独标记，{n} 个通过质控、待复核。仅显式 RNA 上限排除高值。下列界限为实际排除阈值。"))
+            lines.append(tr(f"Adaptive RNA upper outliers were reviewed separately; {n} passed QC pending review. Only explicit RNA ceilings excluded high values.",
+                            f"自适应 RNA 上侧离群值单独标记，{n} 个通过质控、待复核。仅显式 RNA 上限排除高值。"))
         elif qc.get("cap_high_rna") is False:
             lines.append(tr("No upper limits were applied to counts or detected genes.", "总计数和检测基因数均不设上限。"))
         elif qc.get("cap_high_rna") is True:
@@ -130,8 +139,12 @@ def render_methods(snapshot, installed, *, lang):
             if values:
                 bounds.append(f"- {label}: " + ", ".join(values))
         if bounds:
-            lines.append(tr("Effective limits across groups (see qc_thresholds.csv):", "各组实际阈值范围（详见 qc_thresholds.csv）：")
-                         + "\n\n" + "\n".join(bounds))
+            if qc.get("qc_mt_kept") or qc.get("qc_low_rna_kept"):
+                heading = tr("Initial limits before review (see qc_thresholds.csv):",
+                             "复核前的初筛阈值范围（详见 qc_thresholds.csv）：")
+            else:
+                heading = tr("Effective limits across groups (see qc_thresholds.csv):", "各组实际阈值范围（详见 qc_thresholds.csv）：")
+            lines.append(heading + "\n\n" + "\n".join(bounds))
         fingerprint("QC RNA", qc.get("rna_sha256"))
 
     dbl = result("s03_doublets")
@@ -199,6 +212,10 @@ def render_methods(snapshot, installed, *, lang):
     filt = result("s04_filter")
     if filt:
         n, g, low, doublets, minimum = nums(filt, "n_after", "n_genes_after", "excluded_qc", "excluded_doublets", "min_cells_per_gene")
+        if qc.get("qc_mt_kept") and "mt_review_retained" in filt:
+            kept = _number(filt["mt_review_retained"])
+            lines.append(tr(f"{kept} cells admitted by MT review remained after filtering.",
+                            f"经线粒体复核放行的细胞中，过滤后留下 {kept} 个。"))
         if filt.get("filter_mode") == "manual":
             genes, lo, hi, mt = nums(_record(filt.get("manual_limits")), "min_genes", "min_counts", "max_counts", "max_pct_mt")
             limits = f"{lo} ≤ counts ≤ {hi}, genes ≥ {genes}" + (f", MT% ≤ {mt}" if mt != "?" else "")
@@ -322,13 +339,17 @@ def render_methods(snapshot, installed, *, lang):
             if preset == "multi_tissue" and method == "score_cluster":
                 lines.append(tr("Exploratory calls required two markers each detected in at least 5% of cells with cluster z ≥ 0.25. Mean z was weighted by the square root of mean detection and the fraction of requested markers detected. Relative margins below 10% were left unassigned.",
                                 "探索性注释要求至少两个标记各自在簇内检出率达 5% 且簇均值 z 分数 ≥ 0.25。平均 z 分数按平均检出率的平方根和标记集检出覆盖率加权，前两名相对差距不足 10% 时不分配。"))
-        if ann.get("lineage_version") == "lineage-v1":
+        version = ann.get("lineage_version")
+        if version in ("lineage-v1", "lineage-v2"):
             revised, conflicts = nums(ann, "lineage_revised", "lineage_conflict")
             isolated = _number(ann.get("lineage_isolated"))
             review = (str(int(conflicts) + int(isolated))
                       if conflicts.isdecimal() and isolated.isdecimal() else "?")
-            lines.append(tr(f"Lineage-v1 checked per-cell T/NK and DC/monocyte/macrophage evidence and screened AT2/erythroid calls for majority macrophage evidence (lineage_rules.json). {revised} revised; {conflicts} conflicting calls retained for review. Cluster summaries require a strict majority.",
-                            f"以 lineage-v1 逐细胞核对 T/NK 和树突/单核/巨噬细胞标记，另检查肺泡 II 型及红系簇的巨噬细胞多数证据（lineage_rules.json）。调整 {revised} 个，冲突保留原判 {conflicts} 个。簇汇总需过半数支持。"))
+            lines.append(tr(f"{version.capitalize()} checked per-cell T/NK and DC/monocyte/macrophage evidence and screened AT2/erythroid calls for majority macrophage evidence (lineage_rules.json). {revised} revised; {conflicts} conflicting calls retained for review. Cluster summaries require a strict majority.",
+                            f"以 {version} 逐细胞核对 T/NK 和树突/单核/巨噬细胞标记，另检查肺泡 II 型及红系簇的巨噬细胞多数证据（lineage_rules.json）。调整 {revised} 个，冲突保留原判 {conflicts} 个。簇汇总需过半数支持。"))
+            if version == "lineage-v2":
+                lines.append(tr("Additional checks used cluster-supported CD3 co-detection with opposing innate signals, and resident versus recruitment programs. Unassigned monocyte/macrophage ties were flagged for review only. T calls do not establish CD8 identity.",
+                                "另核对簇内 CD3 共检出及相反的先天免疫信号、驻留与募集信号。单核与巨噬分数接近的未分配判定仅提示复核。T 大类不等于已确认 CD8 亚型。"))
             lines.append(tr(f"Uncertain calls retained: {review} ({conflicts} conflicts and {isolated} isolated signals).",
                             f"保留原标签待复核共 {review} 个（冲突 {conflicts} 个，孤立信号 {isolated} 个）。"))
             if ann.get("lineage_limited_panel"):

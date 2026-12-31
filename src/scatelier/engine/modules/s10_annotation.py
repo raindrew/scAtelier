@@ -469,16 +469,16 @@ class S10Annotation(BaseModule):
             labels = clusters.map(cluster_mapping).fillna("Unknown")
             adata.uns["scatelier_annotation"] = {"method": method, "marker_set": marker_set, "cluster_key": cluster_key}
             if method == "score_cluster" and marker_set == "multi_tissue":
-                from scatelier.engine.shared.lineage_review import review_lineages, RULES, MIN_HITS, CHECKS
-                audit = review_lineages(adata, clusters, labels)
+                from scatelier.engine.shared.lineage_review import review_lineages, RULES, MIN_HITS, CHECKS, CONTEXT
+                details = annotation_details["cluster_labels"]
+                audit = review_lineages(adata, clusters, labels, cluster_labels=details)
                 labels = audit["final"]
                 cluster_mapping, _, breakdown = cluster_summary(clusters, labels)
                 review["mixed_clusters"] = breakdown.loc[breakdown.mixed, "cluster"].unique().tolist()
                 for reason in ("revised", "supported", "conflict", "limited_panel", "cluster_only", "isolated"):
                     review["lineage_" + reason] = int(audit.decision.eq(reason).sum())
-                review["lineage_version"] = "lineage-v1"
+                review["lineage_version"] = "lineage-v2"
                 review["mapping_scope"] = "summary_only"
-                details = annotation_details["cluster_labels"]
                 details["reviewed_majority"] = details["cluster"].astype(str).map(cluster_mapping)
                 # The UI streams the first 200 rows. Put actionable calls first;
                 # the in-memory labels stay in their original cell order.
@@ -488,11 +488,20 @@ class S10Annotation(BaseModule):
                 breakdown.to_csv(f"{ann_dir}/cluster_composition.csv", index=False)
                 rules = {"version": review["lineage_version"], "anchors_and_support": RULES,
                          "min_detected": MIN_HITS, "coverage": audit.attrs["coverage"],
-                         "cross_checks": CHECKS,
+                         "cross_checks": CHECKS, "context_panels": CONTEXT,
+                         "context_rules": [
+                             "Require >=2 measured features per T/NK context panel, >=3 per myeloid panel.",
+                             "T core plus T support in >=10% and >=5 cluster cells: paired or T core with two T anchors "
+                             "supports T when Innate=0, NK support<2 and NK anchors<2. In such clusters, >=2 CD3 "
+                             "and >=2 T support with <=1 Innate hit also support T despite shared effectors.",
+                             "Retain initial monocyte on macrophage conflict if Resident=0 and Recruitment>=2.",
+                             "Initial monocyte with Resident>=2, Phagocyte>=2, macrophage anchors>=1, "
+                             "Recruitment<=1 and no DC anchors supports macrophage; new overrides only below 3 monocyte anchors.",
+                             "Unassigned positive monocyte/macrophage top pair within 10%: review only."],
                          "cross_rule": "AT2/erythroid to macrophage only with >=2 leukocyte, >=3 myeloid, "
                                        ">=5 macrophage and <2 corresponding epithelial/erythroid genes "
                                        "in that cell and a strict cluster majority (at least three cells).",
-                         "scope": "Within family: two anchors or for DC one anchor and three hits. "
+                         "scope": "Before context review: two anchors or for DC one anchor and three hits. "
                                   "A DC anchor protects original DC labels. "
                                   "NK assignment requires no T anchor. Dual signatures retain the original call. "
                                   "NK to T is vetoed by >=3 NK hits matching or exceeding T hits. "
