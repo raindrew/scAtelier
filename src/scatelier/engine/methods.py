@@ -95,6 +95,11 @@ def render_methods(snapshot, installed, *, lang):
             mt = _number(qc["qc_mt_candidates"])
             lines.append(tr(f"{mt} potential MT review candidates remained flagged. No MT rescue was applied.",
                             f"{mt} 个线粒体复核候选仍被标记，未因候选身份放行。"))
+        if qc.get("qc_lineage_candidates"):
+            n = _number(qc["qc_lineage_candidates"])
+            lines.append(tr(
+                f"RNA proxy screen: {n} MT-only exclusions met a same-library peer MAD bound (≥150 peers, ≤18% MT and within fixed limits). No cell was restored at QC. Proxies are not independent labels.",
+                f"RNA 特征分组：{n} 个仅线粒体超限的细胞符合文库内同组 MAD 界限（至少 150 个同组细胞，MT ≤18% 且满足固定阈值）。质控未补回细胞。分组不是独立标签。"))
         if qc.get("qc_method") == "low_rna":
             n = _number(qc.get("qc_low_rna_kept"))
             if qc.get("qc_mt_kept"):
@@ -223,14 +228,19 @@ def render_methods(snapshot, installed, *, lang):
                             f"过滤采用手动条件而非预览标记：{limits}。"))
         elif filt.get("filter_mode") == "qc_recommendations":
             lines.append(tr("Filtering applied the QC recommendations.", "过滤时采用质控建议。"))
-        if filt.get("boundary_version") == "boundary-v1":
+        if filt.get("boundary_version") in ("boundary-v1", "boundary-v2"):
+            version = filt["boundary_version"]
             tested, kept, removed = nums(filt, "boundary_tested", "boundary_retained", "boundary_removed")
             lines.append(tr(
-                f"Experimental boundary-v1: retested {tested} adaptive MT exclusions and kept {kept}; removed {removed} additional high-risk candidates. Both changes require same-library support. Primary calls did not change. A low secondary score is not a verified singlet.",
-                f"试验性边界复测（boundary-v1）：复测 {tested} 个自适应线粒体排除细胞，保留 {kept} 个，另移除 {removed} 个高风险候选。仅在同一文库两项都有依据时改变过滤。原始判定不变，复测低分不能确认单细胞。"))
+                f"Experimental {version}: retested {tested} adaptive MT exclusions and kept {kept}; removed {removed} additional high-risk candidates. Both changes require same-library support. Primary calls did not change. A low secondary score is not a verified singlet.",
+                f"试验性边界复测（{version}）：复测 {tested} 个自适应线粒体排除细胞，保留 {kept} 个，另移除 {removed} 个高风险候选。仅在同一文库两项都有依据时改变过滤。原始判定不变，复测低分不能确认单细胞。"))
             lines.append(tr(
                 "Retest: MT candidates within 1.1 times the maximum passing MT%, held-out pair maximum <0.05; require a score below both the original cutoff and the retest core median. Additional exclusions required candidate status, pair score ≥0.75, simulated percentile ≥50, co-expression percentile ≥95 and gene count ≥95th percentile per library.",
                 "复测：MT 候选不超过通过质控细胞 MT% 最高值的 1.1 倍，留出配对最高分 <0.05，复测分数须低于原阈值和复测核心细胞中位数。额外移除限于配对分 ≥0.75、模拟百分位 ≥50、共表达百分位 ≥95、基因数不低于文库第 95 百分位的双细胞候选。"))
+            if version == "boundary-v2":
+                lines.append(tr(
+                    "Extension: RNA peer candidates could instead enter with held-out maximum <0.15. In expanded libraries, the gene threshold could drop to the 90th percentile only with pair score ≥0.80 and co-expression percentile ≥98.",
+                    "扩展条件：RNA 同组候选可改用留出最高分 <0.15 进入复测。在扩展文库中，仅当配对分 ≥0.80 且共表达百分位 ≥98 时，基因数要求可放宽至第 90 百分位。"))
         if filt.get("filter_doublets") is False:
             lines.append(tr("Doublet filtering was disabled.", "未按双细胞预测过滤。"))
         elif filt.get("filter_recovered") is False:
@@ -342,14 +352,19 @@ def render_methods(snapshot, installed, *, lang):
         if ann.get("partition_version") == "partition-review-v1":
             changed, conflicts, disputed = nums(ann, "partition_changes", "partition_conflicts", "partition_disputed")
             lines.append(tr(
-                f"Partition review v1: {changed} labels changed. Retained original calls: {conflicts} marker conflicts and {disputed} other disagreements. Not an accuracy estimate.",
-                f"分群复核 v1：调整 {changed} 个标签。另有 {conflicts} 个标记冲突和 {disputed} 个其他分歧，保留原判。这不是准确率。"))
+                f"Partition review v1: {changed} labels changed including any neighborhood corrections. Retained original calls: {conflicts} marker conflicts and {disputed} other disagreements. Not an accuracy estimate.",
+                f"分群复核 v1：共调整 {changed} 个标签（含邻域调整，如有）。另有 {conflicts} 个标记冲突和 {disputed} 个其他分歧，保留原判。这不是准确率。"))
             lines.append(tr(
                 "Five two-iteration Leiden runs on the same graph (seeds 13/37/71/101/137; resolution factors 0.8/0.9/1/1.1/1.2). Only T/NK and monocyte/macrophage pairs; ≥4 votes and cell markers, or for Unknown, three votes, two abstentions and ≥3 markers. Opposing anchors can veto changes (lineage_rules.json). Original clustering retained.",
                 "同一邻接图运行五次 Leiden（每次迭代两轮，种子 13/37/71/101/137，分辨率倍数 0.8/0.9/1/1.1/1.2）。仅限 T/NK 和单核/巨噬细胞对，一般要求 ≥4 票和细胞自身标记，未分配细胞也可在三票、两次弃权且 ≥3 个标记时复核。竞争谱系标记可否决调整（见 lineage_rules.json）。保留原分群。"))
             lines.append(tr(
                 "Myeloid changes were restricted to Unknown with ≥2 target anchors and none from the competing type.",
                 "髓系仅补判未定细胞，要求同向锚定标记至少两个，另一方为零。"))
+            if ann.get("neighborhood_version") == "neighborhood-v1":
+                n = _number(ann["neighborhood_changes"])
+                lines.append(tr(
+                    f"Neighborhood review v1: {n} of the changes used cell markers and RNA proxies in ≥4/12 and ≥10/30 nearest neighbors on the original coordinates, excluding self, with ≤1 opposing proxy. These nested checks are correlated.",
+                    f"邻域复核 v1：其中 {n} 个调整基于自身标记和原坐标近邻的 RNA 特征（排除自身，同向至少 4/12 且 10/30，反向至多 1 个）。两个邻域并不独立。"))
         if ann.get("stable_version") == "stable-mt-v1":
             queries, suggested, tagged, conflicts = nums(
                 ann, "stable_queries", "stable_suggested", "stable_tagged", "stable_conflicts")

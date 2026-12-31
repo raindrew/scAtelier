@@ -10,14 +10,15 @@ import pandas as pd
 from scatelier.engine.shared.samples import cell_table_header
 
 
-def compare(paths):
+def compare(paths, *, neighborhood=False):
     """Only report aggregate counts. Never intersect away missing cells."""
     if len(paths) < 2 or len(set(Path(p).resolve() for p in paths)) != len(paths):
         raise ValueError("Supply separate partition_review.csv files from two or more runs.")
     calls = []
+    start = "before_local" if neighborhood else "before"
     for path in paths:
         cell_table_header(path)
-        df = pd.read_csv(path, usecols=["cell_id", "before", "after"], dtype=str, keep_default_na=False)
+        df = pd.read_csv(path, usecols=["cell_id", start, "after"], dtype=str, keep_default_na=False)
         if df.empty or not df.cell_id.is_unique or any(df[k].str.strip().eq("").any() for k in df):
             raise ValueError("Expected distinct cell IDs and nonblank labels.")
         df = df.set_index("cell_id")
@@ -25,7 +26,7 @@ def compare(paths):
             raise ValueError("Cell sets differ. Evaluate retention separately before comparing partitions.")
         calls.append(df)
     report = {"cells": len(calls[0]), "runs": len(calls)}
-    for key in ("before", "after"):
+    for key in (start, "after"):
         labels = pd.concat([df[key] for df in calls], axis=1, ignore_index=True)
         missing = labels.eq("Unknown")
         # A third abstention must not hide two incompatible assigned labels.
@@ -42,6 +43,8 @@ def compare(paths):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--neighborhood", action="store_true",
+                        help="Compare the five-partition result with the final neighborhood review.")
     parser.add_argument("tables", type=Path, nargs="+", help="One partition_review.csv per seed")
     args = parser.parse_args()
-    print(json.dumps(compare(args.tables), indent=2))
+    print(json.dumps(compare(args.tables, neighborhood=args.neighborhood), indent=2))

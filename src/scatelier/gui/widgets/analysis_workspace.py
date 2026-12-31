@@ -175,6 +175,9 @@ def _analysis_notes(module, info):
         lines.append(t("Skewed MT%: {n:,} retained for review.").format(n=info["qc_mt_kept"]))
         if info.get("qc_method") == "adaptive_mt":
             lines.append(t("Compare doublet thresholds and unassigned clusters on a separate branch."))
+    elif module == "s02_qc" and info.get("qc_lineage_candidates"):
+        lines.append(t("Uneven MT loss: {n:,} flagged for review. RNA signals are not cell labels.").format(
+            n=info["qc_lineage_candidates"]))
     elif module == "s02_qc" and info.get("qc_mt_candidates"):
         lines.append(t("{n:,} flagged cells qualify for optional MT review.").format(n=info["qc_mt_candidates"]))
     if module == "s02_qc":
@@ -241,7 +244,10 @@ def _analysis_notes(module, info):
         lines.append(t("Absolute score order · Top 10 by |log2 FC| per cluster." if info.get("absolute_rank")
                        else "Score order · Top 10 by |log2 FC| per cluster."))
     if module == "s10_annotation" and "unassigned_cells" in info:
-        if info.get("partition_version"):
+        if info.get("neighborhood_changes"):
+            lines.append(t("Labels adjusted: {n:,} · {k:,} by neighborhood.").format(
+                n=info["partition_changes"], k=info["neighborhood_changes"]))
+        elif info.get("partition_version"):
             lines.append(t("Five partitions: {n:,} changes · {k:,} conflicts kept.").format(
                 n=info.get("partition_changes", 0), k=info.get("partition_conflicts", 0)))
         if (info.get("stable_version") == "stable-mt-v1"

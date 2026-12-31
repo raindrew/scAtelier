@@ -88,7 +88,9 @@ class S03DoubletDetection(BaseModule):
         statuses = np.full(adata.n_obs, "not_tested", dtype=object)
         qc_candidates = adata.obs["qc_pass"].fillna(False).to_numpy(dtype=bool) if "qc_pass" in adata.obs else np.ones(adata.n_obs, dtype=bool)
         from scatelier.engine.shared.stable_review import review_mask, MAX_QUERIES
+        from scatelier.engine.shared.lineage_qc import lineage_mask
         review = review_mask(adata, batch_key)
+        additional = lineage_mask(adata, batch_key)
         pair_max = np.full(adata.n_obs, np.nan)
         statuses[~qc_candidates] = "qc_excluded"
         warnings, rows = [], []
@@ -98,7 +100,9 @@ class S03DoubletDetection(BaseModule):
             progress.step_start(len(samples), "Detecting doublets per capture library...")
         for i, sample in enumerate(samples):
             indices = np.flatnonzero((batches == sample) & qc_candidates)
-            query = np.flatnonzero((batches == sample) & review)
+            query = np.flatnonzero((batches == sample) & (review | additional))
+            if query.size > MAX_QUERIES:
+                query = np.flatnonzero((batches == sample) & review)
             n_cells = len(indices)
             cross = None
             row = {"sample": str(sample), "n_input_cells": int((batches == sample).sum()), "n_cells": n_cells, "n_doublets": 0, "status": "not_tested", "threshold": np.nan, "neighbor_search": "sklearn_exact", "error": ""}
@@ -314,7 +318,7 @@ class S03DoubletDetection(BaseModule):
         calls[statuses != "tested"] = pd.NA
         adata.obs["doublet_score"] = scores
         adata.obs.drop(columns=["qc_pair_max"], errors="ignore", inplace=True)
-        if review.any():
+        if review.any() or additional.any():
             adata.obs["qc_pair_max"] = pair_max
         adata.obs["doublet_sim_pct"] = simulated_rank
         adata.obs["doublet_coex_pct"] = coex

@@ -297,7 +297,7 @@ def step_line(step, data):
                 raise ValueError("Exclusions do not reconcile")
             line += tr(f" QC: {qc:,}; additional doublet exclusions: {extra:,}.",
                        f" 质控排除：{qc:,}；双细胞额外排除：{extra:,}。")
-            if data.get("boundary_version") == "boundary-v1":
+            if data.get("boundary_version") in ("boundary-v1", "boundary-v2"):
                 n, r, d = get("boundary_tested"), get("boundary_retained"), get("boundary_removed")
                 if r > min(n, kept) or d > extra or n - r > qc or bool(r) != bool(d):
                     raise ValueError("Inconsistent boundary retest counts")
@@ -355,8 +355,15 @@ def step_line(step, data):
             if (changed > total - get("unassigned_cells")
                     or changed + conflicts + get("partition_disputed") > total):
                 raise ValueError("Inconsistent partition review counts")
-            line += tr(f" Five partitions: {changed:,} changes; {conflicts:,} marker conflicts kept. Not independent validation.",
-                       f" 五次分群复核调整 {changed:,} 个，另有 {conflicts:,} 个标记冲突保留原判。这不是独立验证。")
+            if data.get("neighborhood_version") == "neighborhood-v1":
+                local = get("neighborhood_changes")
+                if local > changed:
+                    raise ValueError("Inconsistent neighborhood review counts")
+                line += tr(f" Review: {changed:,} changes including {local:,} by neighborhood; {conflicts:,} conflicts kept. Not independent validation.",
+                           f" 复核调整 {changed:,} 个，其中邻域复核 {local:,} 个；{conflicts:,} 个冲突保留原判。不是独立验证。")
+            else:
+                line += tr(f" Five partitions: {changed:,} changes; {conflicts:,} marker conflicts kept. Not independent validation.",
+                           f" 五次分群复核调整 {changed:,} 个，另有 {conflicts:,} 个标记冲突保留原判。这不是独立验证。")
         if "label_comparison" in data and data["label_comparison"] != {"status": "skipped"}:
             note = agreement_note(data, tr)
             if not note:

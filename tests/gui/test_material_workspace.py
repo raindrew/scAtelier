@@ -253,6 +253,8 @@ def test_qc_preview_and_reopened_review_are_distinct(material_window, monkeypatc
 
 
 @pytest.mark.parametrize(("key", "name", "table"), [
+    ("s02_qc", "qc_lineage_retention.csv",
+     "sample,rna_proxy,cells,mt_loss_pct,library_mt_loss_pct,adaptive_mt_only,peer_limit\na,NK,200,8,2,16,17\n"),
     ("s02_qc", "qc_reference_retention.csv",
      "sample,reference,cells,pass_pct,fixed_failed,adaptive_only,boundary_retained\na,DC,100,94,2,4,3\n"),
     ("s03_doublets", "doublet_candidates.csv",
@@ -263,6 +265,8 @@ def test_qc_preview_and_reopened_review_are_distinct(material_window, monkeypatc
      "cell_id,library,hash_tag,review_status,suggestion\nid1,a,doublet,tag_conflict,T\n"),
     ("s10_annotation", "partition_review.csv",
      "cluster,before,after,decision,votes,cell_id\n0,Unknown,T,consensus,4,id1\n"),
+    ("s10_annotation", "partition_review.csv",
+     "cluster,before,after,decision,votes,cell_id,local_label,near_support,wide_support\n0,Unknown,T,neighborhood,2,id1,T,6,14\n"),
 ])
 def test_optional_review_tables_clear_on_rerun(material_window, tmp_path, key, name, table):
     directory = tmp_path / "outputs"

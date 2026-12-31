@@ -238,6 +238,7 @@ class S08ClusteringUMAP(BaseModule):
             adata.uns.setdefault("leiden", {})["scatelier_basis"] = {
                 "cells": cluster_basis(adata, "leiden")["sha256"],
                 "graph": provenance["weighted_graph_sha256"], "resolution": float(leiden_res),
+                **{k: provenance[k] for k in ("representation", "n_pcs", "coordinates_sha256") if k in provenance},
             }
         provenance["partition_sha256"] = _partition_digest(adata.obs["leiden"])
         if progress:

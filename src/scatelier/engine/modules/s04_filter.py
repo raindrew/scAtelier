@@ -235,7 +235,7 @@ class S04FilterCells(BaseModule):
             audit["doublet_candidate"] = adata.obs["doublet_candidate"].array
         for key in ("doublet_watch", "doublet_priority", "doublet_recovered", "scrublet_call", "doublet_refit_call",
                     "doublet_mix_call", "doublet_coex_call", "qc_mt_kept", "qc_mt_limit", "qc_mt_candidate",
-                    "qc_pair_max"):
+                    "qc_pair_max", "qc_lineage_proxy", "qc_lineage_candidate"):
             if key in adata.obs:
                 audit[key] = adata.obs[key].array
         if "qc_rna_review" in adata.obs:

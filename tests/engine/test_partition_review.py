@@ -27,6 +27,12 @@ def test_compare_by_cell_includes_mixed_conflicts_and_rejects_partial_sets(tmp_p
     r = compare(paths)
     assert r["before"] == dict(variable_cells=1, conflicting_cells=1, ever_unknown=1, unknown_calls=1)
     assert not any(r["after"].values())
+    with pytest.raises(ValueError):
+        compare(paths, neighborhood=True)
+    for i, path in enumerate(paths):
+        path.write_text("cell_id,before,before_local,after\na,T," + ("NK" if i else "T") + ",NK\nb,T,T,T\n")
+    result = compare(paths, neighborhood=True)
+    assert result["before_local"]["variable_cells"] == 1 and not any(result["after"].values())
     for rows in ["a,T,T", "a,T,T\na,NK,T", "b,T,T\na,,T"]:
         paths[-1].write_text("cell_id,before,after\n" + rows)
         with pytest.raises(ValueError):
@@ -127,12 +133,20 @@ def test_only_intact_partition_can_be_reused(monkeypatch):
     result = partition_review(data, markers, audit, details)
     assert seen == [(seed, .5 * factor) for seed, factor in TRIALS]
     assert result.index.equals(data.obs_names) and data.obs.leiden.eq("0").all()
+
+    def fail(*args):
+        raise MemoryError("No room for neighbors")
+
+    monkeypatch.setattr("scatelier.engine.shared.neighborhood_review.evidence", fail)
+    recovered = partition_review(data, markers, audit, details)
+    assert recovered.attrs["neighborhood_failed"]
+    pd.testing.assert_frame_equal(recovered, result)
     data.obsp["connectivities"].data[0] = .5
     assert partition_review(data, markers, audit, details) is None
     data.obsp["connectivities"].data[0] = 1
     data.obs["leiden"] = "1"
     assert partition_review(data, markers, audit, details) is None
-    assert len(seen) == 5
+    assert len(seen) == 10
 
 
 def test_evidence_and_methods_count_conflicts_separately():
@@ -143,6 +157,12 @@ def test_evidence_and_methods_count_conflicts_separately():
     assert step_line(step, info)
     assert "13/37/71/101/137" in render_methods(snap, {}, lang="en")
     assert "标记冲突" in render_methods(snap, {}, lang="zh")
+    info.update(neighborhood_version="neighborhood-v1", neighborhood_changes=1)
+    assert step_line(step, info)
+    assert "4/12" in render_methods(snap, {}, lang="en")
+    assert "邻域复核" in render_methods(snap, {}, lang="zh")
+    with pytest.raises(ValueError):
+        step_line(step, {**info, "neighborhood_changes": 2})
     for bad in (dict(partition_changes=3), dict(partition_conflicts=2)):
         with pytest.raises(ValueError):
             step_line(step, {**info, **bad})

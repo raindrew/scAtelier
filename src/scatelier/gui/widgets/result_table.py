@@ -132,7 +132,7 @@ class ResultModel(QAbstractTableModel):
                 return t("Detected markers") + "\n" + "\n".join(hits)
         if key == "decision":
             return t({"revised": "Revised", "conflict": "Conflict: kept", "supported": "Supported",
-                      "consensus": "Consensus",
+                      "consensus": "Consensus", "neighborhood": "Neighborhood support",
                       "review": "Disagreement: kept", "kept": "Unchanged",
                       "limited_panel": "Insufficient panel", "isolated": "Isolated: kept",
                       "cluster_only": "Cluster only", "unchanged": "Not reviewed"}.get(value, value))
@@ -172,7 +172,8 @@ class ResultModel(QAbstractTableModel):
         if role == Qt.DisplayRole and key in {"logfoldchanges", "pvals_adj", "scores", "best_score", "margin", "pass_pct",
                                                "celltypist_confidence", "celltypist_subtype_score", "myeloid_score",
                                                "sorted_margin", "atlas_margin", "state_margin", "doublet_coex_pct",
-                                               "doublet_refit_min", "doublet_mix_pct",
+                                               "doublet_refit_min", "doublet_mix_pct", "mt_loss_pct",
+                                               "library_mt_loss_pct", "peer_limit",
                                                "pair_max", "doublet_score", "doublet_cross_score", "doublet_sim_pct"}:
             try:
                 number = float(value)
@@ -267,7 +268,8 @@ class ResultTable(QTableView):
             return False
         if module == "s02_qc":
             files = artifacts.get("tables") or []
-            allowed = {"qc_reference_retention.csv": "QC by reference"}
+            allowed = {"qc_reference_retention.csv": "QC by reference",
+                       "qc_lineage_retention.csv": "QC by RNA signal"}
         elif module == "s03_doublets":
             files = artifacts.get("tables") or []
             allowed = {"doublet_candidates.csv": "Review candidates"}
@@ -312,7 +314,11 @@ class ResultTable(QTableView):
             return False
         path = self.sources[filename]
         detail = filename in {"celltypist_evidence.csv", "atypical_pairs.csv", "rare_review.csv", "dc2_review.csv"}
-        if filename == "qc_reference_retention.csv":
+        if filename == "qc_lineage_retention.csv":
+            fields = [("sample", "Sample"), ("rna_proxy", "RNA signal"), ("cells", "Cells"),
+                      ("mt_loss_pct", "MT-only loss (%)"), ("library_mt_loss_pct", "Library loss (%)"),
+                      ("adaptive_mt_only", "MT-only exclusions"), ("peer_limit", "Review limit (%)")]
+        elif filename == "qc_reference_retention.csv":
             fields = [("sample", "Sample"), ("reference", "Reference group"), ("cells", "Cells"),
                       ("pass_pct", "Pass (%)"), ("pass_low_pct", "95% interval (%)"), ("fixed_failed", "Fixed exclusions"),
                       ("gene_floor_only", "Gene floor only"), ("adaptive_only", "Adaptive only"),
@@ -367,7 +373,9 @@ class ResultTable(QTableView):
                       ("hash_tag", "Hash tag"), ("pair_max", "Max pair score")]
         elif filename == "partition_review.csv":
             fields = [("cluster", "Cluster"), ("before", "Before"), ("after", "After"),
-                      ("decision", "Evidence"), ("votes", "Support / 5"), ("cell_id", "Cell ID")]
+                      ("decision", "Evidence"), ("votes", "Support / 5"), ("cell_id", "Cell ID"),
+                      ("local_label", "RNA signal"), ("near_support", "Neighbors / 12"),
+                      ("wide_support", "Neighbors / 30")]
         elif filename == "lineage_review.csv":
             fields = [("cluster", "Cluster"), ("initial", "Before"), ("final", "After"),
                       ("decision", "Evidence"), ("cell_id", "Cell ID")]
@@ -404,7 +412,7 @@ class ResultTable(QTableView):
         self.empty.setVisible(not model.rows)
         fit = detail or filename in {"subtype_pairs.csv", "qc_reference_retention.csv", "doublet_candidates.csv",
                                      "cell_filter_decisions.csv", "stable_review.csv", "stable_composition.csv",
-                                     "partition_review.csv"}
+                                     "partition_review.csv", "qc_lineage_retention.csv"}
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents if fit else QHeaderView.Stretch)
         if not detail:
             self.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)

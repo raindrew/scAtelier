@@ -16,7 +16,7 @@ PAIR_LIMIT = .10
 K = 15
 
 
-def review_mask(data, batch_key):
+def review_mask(data, batch_key, *, max_mt=15):
     """Consider only MT-only adaptive exclusions inside the fixed limits."""
     qc = data.uns.get("scatelier_qc", {})
     obs = data.obs
@@ -29,7 +29,7 @@ def review_mask(data, batch_key):
     genes = obs.n_genes_by_counts
     mt = obs.pct_counts_mt
     mask = (obs.qc_adaptive_only & ~obs.qc_pass & obs.qc_reason.eq("pct_counts_mt")
-            & mt.le(15) & genes.ge(500) & genes.ge(.35 * counts)
+            & mt.le(max_mt) & genes.ge(500) & genes.ge(.35 * counts)
             & (counts * (1 - mt / 100)).ge(750))
     if "pct_counts_hb" in obs:
         mask &= obs.pct_counts_hb.le(20)
