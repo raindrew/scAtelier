@@ -225,7 +225,10 @@ def _analysis_notes(module, info):
             n=info.get("retained_mixture", 0), k=info.get("excluded_mixture", 0)))
     if module == "s04_filter" and info.get("excluded_candidates"):
         lines.append(t("Includes {n:,} review candidates.").format(n=info["excluded_candidates"]))
-    if module == "s04_filter" and info.get("boundary_version"):
+    if module == "s04_filter" and info.get("graph_guard_status") == "accepted":
+        lines.append(t("Graph checks passed · {n:,} restored · {k:,} removed.").format(
+            n=info["boundary_retained"], k=info["boundary_removed"]))
+    elif module == "s04_filter" and info.get("boundary_version") and not info.get("graph_guard_status"):
         lines.append(t("Retest: {n:,} MT exclusions retained · {k:,} additional candidates removed.").format(
             n=info.get("boundary_retained", 0), k=info.get("boundary_removed", 0)))
     if module == "s02_qc" and info.get("qc_rna_review"):

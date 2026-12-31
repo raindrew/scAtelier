@@ -180,7 +180,10 @@ def review_project(context, *, design_notes=None):
         left = int(filt["n_after"])
         notes.append(_tr(f"Filter retained {left:,} cells. Check the exclusion log.", f"过滤实际保留 {left:,} 个细胞，可核对逐细胞排除记录。"))
     untested = max(0, int(doublets.get("untested_cells", 0)) - int(doublets.get("qc_excluded", 0)))
-    if filt.get("boundary_version") in ("boundary-v1", "boundary-v2"):
+    if filt.get("graph_guard_status") in ("blocked", "unavailable"):
+        notes.append(_tr("The graph check did not approve any changes. The default filter was used.",
+                         "建图复核未批准改动，仍采用默认过滤。"))
+    elif filt.get("boundary_version") in ("boundary-v1", "boundary-v2"):
         notes.append(_tr("Experimental retest: compare retention by type and doublet evidence by library on a separate branch.",
                          "已用试验性复测。请在独立分支按细胞类型对比保留率、按文库检查双细胞证据。"))
     if qc.get("qc_mt_kept"):

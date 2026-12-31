@@ -1,5 +1,7 @@
 """S04: Apply reviewed QC recommendations and record every exclusion."""
 
+import json
+from pathlib import Path
 from typing import Any
 
 import anndata
@@ -10,7 +12,7 @@ from scatelier.engine.base import BaseModule, StepResult
 from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
-from scatelier.engine.shared import doublet_review
+from scatelier.engine.shared import doublet_review, refilter_guard
 from scatelier.engine.shared.qc import count_source, gene_symbols
 from scatelier.engine.shared.i18n import t
 from scatelier.engine.shared.utils import ensure_dir
@@ -165,6 +167,8 @@ class S04FilterCells(BaseModule):
                 warnings.append("Some cells have no doublet prediction and were retained without doublet filtering.")
 
         boundary = None
+        guard = None
+        preview_cells = None
         changes = {}
         if params.get("boundary_review"):
             from scatelier.engine.shared.boundary_filter import boundary_filter, VERSION
@@ -179,6 +183,20 @@ class S04FilterCells(BaseModule):
                 return StepResult.fail([t("Boundary retesting failed. Rerun adaptive QC and automatic doublet detection.")])
             admitted = boundary.boundary_retained.to_numpy()
             removed_tail = boundary.boundary_removed.to_numpy()
+            if admitted.any():
+                if progress:
+                    progress.step_progress(35, t("Checking graph stability before applying the retest..."))
+                guard, preview_cells = refilter_guard.assess(adata, keep, (keep | admitted) & ~removed_tail, progress)
+                boundary["proposed_admission"] = admitted.copy()
+                boundary["proposed_removal"] = removed_tail.copy()
+                if guard["status"] != "accepted":
+                    boundary["boundary_retained"] = False
+                    boundary["boundary_removed"] = False
+                    admitted = boundary.boundary_retained.to_numpy()
+                    removed_tail = boundary.boundary_removed.to_numpy()
+                    warnings.append(t("Graph preview unavailable. Default filtering retained.")
+                                    if guard["status"] == "unavailable" else
+                                    t("Graph stability criteria not met. Default filtering retained."))
             keep = (keep | admitted) & ~removed_tail
             reasons[admitted] = "boundary_retained"
             reasons[removed_tail] = "boundary_doublet"
@@ -187,7 +205,11 @@ class S04FilterCells(BaseModule):
             changes = dict(boundary_version=VERSION, boundary_retained=int(admitted.sum()),
                            boundary_removed=int(removed_tail.sum()),
                            boundary_tested=int(boundary.boundary_score.notna().sum()))
-            warnings.append(t("Experimental filter: compare a separate branch. A low retest score does not confirm a singlet."))
+            if guard is not None:
+                changes.update(graph_guard=guard["version"], graph_guard_status=guard["status"],
+                               proposed_admissions=guard["admissions"], proposed_removals=guard["removals"])
+            if admitted.any():
+                warnings.append(t("Experimental filter: compare a separate branch. A low retest score does not confirm a singlet."))
         if not keep.any():
             return StepResult.fail(["All cells would be removed. Review the QC recommendations or relax the manual thresholds."])
         filtered = adata[keep, :].copy()
@@ -197,9 +219,7 @@ class S04FilterCells(BaseModule):
             matrix, _ = count_source(filtered)
         except ValueError as exc:
             return StepResult.fail([str(exc)])
-        gene_keep = np.asarray((matrix > 0).sum(axis=0)).ravel() >= min_cells
-        if config.get("remove_mt_genes", False) and "mt" in filtered.var:
-            gene_keep &= ~filtered.var["mt"].to_numpy(dtype=bool)
+        gene_keep = refilter_guard.gene_mask(filtered, matrix, config)
         if not gene_keep.any():
             return StepResult.fail(["All genes would be removed. Reduce Min Cells per Gene in QC."])
         removed = filtered.var_names[~gene_keep].astype(str)
@@ -222,11 +242,19 @@ class S04FilterCells(BaseModule):
             except (KeyError, ValueError, RuntimeError, ArithmeticError, MemoryError, np.linalg.LinAlgError):
                 warnings.append(t("MT projection unavailable; original analysis retained."))
         directory = ensure_dir(f"{output_dir}/01-qc")
+        tables = ["cell_filter_decisions.csv", "QC-Quantiles.txt"]
+        if guard is not None:
+            (Path(directory) / "graph_guard.json").write_text(json.dumps(guard, indent=2), encoding="utf-8")
+            tables.append("graph_guard.json")
+            if preview_cells is not None:
+                preview_cells.to_csv(Path(directory) / "graph_guard_cells.csv")
+                tables.append("graph_guard_cells.csv")
         audit = pd.DataFrame({"retained": keep, "reason": reasons}, index=adata.obs_names.rename("cell_id"))
         if boundary is not None:
             for col in boundary:
                 audit[col] = boundary[col].array
-                filtered.obs[col] = boundary.loc[filtered.obs_names, col].array
+                if not col.startswith("proposed_"):
+                    filtered.obs[col] = boundary.loc[filtered.obs_names, col].array
         if "doublet_status" in adata.obs:
             audit["doublet_status"] = adata.obs["doublet_status"].to_numpy()
         if label_col is not None:
@@ -275,7 +303,7 @@ class S04FilterCells(BaseModule):
                 "rna_review_retained": int(filtered.obs["qc_rna_review"].sum()) if "qc_rna_review" in filtered.obs else 0,
                 "excluded_doublets": adata.n_obs - excluded_qc - filtered.n_obs,
                 "pct_retained": round(pct, 1), "n_genes_after": filtered.n_vars,
-                "tables": ["cell_filter_decisions.csv", "QC-Quantiles.txt"],
+                "tables": tables,
             },
             warnings=warnings,
         )

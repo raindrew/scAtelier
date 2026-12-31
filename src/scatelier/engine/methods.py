@@ -241,6 +241,14 @@ def render_methods(snapshot, installed, *, lang):
                 lines.append(tr(
                     "Extension: RNA peer candidates could instead enter with held-out maximum <0.15. In expanded libraries, the gene threshold could drop to the 90th percentile only with pair score ≥0.80 and co-expression percentile ≥98.",
                     "扩展条件：RNA 同组候选可改用留出最高分 <0.15 进入复测。在扩展文库中，仅当配对分 ≥0.80 且共表达百分位 ≥98 时，基因数要求可放宽至第 90 百分位。"))
+            if filt.get("graph_guard") == "refilter-guard-v1":
+                a, b = nums(filt, "proposed_admissions", "proposed_removals")
+                status = _choice(filt.get("graph_guard_status"), ("accepted", "blocked", "unavailable"))
+                state = {"accepted": "通过并应用", "blocked": "未通过，沿用默认过滤",
+                         "unavailable": "无法复核，沿用默认过滤"}.get(status, "?")
+                lines.append(tr(
+                    f"refilter-guard-v1: proposed {a} admissions and {b} removals. Graph review: {status}. Only accepted proposals were applied. The protocol requires seven neighbor/seed settings, independently refitted PCA and Leiden (resolution 0.5), with pooled and per-library checks. Preview labels are not validated.",
+                    f"refilter-guard-v1：拟补回 {a} 个，拟移除 {b} 个。建图复核：{state}。RNA 配对预演分别重算主成分，采用七组邻居数与随机种子、Leiden 分辨率 0.5，核对总体和各文库。预演标签不是真值。"))
         if filt.get("filter_doublets") is False:
             lines.append(tr("Doublet filtering was disabled.", "未按双细胞预测过滤。"))
         elif filt.get("filter_recovered") is False:

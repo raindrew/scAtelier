@@ -1,21 +1,19 @@
-"""Compare per-cell annotation calls across runs on one fixed set of cells."""
+"""Compare per-cell annotation calls on a fixed set, optionally paired with a second filter."""
 
 import argparse
 import json
-from itertools import combinations
 from pathlib import Path
 
 import pandas as pd
 
+from scatelier.engine.shared.refilter_guard import metrics
 from scatelier.engine.shared.samples import cell_table_header
 
 
-def compare(paths, *, neighborhood=False):
-    """Only report aggregate counts. Never intersect away missing cells."""
+def _read(paths, start):
     if len(paths) < 2 or len(set(Path(p).resolve() for p in paths)) != len(paths):
         raise ValueError("Supply separate partition_review.csv files from two or more runs.")
     calls = []
-    start = "before_local" if neighborhood else "before"
     for path in paths:
         cell_table_header(path)
         df = pd.read_csv(path, usecols=["cell_id", start, "after"], dtype=str, keep_default_na=False)
@@ -25,20 +23,35 @@ def compare(paths, *, neighborhood=False):
         if calls and len(calls[0].index.symmetric_difference(df.index)):
             raise ValueError("Cell sets differ. Evaluate retention separately before comparing partitions.")
         calls.append(df)
-    report = {"cells": len(calls[0]), "runs": len(calls)}
-    for key in (start, "after"):
-        labels = pd.concat([df[key] for df in calls], axis=1, ignore_index=True)
-        missing = labels.eq("Unknown")
-        # A third abstention must not hide two incompatible assigned labels.
-        different = pd.Series(False, index=labels.index)
-        conflicts = different.copy()
-        for a, b in combinations(labels.columns, 2):
-            split = labels[a].ne(labels[b])
-            different |= split
-            conflicts |= split & ~missing[a] & ~missing[b]
-        report[key] = dict(variable_cells=int(different.sum()), conflicting_cells=int(conflicts.sum()),
-                           ever_unknown=int(missing.any(axis=1).sum()), unknown_calls=int(missing.sum().sum()))
+    return {key: pd.concat([df[key] for df in calls], axis=1, ignore_index=True) for key in (start, "after")}
+
+
+def _summary(frames):
+    report = {"cells": len(frames["after"]), "runs": frames["after"].shape[1]}
+    for key, labels in frames.items():
+        counts = metrics(labels)
+        report[key] = dict(variable_cells=counts["variable"], conflicting_cells=counts["conflicts"],
+                           ever_unknown=counts["ever_unknown"], unknown_calls=counts["unknown"])
     return report
+
+
+def compare(paths, *, neighborhood=False, filtered=None):
+    """Keep the complete denominators even when comparing shared IDs across filters."""
+    start = "before_local" if neighborhood else "before"
+    original = _read(paths, start)
+    if filtered is None:
+        return _summary(original)
+    if len(filtered) != len(paths) or {Path(p).resolve() for p in paths} & {Path(p).resolve() for p in filtered}:
+        raise ValueError("Supply distinct runs in the same order and number for each filter.")
+    revised = _read(filtered, start)
+    a, b = original["after"].index, revised["after"].index
+    common = a.intersection(b)
+    if common.empty:
+        raise ValueError("No shared cells across filters.")
+    return dict(original=_summary(original), filtered=_summary(revised),
+                added=len(b)-len(common), removed=len(a)-len(common),
+                shared_original=_summary({k: v.loc[common] for k, v in original.items()}),
+                shared_filtered=_summary({k: v.loc[common] for k, v in revised.items()}))
 
 
 if __name__ == "__main__":
@@ -46,5 +59,7 @@ if __name__ == "__main__":
     parser.add_argument("--neighborhood", action="store_true",
                         help="Compare the five-partition result with the final neighborhood review.")
     parser.add_argument("tables", type=Path, nargs="+", help="One partition_review.csv per seed")
+    parser.add_argument("--filtered", type=Path, nargs="+",
+                        help="Second filter on the same input, same graph settings and order")
     args = parser.parse_args()
-    print(json.dumps(compare(args.tables, neighborhood=args.neighborhood), indent=2))
+    print(json.dumps(compare(args.tables, neighborhood=args.neighborhood, filtered=args.filtered), indent=2))

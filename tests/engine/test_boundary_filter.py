@@ -4,9 +4,11 @@ import pandas as pd
 import pytest
 from scipy import sparse
 
+from scatelier.engine.methods import render_methods
 from scatelier.engine.modules.s04_filter import S04FilterCells
 from scatelier.engine.research_evidence import step_line
 from scatelier.engine.shared import boundary_filter as bf
+from scatelier.engine.shared import refilter_guard as guard
 from scatelier.engine.shared.annotation_state import cluster_basis
 
 
@@ -46,6 +48,8 @@ def test_boundary_is_opt_in_and_primary_calls_survive(capture, monkeypatch, tmp_
         return np.array([.03]), .05
 
     monkeypatch.setattr(bf, "_retest", fake)
+    monkeypatch.setattr(guard, "preview", lambda a, counts, keep, progress: pd.DataFrame(
+        "T Cells", index=a.obs_names[keep], columns=[str(k) for k, _ in guard.PROBES]))
     assert bf.has_boundary_pair(capture, "sample", capture.uns["scatelier_doublets"]["sample_summary"])
     obs = capture.obs.copy()
     run = S04FilterCells().run
@@ -62,9 +66,47 @@ def test_boundary_is_opt_in_and_primary_calls_survive(capture, monkeypatch, tmp_
     assert audit.boundary_removed.sum() == 1 and audit.boundary_retained.sum() == 1
     assert audit.reason.iloc[0] == "boundary_doublet" and audit.reason.iloc[-1] == "boundary_retained"
     assert result.artifacts["excluded_qc"] == result.artifacts["untested_qc"] == 0
+    assert result.artifacts["graph_guard_status"] == "accepted"
+    preview = pd.read_csv(tmp_path/"01-qc"/"graph_guard_cells.csv", index_col=0)
+    assert pd.isna(preview.loc[0, "proposed_k9"]) and pd.isna(preview.loc[1000, "before_k9"])
+    assert preview.loc[1, "before_k9"] == preview.loc[1, "proposed_k9"] == "T Cells"
+    assert "proposed_admission" not in o
     assert step_line("s04_filter", result.artifacts)
     with pytest.raises(ValueError):
         step_line("s04_filter", dict(result.artifacts, boundary_removed=0))
+
+
+@pytest.mark.parametrize("status", ["blocked", "unavailable"])
+def test_graph_abstention_keeps_both_sides_and_primary_evidence(capture, monkeypatch, tmp_path, status):
+    monkeypatch.setattr(bf, "_retest", lambda *args: (np.array([.03]), .05))
+
+    def variable(a, counts, keep, progress):
+        f = pd.DataFrame("T Cells", index=a.obs_names[keep], columns=[str(k) for k, _ in guard.PROBES])
+        if keep[-1]:
+            f.iloc[1, 0] = "Unknown"
+        return f
+
+    if status == "blocked":
+        monkeypatch.setattr(guard, "preview", variable)
+    # Without the mock, three genes cannot support a PCA preview.
+    result = S04FilterCells().run(capture, {"boundary_review": True}, str(tmp_path))
+    assert result.success, result.errors
+    assert result.adata.obs_names.equals(capture.obs_names[:-1])
+    audit = pd.read_csv(tmp_path/"01-qc"/"cell_filter_decisions.csv")
+    assert not audit.boundary_removed.any() and not audit.boundary_retained.any()
+    assert audit.proposed_removal.iloc[0] and audit.proposed_admission.iloc[-1]
+    assert (tmp_path/"01-qc"/"graph_guard_cells.csv").exists() == (status == "blocked")
+    info = result.artifacts
+    assert info["graph_guard_status"] == status and info["excluded_qc"] == info["untested_qc"] == 1
+    assert info["excluded_doublets"] == 0 and info["boundary_removed"] == info["boundary_retained"] == 0
+    assert step_line("s04_filter", info)
+    for overrides in (dict(graph_guard_status="accepted"), dict(proposed_admissions=2),
+                      dict(proposed_removals=0), dict(graph_guard="unknown")):
+        with pytest.raises(ValueError):
+            step_line("s04_filter", dict(info, **overrides))
+    snapshot = dict(step_results={"s04_filter": dict(status="success", artifacts=info)}, completed_steps=["s04_filter"])
+    assert status in render_methods(snapshot, {}, lang="en")
+    assert "沿用默认过滤" in render_methods(snapshot, {}, lang="zh")
 
 
 @pytest.mark.parametrize("reason", ["high_score", "other_library", "fallback", "weak", "too_many",

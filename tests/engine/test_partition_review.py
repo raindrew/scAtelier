@@ -39,6 +39,22 @@ def test_compare_by_cell_includes_mixed_conflicts_and_rejects_partial_sets(tmp_p
             compare(paths)
 
 
+def test_second_filter_reports_entire_sets_and_shared_denominators(tmp_path):
+    compare = runpy.run_path(str(Path(__file__).parents[2]/"scripts/check_partition_stability.py"))["compare"]
+    paths = [tmp_path/f"seed{i}.csv" for i in range(4)]
+    for path, rows in zip(paths, ["a,T,T\nb,T,T", "b,T,NK\na,T,T", "c,T,T\na,T,T", "a,T,Unknown\nc,T,T"]):
+        path.write_text("cell_id,before,after\n" + rows)
+    report = compare(paths[:2], filtered=paths[2:])
+    assert report["added"] == report["removed"] == report["shared_original"]["cells"] == 1
+    assert report["original"]["after"]["conflicting_cells"] == 1
+    assert report["shared_original"]["after"]["conflicting_cells"] == 0
+    assert report["shared_filtered"]["after"]["ever_unknown"] == 1
+    with pytest.raises(ValueError):
+        compare(paths[:2], filtered=paths[:2])
+    with pytest.raises(ValueError):
+        compare(paths[:2], filtered=paths[2:3])
+
+
 def case(genes, votes, pair=(T, NK), label=U, decision="cluster_only", missing=()):
     panel = list(dict.fromkeys(g for group in markers.values() for g in group if g not in missing))
     x = np.array([[float(g in genes.split()) for g in panel]])
