@@ -69,20 +69,25 @@ Kang lupus blood and mouse Smart-seq2 spleen and pancreas](STABLE_REVIEW.md).
 As in the previous check, skip droplet detection for the atlas subset and
 plate inputs. No protein, receptor or hash labels in prediction.
 
-Run through S08 once per input, reuse each fixed graph and the five trial
-votes. For each probe rerun two-iteration Leiden and multi-tissue scoring
-before and after review. Same cells in both arms, baseline is the call
-immediately before partition review. Probes are (seed, resolution).
-Both sets informed safeguards. The second exposed 16 initially matching
-monocyte calls revised to macrophages. That regression led to preserving
-assigned myeloid calls. Neither set is an independent accuracy test.
+Run through S08 once per input. On the same graph rerun two-iteration
+Leiden and multi-tissue scoring at each (seed, resolution). As in the
+app, recompute the five trial votes for each distinct resolution.
+Compare the same cells immediately before and after review.
+Development with the first two sets (initially with fixed trial votes)
+exposed 16 matching monocyte calls revised to macrophages; this led to
+preserving assigned myeloid labels. The third set uses new probes after
+locking the rule, not new biological samples.
 
 | Probes | Variable cells | Conflicting known cells | Ever Unknown | Unknown calls / 780,705 |
 | --- | ---: | ---: | ---: | ---: |
 | 0, 42, 109 at 0.5 | 13,483 → 13,099 | 2,965 → 2,909 | 16,204 → 15,876 | 31,270 → 30,942 |
-| (211, .425), (503, .5), (997, .575) | 22,661 → 21,931 | 8,566 → 8,547 | 19,418 → 18,696 | 32,896 → 32,174 |
+| (211, .425), (503, .5), (997, .575) | 22,661 → 22,173 | 8,566 → 8,552 | 19,418 → 18,807 | 32,896 → 32,155 |
+| (1277, .45), (1531, .5), (1877, .55) | 20,349 → 19,260 | 8,225 → 8,180 | 18,356 → 17,311 | 30,232 → 29,100 |
 
-- Variable cells fell on 9 inputs and were unchanged on 16 in each set.
+- Variable cells fell on 9, 7 and 7 inputs respectively; the rest tied.
+  NSCLC contributed 904 of 1,089 fewer variable cells in the third set.
+  Holding trial votes fixed around 0.5 instead produces 21,931 and 19,229
+  variable cells in sets two and three. That is a different experiment.
   First set: Po2C5, Po2C6 and TALL9 used in development, 3,528 → 3,333;
   17 other inputs, 4,426 → 4,245; five stress inputs (Po1C3, Po2C4,
   Po3C1, TALL6, TALL7), 5,529 → 5,521. The stress inputs exposed a
@@ -93,19 +98,23 @@ assigned myeloid calls. Neither set is an independent accuracy test.
   truth. Among 22,097 retained protein-positive cells, first-set matches
   across 66,291 calls: 61,846 → 61,965; known mismatches 3,645 → 3,634.
   Monocyte matches rose by 85 but mismatches also rose by 3.
-  Second set: 61,680 → 61,952 matches and **3,399 → 3,402 mismatches**.
-  Five unknowns became mismatches, two mismatches became matches.
-  No initially matching protein or receptor calls were lost in either set.
-  For 2,811 paired receptor positives, matches 7,962 → 7,963 of 8,433
-  in each set. Repeated calls are not independent replicates.
+  Second set: 61,680 → 61,962 matches and **3,399 → 3,402 mismatches**.
+  Third set: 62,170 → 62,251 matches and 3,517 → 3,505 mismatches.
+  The same NK proxy shifted to T in sets two and three. An additional
+  veto for ties in detected T vs NK panel hits with a single T anchor
+  would also lose 2, 6 and 4 T matches, respectively. No rule was added
+  for that cell. For 2,811 paired receptor positives, matches out of
+  8,433 calls were 7,962 → 7,963, 7,962 → 7,964 and 7,249 → 7,923.
+  Repeated calls are not independent replicates.
 - Additional check outside the 25: three [HLCA](DECISION_REVIEW.md)
   subsets (Misharin/Budinger, Krasnow, Lafyatis/Rojas) and the artificial
   B/monocyte pool. Skip droplet detection. 56,990 inputs, 55,838 retained.
-  Variable cells 4,980 → 4,978 and 1,727 → 1,726. Negligible transfer;
+  With fixed trial votes: 4,980 → 4,978 and 1,727 → 1,726. Negligible transfer;
   do not treat RNA-derived study labels as independent truth.
-- 默认名单不变。两组扰动中各有 9 份输入变动减少、16 份不变；重新建图的改善
-  很小。第二组蛋白对照中，5 次未定补判不匹配，纠正 2 次旧判，净增 3 次不匹配。
-  两组均参与了问题定位，不能当作盲测。补充肺图谱和混合对照的改善很小。
+- 默认名单不变。按实际分辨率重算投票，三组分别有 9、7、7 份输入变动减少，
+  其余持平。第二组蛋白对照中净增 3 次不匹配，第二、三组均有同一个 NK 代理
+  细胞改判为 T。前两组参与了问题定位；第三组是新扰动，不是新样本。重新建图
+  和补充肺图谱、混合对照的改善很小。
 
 ## Experimental filter / 试验性过滤
 

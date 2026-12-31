@@ -46,6 +46,7 @@ def test_boundary_is_opt_in_and_primary_calls_survive(capture, monkeypatch, tmp_
         return np.array([.03]), .05
 
     monkeypatch.setattr(bf, "_retest", fake)
+    assert bf.has_boundary_pair(capture, "sample", capture.uns["scatelier_doublets"]["sample_summary"])
     obs = capture.obs.copy()
     run = S04FilterCells().run
     initial = run(capture, {}, str(tmp_path))
@@ -94,6 +95,7 @@ def test_no_unilateral_change(capture, reason, monkeypatch):
         return np.array([.05]), .05
 
     monkeypatch.setattr(bf, "_retest", fake)
+    assert bf.has_boundary_pair(capture, "sample", stats) == (reason == "high_score")
     result = bf.boundary_filter(capture, o.qc_pass.to_numpy())
     assert not result.boundary_retained.any() and not result.boundary_removed.any()
 

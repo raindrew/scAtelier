@@ -14,6 +14,7 @@ from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
 from scatelier.engine.shared import coexpression, doublet_review, profile_mixture
 from scatelier.engine.shared.annotation_state import cluster_basis
+from scatelier.engine.shared.boundary_filter import has_boundary_pair
 from scatelier.engine.shared.qc import count_source
 from scatelier.engine.shared.doublet_review import cross_scores, fallback_calls, refit_candidates, review_tiers
 from scatelier.engine.shared.i18n import t
@@ -389,7 +390,7 @@ class S03DoubletDetection(BaseModule):
                       "doublet_recovered": int(rescued.sum()), "doublet_watch": int(watch.sum()),
                       "doublet_candidates": int(candidates.sum())}
         ready = bool(manual_threshold == 0 and candidates.any() and np.isfinite(pair_max).any()
-                     and "qc_mt_candidate" in adata.obs and adata.obs_names.is_unique)
+                     and adata.obs_names.is_unique and has_boundary_pair(adata, batch_key, table))
         adata.uns["scatelier_doublets"] = {
             **cross_info,
             "boundary_ready": ready,
