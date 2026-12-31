@@ -151,6 +151,7 @@ def _summary(step, info, params):
                        "{n_markers:,} 条群与基因的匹配记录涉及 {unique_markers:,} 个不同基因。"
                        "请对照各群表达，这不是供体层面的组间差异检验。").format(**info)
     if step == "s10_annotation" and counts("n_cell_types", "unassigned_cells"):
+        from .label_agreement import agreement_note
         method = info.get("method", params.get("method"))
         source = _tr("Annotation", "注释")
         if method in ("score_cluster", "score_cell"):
@@ -162,6 +163,8 @@ def _summary(step, info, params):
         text = _tr("{n_cell_types:,} labels excluding Unknown; {unassigned_cells:,} cells unassigned.",
                    "{n_cell_types:,} 种标签（不含 Unknown），{unassigned_cells:,} 个细胞未分配。")
         lines = [source + " · " + text.format(**info)]
+        if comparison := agreement_note(info, _tr):
+            lines.append(comparison)
         if counts("unassigned_subtypes"):
             n = info["unassigned_subtypes"]
             lines.append(_tr(f"Unassigned subtypes: {n:,}. Do not add this to the broad count.",

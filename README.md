@@ -95,6 +95,12 @@ project questions the model selects relevant checks, not values. The app
 shows the numbers from current records separately. External totals you type
 and their calculations are shared if you request an explanation with `/ask`.
 [Evidence and limits](docs/RESEARCH_EVIDENCE.md)
+
+Ask **“Can I validate my annotation with the same markers?”** for a local
+check. With an independent `reference_label` column, annotation reports
+reference coverage and exact matches, not validated accuracy.
+[Independent labels and research questions](docs/LABEL_AND_CLAIM_REVIEW.md)
+
 Review any proposed steps and settings before confirming.
 [Assistant workflow](docs/ASSISTANT_RELIABILITY.md) · [Privacy](SECURITY.md)
 

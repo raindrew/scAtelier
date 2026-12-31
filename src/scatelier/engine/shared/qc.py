@@ -7,7 +7,7 @@ import pandas as pd
 from scipy.sparse import issparse
 from scipy.stats import binomtest, median_abs_deviation
 
-REFERENCE_COLUMNS = ("reference_cell_type", "protein_class", "reference_label")
+from .samples import REFERENCE_COLUMNS
 
 
 def count_source(adata):
@@ -54,13 +54,13 @@ def validate_sample_column(adata, params):
 
 def retention_audit(obs, batch_key):
     """Describe QC selection within captures. Never use a downstream prediction."""
-    from .samples import missing_labels
+    from .label_agreement import comparable
 
     columns = [key for key in REFERENCE_COLUMNS if key in obs]
     if len(columns) != 1:
         return pd.DataFrame(), None
     label = obs[columns[0]]
-    known = ~missing_labels(label) & label.astype("string").str.strip().str.casefold().ne("excluded")
+    known = comparable(label)
     if not known.any():
         return pd.DataFrame(), None
     data = obs.loc[known, ["qc_pass", "qc_rna_review", "qc_adaptive_only"]].copy()

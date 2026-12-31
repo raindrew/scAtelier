@@ -111,7 +111,8 @@ types can be lost even when overall agreement is high.
 
 ## Repeat the comparison
 
-Use three CSV files, each with exact cell IDs in the first column. Keep
+Run from the source root with the project installed. Use three CSV files,
+each with exact cell IDs in the first column. Keep
 reference labels out of the analysis. Supply a harmonized `label` and optional
 `group` column in the reference, `retained` (True/False) for every input cell
 in the filter decisions, and harmonized `cell_type` for retained cells.
@@ -127,3 +128,7 @@ python scripts/check_annotation_agreement.py --reference reference.csv \
 The output directory must be new. Inspect `agreement.csv` and `classes.csv`
 for retention, precision, recall, F1, coverage, agreement among retained cells
 and correct calls divided by all eligible input cells.
+The summary also keeps groups without scorable labels. `total_cells` includes
+unscored cells, `input_cells` counts eligible references, and `reference_coverage`
+is their ratio. An undefined rate stays blank, including after complete loss.
+See [same-cell comparisons and limitations](LABEL_AND_CLAIM_REVIEW.md).

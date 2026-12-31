@@ -4,6 +4,20 @@ from pathlib import Path
 
 import pandas as pd
 
+REFERENCE_COLUMNS = ("reference_cell_type", "protein_class", "reference_label")
+
+
+def cell_table_header(filename):
+    """Check the original CSV header before duplicate names get automatic suffixes."""
+    row = pd.read_csv(filename, header=None, nrows=1, dtype=str, keep_default_na=False).iloc[0]
+    names = row.str.strip()
+    if (len(names) < 2 or not names.equals(row) or names.duplicated().any()
+            or names.iloc[1:].eq("").any()):
+        raise ValueError("Expected one cell ID column and distinct named metadata columns.")
+    if names.iloc[0] == "" and "Unnamed: 0" in names.values:
+        raise ValueError("Ambiguous cell ID column.")
+    return names.iloc[0] or "Unnamed: 0"
+
 
 def missing_labels(values):
     """Keep placeholder strings from becoming artificial libraries or replicates."""
@@ -60,8 +74,9 @@ def apply_sample_defaults(data, sample, raw_path=""):
 
 def apply_cell_metadata(data, filename):
     """Join reviewed per-cell metadata by exact cell ID; never by row position."""
-    identifier = pd.read_csv(filename, nrows=0).columns[0]
-    table = pd.read_csv(filename, dtype={identifier: str}, keep_default_na=False).set_index(identifier)
+    identifier = cell_table_header(filename)
+    text_keys = (identifier, *REFERENCE_COLUMNS, "sample", "donor", "donor_id", "patient", "patient_id", "group")
+    table = pd.read_csv(filename, dtype=dict.fromkeys(text_keys, str), keep_default_na=False).set_index(identifier)
     table = table.replace(r"^\s*$", pd.NA, regex=True)
     if not data.obs_names.is_unique or (table.index.str.strip() == "").any():
         raise ValueError("Cell IDs must be nonempty and unique in both the matrix and the metadata.")

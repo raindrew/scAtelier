@@ -331,6 +331,7 @@ def step_line(step, data):
                   "A gene can recur in multiple clusters.",
                   f"群与基因匹配 {hits:,} 条，去重后 {genes:,} 个标记基因。同一基因可在多个群中出现。")
     if step == "s10_annotation":
+        from .shared.label_agreement import agreement_note
         composition = data.get("composition")
         if not isinstance(composition, dict) or get("unassigned_cells") != count(composition.get("Unknown", 0)):
             raise ValueError("Missing composition or conflicting Unknown count")
@@ -343,6 +344,11 @@ def step_line(step, data):
         line = tr(f"Assigned categories: {types:,}. Literal Unknown in label table: {value}. Not an error rate. "
                   "Accuracy requires independent labels on the same cells.",
                   f"已分配标签 {types:,} 种。标签表内 Unknown：{value}。不是错误率。准确率需要同一批细胞的独立标签。")
+        if "label_comparison" in data and data["label_comparison"] != {"status": "skipped"}:
+            note = agreement_note(data, tr)
+            if not note:
+                raise ValueError("Inconsistent reference comparison")
+            line += " " + note
         mixed = data.get("mixed_clusters")
         if isinstance(mixed, list):
             line += tr(f" Mixed clusters: {len(mixed):,}.", f" 混合标签群：{len(mixed):,} 个。")
@@ -379,7 +385,7 @@ def project_lines(context):
                            "reference_clusters", "input_cells"} and (
                         count(metrics[key]) != count(artifacts[key])):
                     raise ValueError("Conflicting sources")
-            for key in ("composition", "mixed_clusters", "input_shape", "output_shape", "cluster_sizes", "gene_scope"):
+            for key in ("composition", "mixed_clusters", "label_comparison", "input_shape", "output_shape", "cluster_sizes", "gene_scope"):
                 if key in metrics and key in artifacts and metrics[key] != artifacts[key]:
                     raise ValueError("Conflicting step records")
             line = step_line(step, {**artifacts, **metrics})

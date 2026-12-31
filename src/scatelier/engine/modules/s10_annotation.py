@@ -36,8 +36,9 @@ from scatelier.engine.shared.reference_labels import (
     EVIDENCE_COLUMNS, IMMUNE_MODELS, MODEL_NAMES, _symbols, cluster_summary, predict, subtype_review,
 )
 from scatelier.engine.shared.utils import ensure_dir
-from scatelier.engine.shared.i18n import t
+from scatelier.engine.shared.i18n import get_language, t
 from scatelier.engine.shared.plot_text import localize_figure
+from scatelier.engine.shared.label_agreement import annotation_audit, agreement_note
 
 
 # ===================================================================
@@ -657,6 +658,18 @@ class S10Annotation(BaseModule):
         if "sklearn_training" in review:
             messages.append(t("Compatibility: scikit-learn {trained} (model) / {runtime} (local). Review predictions.").format(
                 trained=review["sklearn_training"], runtime=review["sklearn_runtime"]))
+        totals = {"composition": {str(k): int(v) for k, v in comp.items()},
+                  "unassigned_cells": int(comp.get("Unknown", 0))}
+        comparison = annotation_audit(adata.obs, cluster_key, method)
+        if comparison:
+            review["label_comparison"] = comparison
+            if comparison["status"] == "skipped":
+                warnings.append(t("Label comparison skipped. Use one separate reference and independent predictions."))
+            else:
+                note = agreement_note({**totals, "label_comparison": comparison},
+                                      lambda en, zh: zh if get_language() == "zh" else en)
+                if note:
+                    messages.append(note)
         return StepResult.ok(
             adata=adata,
             messages=messages,
@@ -666,9 +679,8 @@ class S10Annotation(BaseModule):
                 "n_cell_types": n_types,
                 "cell_types": cell_types,
                 "mapping": cluster_mapping,
-                "composition": {str(k): int(v) for k, v in comp.items()},
+                **totals,
                 "marker_set": marker_set,
-                "unassigned_cells": int(comp.get("Unknown", 0)),
                 "marker_sha256": marker_digest,
                 "figures": all_figures,
                 "tables": all_tables,

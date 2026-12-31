@@ -85,6 +85,13 @@ def project_insights(context):
             results.append(Insight(steps, finding, caution, check))
 
     n, types, unknown = clusters.get("n_clusters"), labels.get("n_cell_types"), labels.get("unassigned_cells")
+    if "label_comparison" in labels:
+        from .label_agreement import agreement_note
+        note = agreement_note(labels, _tr)
+        if note:
+            results.append(Insight(("s10_annotation",), note,
+                _tr("A reference column does not establish independence.", "参考列本身不能证明独立性。"),
+                _tr("Compare retention and recall by sample and type.", "分样本、类别核对保留率和召回率。")))
     if _count(n) and n and _count(types) and _count(unknown):
         steps = ("s08_clustering", "s10_annotation")
         finding = _tr(f"{n:,} clusters, {types:,} assigned label categories; {unknown:,} cells unassigned.",

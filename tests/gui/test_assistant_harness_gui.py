@@ -209,6 +209,17 @@ def test_natural_question_uses_recorded_counts_and_cannot_run_a_plan(window, mon
     assert not window._llm_bridge.ctx.messages
 
 
+def test_open_claim_precedes_generic_interpretation_and_never_runs(window, monkeypatch):
+    window.context.mark_complete("s10_annotation", {"artifacts": {
+        "composition": {"T": 90, "Unknown": 10}, "unassigned_cells": 10, "n_cell_types": 1}})
+    monkeypatch.setattr(s20_llm, "_call_llm", lambda **kw: pytest.fail("Local only"))
+    monkeypatch.setattr(window, "_run_agent_plan", lambda *a: pytest.fail("Unexpected plan"))
+    window._assistant_btn.click()
+    send(window, "Explain my results: can marker expression validate these cell types?")
+    text = window._llm_panel._chat_display.toPlainText()
+    assert "10/100" in text and "circular" in text and "Genotypes identify donors" in text
+
+
 def test_bad_probe_and_missing_key_are_recoverable(window, monkeypatch):
     home = window._pages["home"]
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)

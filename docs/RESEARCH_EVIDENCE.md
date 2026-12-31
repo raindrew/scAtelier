@@ -20,6 +20,16 @@ new provider calls are not part of CI. Review the records and study design.
 另行评估模型选项及解释质量。第二轮后才决定分开验收；不修改原目标或成绩。
 模型选错核对项时，即使数字来自正确记录，也可能答非所问。请对照原始结果复核。
 
+## Open research questions / 开放式研究问题
+
+For [supported study questions](LABEL_AND_CLAIM_REVIEW.md), the app checks
+the required evidence and supplies a bounded interpretation. An explicit
+`/ask` can select checks, but provider prose is not shown on this route.
+Other questions retain the behavior described below.
+
+支持的研究判断由软件提供解释。显式“问模型：”只允许模型选择核对项。
+范围之外的问题仍按原有流程处理，不能假设所有对话都经过本地核验。
+
 ## Ask for a calculation
 
 In desktop chat, ask “What fraction was flagged by QC?” or “How many cells

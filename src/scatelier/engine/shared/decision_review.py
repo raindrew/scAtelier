@@ -107,7 +107,7 @@ def plan_warnings(data, module, params):
     return issues
 
 
-def review_project(context):
+def review_project(context, *, design_notes=None):
     """Read only current-step evidence; prior successes can survive failed retries."""
     from .result_insights import result_available
 
@@ -264,4 +264,7 @@ def review_project(context):
                              f"{uncertain:,} 个谱系证据不确定、保留原判。请查看逐细胞复核表。"))
     summary, issues = design_review(getattr(data, "obs", None), settings.get("s13_deg"),
                                     settings.get("s07_batch", {}).get("batch_key", "sample"))
-    return notes + ([summary] if summary else []) + issues
+    design = ([summary] if summary else []) + issues
+    if design_notes is not None:
+        design_notes.extend(design)
+    return notes + design

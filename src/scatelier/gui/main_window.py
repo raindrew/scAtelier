@@ -1389,12 +1389,14 @@ class MainWindow(QMainWindow):
             return
 
         from scatelier.engine.agent import local_assist, model_question, permits_plan, standalone_hypothesis
-        if (model_question(text) is None and not permits_plan(text) and not standalone_hypothesis(text)
+        from scatelier.engine.claim_review import claim_intent
+        claim = claim_intent(text)
+        if (not claim and model_question(text) is None and not permits_plan(text) and not standalone_hypothesis(text)
                 and (detail := self._gene_overlap(text))):
             self._llm_panel.show_response(detail, local=True)
             return
         local = local_assist(text)
-        if local and local.action and local.action.skill in {"explain_results", "project_insights"}:
+        if not claim and local and local.action and local.action.skill in {"explain_results", "project_insights"}:
             self._handle_agent_action(local.action)
             return
 
