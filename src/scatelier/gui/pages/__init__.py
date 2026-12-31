@@ -966,7 +966,7 @@ class FilterPage(AnalysisPage):
     def __init__(self, parent=None):
         super().__init__("s04_filter", parent)
         self._param_editor._widgets["filter_mode"].currentIndexChanged.connect(self.refresh_data)
-        for name in ("filter_doublets", "filter_recovered"):
+        for name in ("filter_doublets", "filter_recovered", "filter_candidates", "filter_mixture"):
             self._param_editor._widgets[name].toggled.connect(self.refresh_data)
         self._param_editor.values_restored.connect(self.refresh_data)
         self.refresh_data()
@@ -983,6 +983,11 @@ class FilterPage(AnalysisPage):
         self._param_editor.set_field_visible("filter_recovered", enabled)
         self._param_editor.set_field_visible("filter_mixture", joint and bool(info.get("mix_recovered")))
         self._param_editor.set_field_visible("filter_candidates", enabled and (joint or not info.get("doublet_recovered")))
+        self._param_editor.set_field_visible(
+            "boundary_review", joint and not manual and bool(info.get("boundary_ready"))
+            and data.uns.get("scatelier_qc", {}).get("method") == "adaptive"
+            and info.get("batch_key") == data.uns["scatelier_qc"].get("batch_key")
+            and not params.get("filter_candidates") and not (info.get("mix_recovered") and params.get("filter_mixture")))
 
     def get_params(self):
         params = super().get_params()

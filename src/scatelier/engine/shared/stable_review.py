@@ -77,7 +77,7 @@ def prepare_review(data, core, gene_keep):
     if (not info.get("stable_pair_scored") or "qc_pair_max" not in data.obs
             or not isinstance(key, str) or key not in data.obs):
         return {}
-    selected = np.flatnonzero(review_mask(data, key))
+    selected = np.flatnonzero(review_mask(data, key) & ~data.obs_names.isin(core.obs_names))
     if not selected.size:
         return {}
     # S03 validated counts before scoring. S04 just validated the core.

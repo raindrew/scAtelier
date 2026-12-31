@@ -17,6 +17,7 @@ ANNOTATION_TABLES = {
     "cell_type_summary.csv": "Broad types",
     "cluster_annotation_labels.csv": "Cluster evidence",
     "lineage_review.csv": "Lineage review",
+    "partition_review.csv": "Partition stability",
     "stable_composition.csv": "QC sensitivity",
     "stable_review.csv": "Excluded cells",
     "dc2_review.csv": "DC2 review",
@@ -73,6 +74,8 @@ class ResultModel(QAbstractTableModel):
             return None
         key = self.fields[index.column()][0]
         value = self.rows[index.row()].get(key) or ""
+        if key == "reason" and value in {"boundary_retained", "boundary_doublet"}:
+            return t("Retained after retest" if value == "boundary_retained" else "Additional high-risk candidate")
         if key == "review_status":
             return t({"supported": "Tag + RNA", "rna_only": "RNA only", "tag_conflict": "Doublet tag",
                       "discordant": "No consensus", "limited": "Insufficient evidence",
@@ -129,6 +132,8 @@ class ResultModel(QAbstractTableModel):
                 return t("Detected markers") + "\n" + "\n".join(hits)
         if key == "decision":
             return t({"revised": "Revised", "conflict": "Conflict: kept", "supported": "Supported",
+                      "consensus": "Consensus",
+                      "review": "Disagreement: kept", "kept": "Unchanged",
                       "limited_panel": "Insufficient panel", "isolated": "Isolated: kept",
                       "cluster_only": "Cluster only", "unchanged": "Not reviewed"}.get(value, value))
         if key == "names" and role == Qt.DisplayRole:
@@ -316,7 +321,8 @@ class ResultTable(QTableView):
                       ("mt_kept", "MT review kept"), ("above_mt_limit", "Above MT cap")]
         elif filename == "cell_filter_decisions.csv":
             fields = [("cell_id", "Cell ID"), ("retained", "Retained"), ("reason", "Reason"),
-                      ("doublet_status", "Doublet status")]
+                      ("doublet_status", "Doublet status"), ("boundary_score", "Retest score"),
+                      ("boundary_limit", "Retest limit")]
         elif filename == "doublet_candidates.csv":
             fields = [("cell_id", "Cell ID"), ("sample", "Sample"), ("tier", "Decision"), ("doublet_score", "Scrublet"),
                       ("doublet_cross_score", "Pair score"), ("doublet_sim_pct", "Sim. percentile"),
@@ -359,6 +365,9 @@ class ResultTable(QTableView):
             fields = [("cell_id", "Cell ID"), ("library", "Sample"), ("review_status", "Evidence"),
                       ("suggestion", "RNA suggestion"), ("cluster", "Cluster"), ("votes", "Min votes / 15"),
                       ("hash_tag", "Hash tag"), ("pair_max", "Max pair score")]
+        elif filename == "partition_review.csv":
+            fields = [("cluster", "Cluster"), ("before", "Before"), ("after", "After"),
+                      ("decision", "Evidence"), ("votes", "Support / 5"), ("cell_id", "Cell ID")]
         elif filename == "lineage_review.csv":
             fields = [("cluster", "Cluster"), ("initial", "Before"), ("final", "After"),
                       ("decision", "Evidence"), ("cell_id", "Cell ID")]
@@ -394,7 +403,8 @@ class ResultTable(QTableView):
         self.empty.setText(t("No cells in this score range."))
         self.empty.setVisible(not model.rows)
         fit = detail or filename in {"subtype_pairs.csv", "qc_reference_retention.csv", "doublet_candidates.csv",
-                                     "cell_filter_decisions.csv", "stable_review.csv", "stable_composition.csv"}
+                                     "cell_filter_decisions.csv", "stable_review.csv", "stable_composition.csv",
+                                     "partition_review.csv"}
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents if fit else QHeaderView.Stretch)
         if not detail:
             self.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)

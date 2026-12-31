@@ -223,6 +223,14 @@ def render_methods(snapshot, installed, *, lang):
                             f"过滤采用手动条件而非预览标记：{limits}。"))
         elif filt.get("filter_mode") == "qc_recommendations":
             lines.append(tr("Filtering applied the QC recommendations.", "过滤时采用质控建议。"))
+        if filt.get("boundary_version") == "boundary-v1":
+            tested, kept, removed = nums(filt, "boundary_tested", "boundary_retained", "boundary_removed")
+            lines.append(tr(
+                f"Experimental boundary-v1: retested {tested} adaptive MT exclusions and kept {kept}; removed {removed} additional high-risk candidates. Both changes require same-library support. Primary calls did not change. A low secondary score is not a verified singlet.",
+                f"试验性边界复测（boundary-v1）：复测 {tested} 个自适应线粒体排除细胞，保留 {kept} 个，另移除 {removed} 个高风险候选。仅在同一文库两项都有依据时改变过滤。原始判定不变，复测低分不能确认单细胞。"))
+            lines.append(tr(
+                "Retest: MT candidates within 1.1 times the maximum passing MT%, held-out pair maximum <0.05; require a score below both the original cutoff and the retest core median. Additional exclusions required candidate status, pair score ≥0.75, simulated percentile ≥50, co-expression percentile ≥95 and gene count ≥95th percentile per library.",
+                "复测：MT 候选不超过通过质控细胞 MT% 最高值的 1.1 倍，留出配对最高分 <0.05，复测分数须低于原阈值和复测核心细胞中位数。额外移除限于配对分 ≥0.75、模拟百分位 ≥50、共表达百分位 ≥95、基因数不低于文库第 95 百分位的双细胞候选。"))
         if filt.get("filter_doublets") is False:
             lines.append(tr("Doublet filtering was disabled.", "未按双细胞预测过滤。"))
         elif filt.get("filter_recovered") is False:
@@ -331,6 +339,17 @@ def render_methods(snapshot, installed, *, lang):
                         f"细胞注释：{label}。未分配细胞：{unknown}。预测标签需独立复核。"))
         if comparison := agreement_note(ann, tr):
             lines.append(comparison)
+        if ann.get("partition_version") == "partition-review-v1":
+            changed, conflicts, disputed = nums(ann, "partition_changes", "partition_conflicts", "partition_disputed")
+            lines.append(tr(
+                f"Partition review v1: {changed} labels changed. Retained original calls: {conflicts} marker conflicts and {disputed} other disagreements. Not an accuracy estimate.",
+                f"分群复核 v1：调整 {changed} 个标签。另有 {conflicts} 个标记冲突和 {disputed} 个其他分歧，保留原判。这不是准确率。"))
+            lines.append(tr(
+                "Five two-iteration Leiden runs on the same graph (seeds 13/37/71/101/137; resolution factors 0.8/0.9/1/1.1/1.2). Only T/NK and monocyte/macrophage pairs; ≥4 votes and cell markers, or for Unknown, three votes, two abstentions and ≥3 markers. Opposing anchors can veto changes (lineage_rules.json). Original clustering retained.",
+                "同一邻接图运行五次 Leiden（每次迭代两轮，种子 13/37/71/101/137，分辨率倍数 0.8/0.9/1/1.1/1.2）。仅限 T/NK 和单核/巨噬细胞对，一般要求 ≥4 票和细胞自身标记，未分配细胞也可在三票、两次弃权且 ≥3 个标记时复核。竞争谱系标记可否决调整（见 lineage_rules.json）。保留原分群。"))
+            lines.append(tr(
+                "Myeloid changes were restricted to Unknown with ≥2 target anchors and none from the competing type.",
+                "髓系仅补判未定细胞，要求同向锚定标记至少两个，另一方为零。"))
         if ann.get("stable_version") == "stable-mt-v1":
             queries, suggested, tagged, conflicts = nums(
                 ann, "stable_queries", "stable_suggested", "stable_tagged", "stable_conflicts")

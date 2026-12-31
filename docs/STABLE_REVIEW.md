@@ -1,5 +1,8 @@
 # QC sensitivity without refitting / 不重新拟合的质控敏感性复核
 
+See [partition stability and optional refitting / 分群稳定性与可选复测](PARTITION_REVIEW.md)
+for the subsequent comparison. This page describes the original sensitivity analysis.
+
 Start with default adaptive QC, automatic per-library doublet detection,
 recommended filtering with doublet removal, Leiden and multi-tissue cluster
 scoring. In **Annotation → QC sensitivity**, compare the actual count with

@@ -40,6 +40,8 @@ def discard_derived_state(data, source, invalidated, previous_steps=()):
                         "doublet_mix_pct", "doublet_mix_call"))
         discard("uns", ("scatelier_doublets",))
     if "s04_filter" in invalidated:
+        if "boundary_version" in data.uns.get("scatelier_filter", {}):
+            discard("obs", ("boundary_retained", "boundary_removed", "boundary_score", "boundary_limit"))
         discard("uns", ("scatelier_filter",))
     if "s05_normalize" in invalidated and "scatelier_normalization" in data.uns:
         discard("layers", ("lognorm",))
