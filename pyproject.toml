@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "scatelier"
-version = "0.1.0"
+version = "0.2.0b1"
 description = "scAtelier — Open-source single-cell RNA-seq analysis platform with native desktop GUI"
 readme = "README.md"
 license = {text = "MIT"}

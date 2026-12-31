@@ -98,10 +98,12 @@ when available. This finding has not been suppressed in the audit.
 ### Source beta decision
 
 **CVE-2026-137940 remains open.** This is risk acceptance, not a fix.
-Only the 0.1.0 research source beta may proceed with this exact pin, finding
-and visible warning. The standard command `python scripts/check_dependencies.py`
+Only the two explicitly reviewed research source betas may proceed with this exact
+pin, finding and visible warning. The standard command `python scripts/check_dependencies.py`
 still fails. The Checks workflow opts into `--source-beta` on branches and
-the exact `v0.1.0-beta` tag; other version tags use the strict check.
+the exact `v0.1.0-beta` (0.1.0) and `v0.2.0-beta` (0.2.0b1) tags;
+other version tags use the strict check. Mismatched package and tag versions
+cannot use this exception. The original expiry is unchanged.
 This is not approval for a stable release, binaries or a visibility change.
 
 Keep the repository alert open and monitor GitHub and PyPI daily. Reassess
@@ -114,5 +116,6 @@ remove the exception and rerun the strict audit, clean installation,
 image/export checks and real-data workflows. Never dismiss the alert to pass CI.
 
 **中文：** 当前固定版本仍受影响，暂未发现应用直接调用相关接口，但不排除间接风险。
-仅对 0.1.0 科研源码测试版限时接受此风险，保留告警，持续跟进修复。只使用可信的图片、
+仅对 v0.1.0-beta 和 v0.2.0-beta 科研源码测试版限时接受此风险，原到期日不延长。
+保留告警，持续跟进修复。只使用可信的图片、
 插件、模型和项目。请勿在公开反馈中附上密钥、原始数据、项目目录或未脱敏的日志。

@@ -19,6 +19,7 @@ PINS = Path(__file__).resolve().parents[1] / "packaging/macos/requirements.txt"
 ADVISORY = "GHSA-rr9w-vmjp-9cg9"
 CVE = "CVE-2026-137940"
 REVIEW_BY = date(2027, 1, 31)
+SOURCE_BETAS = {"0.1.0": "v0.1.0-beta", "0.2.0b1": "v0.2.0-beta"}
 MAX_RETRY_WAIT = 90
 
 
@@ -67,10 +68,12 @@ def fetch_advisory(token):
             time.sleep(delay)
 
 
-def beta_checks(advisory, releases, version, today):
+def beta_checks(advisory, releases, version, today, *, ref=""):
     errors = []
-    if version != "0.1.0" or today >= REVIEW_BY:
+    if version not in SOURCE_BETAS or today >= REVIEW_BY:
         errors.append("The source beta decision needs a new review.")
+    if ref.startswith("refs/tags/") and ref.removeprefix("refs/tags/") != SOURCE_BETAS.get(version):
+        errors.append("Tag does not match the reviewed source beta.")
     if (advisory["ghsa_id"] != ADVISORY or advisory["cve_id"] != CVE
             or advisory["severity"] not in {"low", "medium"} or advisory["withdrawn_at"] is not None):
         errors.append("Pillow advisory changed; reassess before proceeding.")
@@ -116,7 +119,7 @@ def assess(report, pins, *, source_beta=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source-beta", action="store_true", help="Apply the documented 0.1.0 source-only decision.")
+    parser.add_argument("--source-beta", action="store_true", help="Apply the documented source-only beta decision.")
     args = parser.parse_args()
     # Keep the step-scoped credential out of pip-audit and its child processes.
     token = os.environ.pop("SCATELIER_ADVISORY_TOKEN", None)
@@ -139,7 +142,8 @@ def main():
             releases = json.load(response)["releases"]
         root = PINS.parents[2]
         version = tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
-        errors.extend(beta_checks(advisory, releases, version, datetime.now(timezone.utc).date()))
+        errors.extend(beta_checks(advisory, releases, version, datetime.now(timezone.utc).date(),
+                                  ref=os.environ.get("GITHUB_REF", "")))
         if any("ImageMath" in path.read_text(encoding="utf-8") for path in (root / "src").rglob("*.py")):
             errors.append("Application image processing changed; review Pillow use.")
     if errors:
