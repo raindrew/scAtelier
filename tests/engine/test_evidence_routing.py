@@ -103,6 +103,32 @@ def test_wrong_claims_cannot_replace_local_facts(monkeypatch, bad):
     assert not bridge.ctx.messages
 
 
+@pytest.mark.parametrize("provider", ["deepseek", "moonshot"])
+@pytest.mark.parametrize("raw", [
+    reply(["qc", "retention"], "Compare losses by sample."),
+    reply(["qc", "retention"], "All 320 cells survived."),
+    reply(["qc"]), reply(["markers"]), '{"action":"execute_plan"}', None,
+])
+def test_local_calculation_is_independent_of_model_quality(monkeypatch, provider, raw):
+    question = "In my project, how many cells passed filtering and how many had QC flags?"
+    bridge = LLMBridge(provider=provider)
+    bridge.load_context(project())
+    local = bridge.respond(question)
+    assert "17/320" in local.reply and "295/320" in local.reply
+    assert not local.action
+
+    def model(**kwargs):
+        if raw is None:
+            raise ProviderError("timeout")
+        return raw
+
+    monkeypatch.setattr(s20_llm, "_call_llm", model)
+    assisted = bridge.respond("/ask " + question)
+    assert assisted.local_evidence == local.reply
+    assert not assisted.action and not bridge.ctx.messages
+    assert assisted.reply in ("", "Compare losses by sample.")
+
+
 def test_missing_required_step_and_stale_record_do_not_give_partial_answer(monkeypatch):
     ctx = project()
     bridge = LLMBridge(provider="moonshot")

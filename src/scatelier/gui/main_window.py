@@ -204,7 +204,7 @@ class MainWindow(QMainWindow):
         self._gene_search.textChanged.connect(self._queue_gene)
         bar.addWidget(self._gene_search, 3)
         bar.addStretch()
-        self._assistant_btn = tool("Sparkles", "AI Assistant", False)
+        self._assistant_btn = tool("Sparkles", "AI Assistant (experimental)", False)
         self._settings_btn = tool("Settings2", "Settings")
         self._settings_btn.clicked.connect(self._open_settings)
         self._inspector_btn = tool("PanelRight", "Show parameters", True)

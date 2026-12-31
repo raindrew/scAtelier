@@ -1,5 +1,25 @@
 # Research evidence / 科研证据核验
 
+## Separate acceptance criteria / 分项验收
+
+**Release checks.** The software must compute supported results from current
+local records, preserve denominators and reject inconsistent records. In CI,
+`tests/engine/test_research_evidence.py` checks the arithmetic and provenance.
+`tests/engine/test_evidence_routing.py` compares the same required records with
+and without simulated model help, including wrong selections and outages.
+Read-only turns must not execute plans or send recorded project values through
+the selector. Privacy or execution failures still block release.
+
+**Experimental AI.** A model can choose the wrong evidence or give an unhelpful
+interpretation even when the displayed measurements are correct. After the
+second trial, we separated these quality targets from the source beta gate.
+Neither provider met both original targets. The original scores stand;
+new provider calls are not part of CI. Review the records and study design.
+
+**软件验收**检查本地计算、分母、记录时效、隐私和执行边界。**实验性 AI 助手**
+另行评估模型选项及解释质量。第二轮后才决定分开验收；不修改原目标或成绩。
+模型选错核对项时，即使数字来自正确记录，也可能答非所问。请对照原始结果复核。
+
 ## Ask for a calculation
 
 In desktop chat, ask “What fraction was flagged by QC?” or “How many cells

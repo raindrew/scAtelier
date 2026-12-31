@@ -43,9 +43,10 @@ class LLMPanel(GlassSurface):
 
         # === Header ===
         header = QHBoxLayout()
-        title = QLabel(t("AI Assistant"))
+        title = QLabel(t("AI Assistant") + "\n" + t("Experimental"))
         title.setStyleSheet("font-weight: 600; font-size: 14px; color: #1d1d1f;")
         header.addWidget(title)
+        title.setToolTip(t("Check model suggestions against the local results."))
         header.addStretch()
         self._explain_btn = QToolButton()
         self._explain_btn.setIcon(icon("ScanSearch", "#0469c9"))

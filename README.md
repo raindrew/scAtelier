@@ -72,6 +72,10 @@ For your own project, **Next** opens the suggested page without running an analy
 QC and doublet detection flag cells; **Filter Cells** applies exclusions. Home
 shows the recorded counts. Expand **Analysis history** for steps and output paths.
 
+**AI Assistant is experimental.** A model can select the wrong records or
+misinterpret them. [Local calculation checks and model evaluations](docs/RESEARCH_EVIDENCE.md)
+are separate. Neither tested model met both quality targets.
+
 Open **AI Assistant → Explain result** on an analysis page, or ask “Explain the QC results”.
 This reads the recorded outcome locally, without an API key or a new analysis.
 On a gene map, it compares the most frequent label in cells with expression above zero
@@ -79,7 +83,7 @@ against the other measured cells. This describes the current labels, not their a
 
 Ask **“Key findings across steps”** for a local review of observed counts, potential
 biases and checks. Opening the panel never contacts a model. For optional model help,
-choose **Home → Settings → LLM Provider**, leave the model blank for the default or
+choose **Home → Settings → AI provider (experimental)**, leave the model blank for the default or
 enter an available model ID, enter a session key and select **Test connection**.
 The test sends a fixed request without project data and may incur a small charge.
 Use `/ask What could explain this difference?` for an answer without actions.

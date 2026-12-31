@@ -5,7 +5,7 @@ import json
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
 
 from scatelier.engine.context import AnalysisContext
 from scatelier.engine.modules import s20_llm
@@ -49,6 +49,24 @@ def send(window, message):
     field.setText(message)
     QTest.keyClick(field, Qt.Key_Return)
     wait_for_reply(window)
+
+
+@pytest.mark.parametrize("language,notice", [("en", "Experimental"), ("zh", "实验性功能")])
+def test_experimental_status_survives_transcript_reset(monkeypatch, language, notice):
+    from scatelier.gui.widgets.llm_panel import LLMPanel
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(i18n, "_current_language", language)
+    panel = LLMPanel()
+    panel.setFixedWidth(300)
+    panel.show()
+    panel.clear_conversation()
+    app.processEvents()
+    title, = [label for label in panel.findChildren(QLabel) if notice in label.text()]
+    assert title.isVisible() and title.width() >= title.minimumSizeHint().width()
+    assert panel._explain_btn.geometry().right() < panel._close_btn.x()
+    panel.close()
+    panel.deleteLater()
 
 
 def test_model_setup_question_confirm_and_reset(window, monkeypatch):
