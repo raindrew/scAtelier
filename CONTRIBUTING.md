@@ -28,7 +28,7 @@ offscreen tests alone do not certify GPU rendering or a signed application.
 - Start from `main` and use one short-lived branch per change, for example
   `fix/input-isolation`. Keep the first commit a truthful snapshot, not a
   reconstructed history. Never use a mirror push of a development checkout.
-- Describe user-visible changes under Unreleased in [the changelog](CHANGELOG.md).
+- Describe user-visible changes under Unreleased in [the changelog](CHANGELOG.md), creating the heading if needed.
   After reviewing the changes, refresh the content inventory from the repository
   root, stage the intended paths plus both generated JSON files, then check
   the actual staged bytes. Do not refresh a baseline to hide unexplained changes.
@@ -76,7 +76,8 @@ python -m pip install pip-audit==2.10.1
 python scripts/check_dependencies.py
 ```
 
-The command above is strict. To reproduce the 0.1.0 research source beta gate,
+The command above is strict. To reproduce the reviewed research source beta gate
+for 0.1.0 or 0.2.0b1,
 run `python scripts/check_dependencies.py --source-beta`. This also queries
 the public GitHub advisory and PyPI release metadata when applying the exception.
 Actions uses its read-only job token for the GitHub lookup only. Local runs
