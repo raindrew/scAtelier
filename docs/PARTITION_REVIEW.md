@@ -26,17 +26,20 @@ Use the final per-cell labels, not the majority mapping, for composition.
   (13, 0.8), (37, 0.9), (71, 1), (101, 1.1), (137, 1.2).
   Repeat the same enriched cluster scoring and [lineage checks](LINEAGE_CONTEXT.md).
   Only T/NK and monocyte/macrophage pairs can change. Both anchor panels
-  must be measurable. For an assigned label only a cluster-only decision
-  can change within the pair with ≥4 supporting votes. For Unknown, the
+  must be measurable. Only assigned T/NK labels based on the cluster
+  alone can change with ≥4 supporting votes. Preserve assigned myeloid
+  calls; require ≥2 target and zero opposing myeloid anchors to resolve
+  an Unknown monocyte/macrophage tie. For Unknown, the
   original top two must be a positive pair and no trial can support a
   different known label; three votes with two abstentions need ≥3 cell
   markers. Otherwise require ≥2 cell markers. Require ≥1 candidate anchor
-  (≥2 for NK). Two competing anchors, one DC anchor, or one T anchor
+  (≥2 for NK and myeloid). Two competing anchors, one DC anchor, or one T anchor
   against NK veto a change. B/plasma calls with competing T markers are
   flagged, not reassigned. No new category is used to absorb disagreement.
 - 只在可核实原图和分群时复核。仅允许 T/NK 或单核/巨噬细胞对内调整；
   已有细胞自身证据的判定不能被多数票推翻。未定细胞要求原簇前两名同属一对、
-  没有反对票，并有自身标记支持。B/浆细胞与 T 标记冲突只提示，不自动改名。
+  没有反对票，并有自身标记支持。已定髓系不改判，未定髓系要求至少两个同向
+  标记且竞争一方为零。B/浆细胞与 T 标记冲突只提示，不自动改名。
 
 ## Repeat / 复现
 
@@ -70,30 +73,39 @@ Run through S08 once per input, reuse each fixed graph and the five trial
 votes. For each probe rerun two-iteration Leiden and multi-tissue scoring
 before and after review. Same cells in both arms, baseline is the call
 immediately before partition review. Probes are (seed, resolution).
-The second set was added after fixing the rule. Both reuse the same data.
+Both sets informed safeguards. The second exposed 16 initially matching
+monocyte calls revised to macrophages. That regression led to preserving
+assigned myeloid calls. Neither set is an independent accuracy test.
 
 | Probes | Variable cells | Conflicting known cells | Ever Unknown | Unknown calls / 780,705 |
 | --- | ---: | ---: | ---: | ---: |
-| 0, 42, 109 at 0.5 | 13,483 → 12,819 | 2,965 → 2,906 | 16,204 → 15,599 | 31,270 → 30,665 |
-| (211, .425), (503, .5), (997, .575) | 22,661 → 21,579 | 8,566 → 8,448 | 19,418 → 18,421 | 32,896 → 31,899 |
+| 0, 42, 109 at 0.5 | 13,483 → 13,099 | 2,965 → 2,909 | 16,204 → 15,876 | 31,270 → 30,942 |
+| (211, .425), (503, .5), (997, .575) | 22,661 → 21,931 | 8,566 → 8,547 | 19,418 → 18,696 | 32,896 → 32,174 |
 
-- Variable cells fell on 11 inputs and were unchanged on 14 in each set.
-  First set: Po2C5, Po2C6 and TALL9 used in development, 3,528 → 3,209;
-  17 other inputs, 4,426 → 4,089; five stress inputs (Po1C3, Po2C4,
+- Variable cells fell on 9 inputs and were unchanged on 16 in each set.
+  First set: Po2C5, Po2C6 and TALL9 used in development, 3,528 → 3,333;
+  17 other inputs, 4,426 → 4,245; five stress inputs (Po1C3, Po2C4,
   Po3C1, TALL6, TALL7), 5,529 → 5,521. The stress inputs exposed a
   cross-family failure and informed the fix. TALL9 still has 2,490
   variable cells. Rebuilding the graph for each of the first three seeds
   in Kang: only 1,614 → 1,608 variable cells out of 27,769.
 - [Protein and receptor proxies](LINEAGE_CONTEXT.md#repeat--复查), not full
   truth. Among 22,097 retained protein-positive cells, first-set matches
-  across 66,291 calls: 61,846 → 62,048; known mismatches 3,645 → 3,644.
-  Monocyte matches rose by 149 but mismatches also rose by 13.
-  Second set: 61,680 → 62,013 matches and **3,399 → 3,429 mismatches**.
+  across 66,291 calls: 61,846 → 61,965; known mismatches 3,645 → 3,634.
+  Monocyte matches rose by 85 but mismatches also rose by 3.
+  Second set: 61,680 → 61,952 matches and **3,399 → 3,402 mismatches**.
+  Five unknowns became mismatches, two mismatches became matches.
+  No initially matching protein or receptor calls were lost in either set.
   For 2,811 paired receptor positives, matches 7,962 → 7,963 of 8,433
   in each set. Repeated calls are not independent replicates.
-- 默认名单不变。两组扰动中各有 11 份输入变动减少、14 份不变；重新建图的改善
-  很小。部分未定转为错误的已知标签，第二组蛋白对照多了 30 次不匹配。
-  五份压力样本参与了问题定位，不能当作盲测。没有覆盖全部细胞类型的真值。
+- Additional check outside the 25: three [HLCA](DECISION_REVIEW.md)
+  subsets (Misharin/Budinger, Krasnow, Lafyatis/Rojas) and the artificial
+  B/monocyte pool. Skip droplet detection. 56,990 inputs, 55,838 retained.
+  Variable cells 4,980 → 4,978 and 1,727 → 1,726. Negligible transfer;
+  do not treat RNA-derived study labels as independent truth.
+- 默认名单不变。两组扰动中各有 9 份输入变动减少、16 份不变；重新建图的改善
+  很小。第二组蛋白对照中，5 次未定补判不匹配，纠正 2 次旧判，净增 3 次不匹配。
+  两组均参与了问题定位，不能当作盲测。补充肺图谱和混合对照的改善很小。
 
 ## Experimental filter / 试验性过滤
 
@@ -123,8 +135,8 @@ singlet tags). Retained doublet tags 32,763 → 32,674 / 48,957; singlet
 tags 154,797 → 154,823 / 174,436. Protein proxy retention: T +4, monocyte
 +2, NK and macrophage unchanged. Hashing misses same-sample doublets;
 residual disagreement is substantial. After rebuilding affected graphs,
-first-set variable cells **12,819 → 14,330** and Unknown calls
-**30,665 → 32,615** across the panel (260,189 retained after retest).
+first-set variable cells **13,099 → 14,495** and Unknown calls
+**30,942 → 32,771** across the panel (260,189 retained after retest).
 The populations differ. Do not infer a net improvement in accuracy.
 
 **默认关闭，务必在独立分支比较。** 在同一文库同时符合补回和移除条件

@@ -73,9 +73,15 @@ def test_anchor_veto_and_cluster_tie_are_distinct():
     def trial(extra):
         return resolve(*case("FCN1 CD14 " + extra, ["Monocytes"]*5,
                              ("Macrophages", "Monocytes"), decision="conflict")).after.iloc[0]
-    assert trial("") == "Monocytes"
+    assert trial("") == U
+    assert trial("VCAN") == "Monocytes"
+    assert trial("VCAN C1QA") == U
     assert trial("C1QA C1QB") == U
-    assert trial("CD1C") == U
+    assert trial("VCAN CD1C") == U
+    for genes, source, target in (("FCN1 VCAN", "Macrophages", "Monocytes"),
+                                  ("C1QA C1QB", "Monocytes", "Macrophages")):
+        row = resolve(*case(genes, [target]*5, (source, target), label=source)).iloc[0]
+        assert row.after == source and row.decision == "review"
 
 
 def test_b_plasma_disagreement_is_not_a_new_label():

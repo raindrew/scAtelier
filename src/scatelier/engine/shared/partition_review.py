@@ -75,16 +75,20 @@ def resolve(data, markers, audit, details, votes):
         # across lineage boundaries even when a trial merged two populations.
         contenders = positive_pair & details.best_label.isin(family) & details.second_label.isin(family)
         eligible = ~accepted & unanimous & audit.cluster.isin(details.loc[contenders, "cluster"].astype(str))
-        eligible |= original.isin(family) & audit.decision.eq("cluster_only")
+        myeloid = family == ("Monocytes", "Macrophages")
+        if not myeloid:
+            eligible |= original.isin(family) & audit.decision.eq("cluster_only")
         # Unknown myeloid ties are recorded as "conflict" even without
         # competing cell evidence. Check the actual opposing program.
         update = different & eligible & (panel_hits >= 2) & audit.decision.ne("limited_panel")
         opposing = np.zeros(data.n_obs, dtype=bool)
         for other, n in anchor_hits.items():
             if other != label:
-                opposing |= n >= (1 if other == "Dendritic Cells" or (label, other) == ("NK Cells", "T Cells") else 2)
+                veto = (other == "Dendritic Cells" or (myeloid and other in family)
+                        or (label, other) == ("NK Cells", "T Cells"))
+                opposing |= n >= (1 if veto else 2)
         frame.loc[update & opposing, "decision"] = "conflict"
-        update &= ~opposing & ~conflict & (anchor_hits[label] >= (2 if label == "NK Cells" else 1))
+        update &= ~opposing & ~conflict & (anchor_hits[label] >= (1 if label == "T Cells" else 2))
         frame.loc[update, "after"] = label
         frame.loc[update, "decision"] = "consensus"
 

@@ -347,6 +347,9 @@ def render_methods(snapshot, installed, *, lang):
             lines.append(tr(
                 "Five two-iteration Leiden runs on the same graph (seeds 13/37/71/101/137; resolution factors 0.8/0.9/1/1.1/1.2). Only T/NK and monocyte/macrophage pairs; ≥4 votes and cell markers, or for Unknown, three votes, two abstentions and ≥3 markers. Opposing anchors can veto changes (lineage_rules.json). Original clustering retained.",
                 "同一邻接图运行五次 Leiden（每次迭代两轮，种子 13/37/71/101/137，分辨率倍数 0.8/0.9/1/1.1/1.2）。仅限 T/NK 和单核/巨噬细胞对，一般要求 ≥4 票和细胞自身标记，未分配细胞也可在三票、两次弃权且 ≥3 个标记时复核。竞争谱系标记可否决调整（见 lineage_rules.json）。保留原分群。"))
+            lines.append(tr(
+                "Myeloid changes were restricted to Unknown with ≥2 target anchors and none from the competing type.",
+                "髓系仅补判未定细胞，要求同向锚定标记至少两个，另一方为零。"))
         if ann.get("stable_version") == "stable-mt-v1":
             queries, suggested, tagged, conflicts = nums(
                 ann, "stable_queries", "stable_suggested", "stable_tagged", "stable_conflicts")

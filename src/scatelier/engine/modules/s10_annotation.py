@@ -538,6 +538,8 @@ class S10Annotation(BaseModule):
                         exception="Unknown only within a measured pair, no opposing votes. Three votes need three markers.",
                         b_anchors=B_ANCHORS,
                         veto="Two opposing anchors; one DC anchor or one T anchor for NK. B/plasma: review only.",
+                        myeloid="Only originally unknown monocyte/macrophage ties with at least two target "
+                                "anchors and no opposing anchor of the pair. Preserve assigned myeloid labels.",
                         scope="After lineage review. Same graph; votes are correlated. T/NK and monocyte/macrophage only.")
                 (Path(ann_dir) / "lineage_rules.json").write_text(json.dumps(rules, indent=2), encoding="utf-8")
                 all_tables.extend(["lineage_review.csv", "lineage_rules.json", "cluster_composition.csv"])
