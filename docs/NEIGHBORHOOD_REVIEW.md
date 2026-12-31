@@ -1,5 +1,8 @@
 # RNA loss and neighborhood checks / 分组质控与邻域复核
 
+For the subsequent annotation stage, see [graph consensus and per-cell
+support / 跨图共识与逐细胞置信等级](GRAPH_CONSENSUS.md).
+
 **Update / 更新**: [Paired graph checks / 过滤后建图复核](REFILTER_GUARD.md)
 now precede changes to the optional filter. The v2 measurements below are
 the pre-guard baseline. 下方试验过滤结果是加入复核前的对照。

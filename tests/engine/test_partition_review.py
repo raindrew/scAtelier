@@ -33,6 +33,14 @@ def test_compare_by_cell_includes_mixed_conflicts_and_rejects_partial_sets(tmp_p
         path.write_text("cell_id,before,before_local,after\na,T," + ("NK" if i else "T") + ",NK\nb,T,T,T\n")
     result = compare(paths, neighborhood=True)
     assert result["before_local"]["variable_cells"] == 1 and not any(result["after"].values())
+    with pytest.raises(ValueError):
+        compare(paths, graph=True)
+    for path in paths:
+        path.write_text("cell_id,before,before_graph,after\na,T,Unknown,NK\nb,T,T,T\n")
+    result = compare(paths, graph=True)
+    assert result["before_graph"]["unknown_calls"] == 3 and result["after"]["ever_unknown"] == 0
+    with pytest.raises(ValueError):
+        compare(paths, graph=True, neighborhood=True)
     for rows in ["a,T,T", "a,T,T\na,NK,T", "b,T,T\na,,T"]:
         paths[-1].write_text("cell_id,before,after\n" + rows)
         with pytest.raises(ValueError):

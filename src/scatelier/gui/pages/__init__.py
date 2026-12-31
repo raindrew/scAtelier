@@ -1156,6 +1156,7 @@ class AnnotationPage(AnalysisPage):
         self._param_editor._widgets["immune_tissue"].currentIndexChanged.connect(self.refresh_method)
         self._param_editor._widgets["method"].currentIndexChanged.connect(self.refresh_method)
         self._param_editor._widgets["marker_set"].currentIndexChanged.connect(self.refresh_method)
+        self._param_editor._widgets["cluster_key"].currentIndexChanged.connect(self.refresh_method)
         self._reference_note = QLabel()
         self._reference_note.setWordWrap(True)
         self._reference_note.setObjectName("subtitle")
@@ -1166,7 +1167,7 @@ class AnnotationPage(AnalysisPage):
     def get_params(self):
         # Exclude irrelevant model choices or hidden marker JSON from the run record.
         return {name: value for name, value in super().get_params().items()
-                if name not in self._param_editor._hidden_keys}
+                if name not in self._param_editor._hidden_keys and (name != "graph_reference" or value)}
 
     def refresh_method(self, *_args):
         params = super().get_params()
@@ -1181,6 +1182,7 @@ class AnnotationPage(AnalysisPage):
         self._param_editor.set_field_visible("custom_markers_json", scoring and params.get("marker_set") == "custom")
         self._param_editor.set_field_visible("cluster_mapping_json", method == "apply")
         broad = method == "score_cluster" and params.get("marker_set") == "multi_tissue"
+        self._param_editor.set_field_visible("graph_reference", broad and params.get("cluster_key") == "leiden")
         self._reference_note.setVisible(broad or method in {"pbmc_reference", "celltypist", "rare_immune"})
         note = {
             "score_cluster": "Exploratory labels. For human blood, choose Human PBMC · CellTypist under Annotation Method, or Immune markers under Marker Set.",

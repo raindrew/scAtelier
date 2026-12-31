@@ -367,6 +367,29 @@ def step_line(step, data):
         line = tr(f"Assigned categories: {types:,}. Literal Unknown in label table: {value}. Not an error rate. "
                   "Accuracy requires independent labels on the same cells.",
                   f"已分配标签 {types:,} 种。标签表内 Unknown：{value}。不是错误率。准确率需要同一批细胞的独立标签。")
+        graph_fields = ("graph_version", "graph_changes", "graph_reference", "graph_reference_sha256",
+                        "graph_high", "graph_low", "graph_reference_conflicts")
+        if any(k in data for k in graph_fields):
+            from .shared.graph_consensus import REFERENCE_SHA256, VERSION
+            reference = data.get("graph_reference")
+            if (data.get("graph_version") != VERSION or data.get("partition_version") != "partition-review-v1"
+                    or data.get("neighborhood_version") != "neighborhood-v1"
+                    or not isinstance(reference, bool)
+                    or data.get("graph_reference_sha256") != (REFERENCE_SHA256 if reference else None)
+                    or reference != ("graph_reference_conflicts" in data)):
+                raise ValueError("Inconsistent graph evidence")
+            graph, low, high = get("graph_changes"), get("graph_low"), get("graph_high")
+            if (get("neighborhood_changes") + graph > get("partition_changes")
+                    or low + high > total or low < get("unassigned_cells")):
+                raise ValueError("Inconsistent graph review counts")
+            line += tr(f" Three rebuilt graphs: {graph:,} changes included in the review, {low:,} low support. Support is not accuracy.",
+                       f" 三图复核调整 {graph:,} 个，计入复核总数；低支持 {low:,} 个。支持程度不是正确率。")
+            if reference:
+                differing = get("graph_reference_conflicts")
+                if differing > low - get("unassigned_cells"):
+                    raise ValueError("Inconsistent reference disagreements")
+                line += tr(f" CellTypist disagreed on {differing:,} assigned cells. Same RNA, not independent ground truth.",
+                           f" CellTypist 与 {differing:,} 个已分配标签有分歧。使用同一份 RNA，不是独立真值。")
         if data.get("partition_version") == "partition-review-v1":
             changed, conflicts = get("partition_changes"), get("partition_conflicts")
             if (changed > total - get("unassigned_cells")
@@ -420,13 +443,15 @@ def project_lines(context):
                            "boundary_tested", "boundary_retained", "boundary_removed",
                            "proposed_admissions", "proposed_removals",
                            "partition_changes", "partition_conflicts", "partition_disputed",
+                           "graph_changes", "graph_low", "graph_high", "graph_reference_conflicts", "neighborhood_changes",
                            "passing_terms", "tested_terms", "unassigned_cells", "n_clusters",
                            "n_markers", "unique_markers", "n_cell_types", "reference_cells",
                            "reference_clusters", "input_cells"} and (
                         count(metrics[key]) != count(artifacts[key])):
                     raise ValueError("Conflicting sources")
             for key in ("composition", "mixed_clusters", "label_comparison", "input_shape", "output_shape",
-                        "cluster_sizes", "gene_scope", "boundary_version", "graph_guard", "graph_guard_status"):
+                        "cluster_sizes", "gene_scope", "boundary_version", "graph_guard", "graph_guard_status",
+                        "graph_version", "graph_reference", "graph_reference_sha256"):
                 if key in metrics and key in artifacts and metrics[key] != artifacts[key]:
                     raise ValueError("Conflicting step records")
             line = step_line(step, {**artifacts, **metrics})

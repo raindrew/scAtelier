@@ -182,6 +182,8 @@ class S10Annotation(BaseModule):
             "immune_tissue": ParamDefinition("immune_tissue", "Tissue reference", "choice", "general",
                                             choices=list(myeloid.REVIEW_MODES)),
             "state_mapping": ParamDefinition("state_mapping", "Blood state mapping", "bool", False, advanced=True),
+            "graph_reference": ParamDefinition("graph_reference", "Human immune reference check", "bool",
+                                               False, advanced=True),
             "cluster_key": ParamDefinition("cluster_key", "Cluster Key", "str", "leiden"),
             "marker_set": ParamDefinition(
                 "marker_set", "Marker Set",
@@ -234,6 +236,16 @@ class S10Annotation(BaseModule):
             return StepResult.fail(["Choose marker scoring, CellTypist or a reviewed mapping. Unsupported methods are not replaced by another algorithm."])
         cluster_key = params.get("cluster_key", "leiden")
         marker_set = params.get("marker_set", "multi_tissue")
+        use_reference = params.get("graph_reference", False)
+        if not isinstance(use_reference, bool):
+            return StepResult.fail([t("Invalid graph reference setting.")])
+        if use_reference:
+            from scatelier.engine.shared.input_profile import infer_species
+            if (method != "score_cluster" or marker_set != "multi_tissue" or cluster_key != "leiden"
+                    or infer_species(adata) != "human"):
+                return StepResult.fail([t("Reference arbitration requires confirmed human data and multi-tissue Leiden scoring.")])
+            if not 500 <= adata.n_obs <= 30000:
+                return StepResult.fail([t("Reference arbitration requires intact graph and marker evidence.")])
 
         # Review evidence is replaced by this step; it cannot define its input clusters.
         if cluster_key in EVIDENCE_COLUMNS or cluster_key not in adata.obs or adata.obs[cluster_key].isna().any():
@@ -469,7 +481,8 @@ class S10Annotation(BaseModule):
         else:
             clusters = adata.obs[cluster_key].astype(str)
             labels = clusters.map(cluster_mapping).fillna("Unknown")
-            adata.uns["scatelier_annotation"] = {"method": method, "marker_set": marker_set, "cluster_key": cluster_key}
+            # A failed opt-in reference check must not relabel the previous result's provenance.
+            annotation_record = {"method": method, "marker_set": marker_set, "cluster_key": cluster_key}
             if method == "score_cluster" and marker_set == "multi_tissue":
                 from scatelier.engine.shared.lineage_review import review_lineages, RULES, MIN_HITS, CHECKS, CONTEXT
                 details = annotation_details["cluster_labels"]
@@ -481,9 +494,35 @@ class S10Annotation(BaseModule):
                     except (ValueError, KeyError, TypeError, RuntimeError, ArithmeticError, MemoryError, ImportError):
                         warnings.append(t("Partition review unavailable. Original annotation retained."))
                         votes = None
+                    if use_reference and (votes is None or "before_local" not in votes):
+                        return StepResult.fail([t("Reference arbitration requires intact graph and marker evidence.")])
                     if votes is not None:
                         if votes.attrs.get("neighborhood_failed"):
                             warnings.append(t("Neighborhood review failed. Five-partition results retained."))
+                        if "before_local" in votes:
+                            from scatelier.engine.shared import graph_consensus as cross
+                            if progress:
+                                progress.step_progress(70, t("Comparing three rebuilt graphs..."))
+                            try:
+                                votes, model_info = cross.review(
+                                    adata, markers_dict, votes, audit, details, use_reference, progress)
+                            except (ValueError, KeyError, TypeError, IndexError, RuntimeError, ArithmeticError,
+                                    MemoryError, ImportError, OSError):
+                                if use_reference:
+                                    return StepResult.fail([t("Reference arbitration failed. Check the model and graph or disable the reference.")])
+                                warnings.append(t("Graph comparison unavailable. Earlier review retained."))
+                            else:
+                                review.update(graph_version=cross.VERSION, graph_reference=use_reference,
+                                              graph_changes=int(votes.after.ne(votes.before_graph).sum()),
+                                              graph_high=int(votes.graph_confidence.eq("high").sum()),
+                                              graph_low=int(votes.graph_confidence.eq("low").sum()))
+                                annotation_record.update(graph_version=cross.VERSION, graph_reference=use_reference)
+                                if use_reference:
+                                    review.update(graph_reference_sha256=model_info["model_sha256"],
+                                                  graph_reference_conflicts=int(votes.reference_conflict.sum()),
+                                                  sklearn_runtime=model_info["sklearn_runtime"])
+                                    if "sklearn_training" in model_info:
+                                        review["sklearn_training"] = model_info["sklearn_training"]
                         audit["before_partition"] = audit["final"]
                         audit["before_decision"] = audit["decision"]
                         changed = votes.before.ne(votes.after)
@@ -491,19 +530,22 @@ class S10Annotation(BaseModule):
                         audit["final"] = votes.after
                         votes["cluster"] = clusters
                         ranks = pd.Categorical(votes.decision, categories=[
-                            "conflict", "neighborhood", "consensus", "review", "kept"])
-                        votes.iloc[ranks.argsort(kind="stable")].to_csv(
+                            "conflict", "reference_graph", "cross_graph", "neighborhood", "consensus", "review", "kept"])
+                        ordered = votes.iloc[ranks.argsort(kind="stable")]
+                        if "reference_conflict" in ordered:
+                            ordered = ordered.sort_values("reference_conflict", ascending=False, kind="stable")
+                        ordered.to_csv(
                             Path(ann_dir) / "partition_review.csv", index_label="cell_id")
                         all_tables.append("partition_review.csv")
                         review.update(partition_version=VERSION, partition_changes=int(changed.sum()),
                                       partition_conflicts=int(votes.decision.eq("conflict").sum()),
                                       partition_disputed=int(votes.decision.eq("review").sum()))
-                        adata.uns["scatelier_annotation"]["partition_version"] = VERSION
+                        annotation_record["partition_version"] = VERSION
                         if "before_local" in votes:
                             from scatelier.engine.shared.neighborhood_review import VERSION as local_version
                             review.update(neighborhood_version=local_version,
-                                          neighborhood_changes=int(votes.after.ne(votes.before_local).sum()))
-                            adata.uns["scatelier_annotation"]["neighborhood_version"] = local_version
+                                          neighborhood_changes=int(votes.decision.eq("neighborhood").sum()))
+                            annotation_record["neighborhood_version"] = local_version
                 labels = audit["final"]
                 cluster_mapping, _, breakdown = cluster_summary(clusters, labels)
                 review["mixed_clusters"] = breakdown.loc[breakdown.mixed, "cluster"].unique().tolist()
@@ -514,7 +556,7 @@ class S10Annotation(BaseModule):
                 details["reviewed_majority"] = details["cluster"].astype(str).map(cluster_mapping)
                 # The UI streams the first 200 rows. Put actionable calls first;
                 # the in-memory labels stay in their original cell order.
-                priority = ["consensus", "conflict", "revised", "isolated",
+                priority = ["reference_graph", "cross_graph", "neighborhood", "consensus", "conflict", "revised", "isolated",
                             "limited_panel", "cluster_only", "supported", "unchanged"]
                 order = pd.Categorical(audit.decision, categories=priority, ordered=True).argsort(kind="stable")
                 audit.iloc[order].to_csv(f"{ann_dir}/lineage_review.csv", index_label="cell_id")
@@ -560,9 +602,19 @@ class S10Annotation(BaseModule):
                             source="Exclusive RNA proxies on exact S08 coordinates, self excluded.",
                             scope="Unresolved positive pairs or cluster-only T/NK. No consensus or conflict override.",
                             markers="Two own hits; one anchor (two myeloid). Veto opposing or DC anchor.")
+                    if review.get("graph_version"):
+                        rules["graph_consensus"] = dict(
+                            version=cross.VERSION, neighbors_seed=cross.GRAPHS, resolution=basis["resolution"],
+                            reference=model_info, reference_types=cross.REFERENCE_TYPES if use_reference else {},
+                            t_check=cross.T_CHECK if use_reference else {},
+                            confidence="Ordinal RNA support, not calibrated probability. See docs/GRAPH_CONSENSUS.md.",
+                            scope="T/NK and monocyte/macrophage only. No new Unknown calls.",
+                            policy="3/3 graphs with exclusive RNA; reference mode needs 2/3 within family, "
+                                   "score >=0.75 and gap >=0.25. T receptor exception requires unanimity.")
                 (Path(ann_dir) / "lineage_rules.json").write_text(json.dumps(rules, indent=2), encoding="utf-8")
                 all_tables.extend(["lineage_review.csv", "lineage_rules.json", "cluster_composition.csv"])
-                adata.uns["scatelier_annotation"]["lineage_version"] = review["lineage_version"]
+                annotation_record["lineage_version"] = review["lineage_version"]
+            adata.uns["scatelier_annotation"] = annotation_record
         if not dual:
             obsolete = [key for key in EVIDENCE_COLUMNS if not reference or key.startswith("celltypist_subtype")]
             adata.obs.drop(columns=obsolete, errors="ignore", inplace=True)

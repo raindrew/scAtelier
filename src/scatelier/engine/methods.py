@@ -360,19 +360,32 @@ def render_methods(snapshot, installed, *, lang):
         if ann.get("partition_version") == "partition-review-v1":
             changed, conflicts, disputed = nums(ann, "partition_changes", "partition_conflicts", "partition_disputed")
             lines.append(tr(
-                f"Partition review v1: {changed} labels changed including any neighborhood corrections. Retained original calls: {conflicts} marker conflicts and {disputed} other disagreements. Not an accuracy estimate.",
-                f"分群复核 v1：共调整 {changed} 个标签（含邻域调整，如有）。另有 {conflicts} 个标记冲突和 {disputed} 个其他分歧，保留原判。这不是准确率。"))
+                f"Partition review v1: {changed} labels changed across all review stages. Retained original calls: {conflicts} marker conflicts and {disputed} other disagreements. Not an accuracy estimate.",
+                f"分群复核 v1：各复核阶段共调整 {changed} 个标签。另有 {conflicts} 个标记冲突和 {disputed} 个其他分歧，保留原判。这不是准确率。"))
             lines.append(tr(
                 "Five two-iteration Leiden runs on the same graph (seeds 13/37/71/101/137; resolution factors 0.8/0.9/1/1.1/1.2). Only T/NK and monocyte/macrophage pairs; ≥4 votes and cell markers, or for Unknown, three votes, two abstentions and ≥3 markers. Opposing anchors can veto changes (lineage_rules.json). Original clustering retained.",
                 "同一邻接图运行五次 Leiden（每次迭代两轮，种子 13/37/71/101/137，分辨率倍数 0.8/0.9/1/1.1/1.2）。仅限 T/NK 和单核/巨噬细胞对，一般要求 ≥4 票和细胞自身标记，未分配细胞也可在三票、两次弃权且 ≥3 个标记时复核。竞争谱系标记可否决调整（见 lineage_rules.json）。保留原分群。"))
             lines.append(tr(
-                "Myeloid changes were restricted to Unknown with ≥2 target anchors and none from the competing type.",
-                "髓系仅补判未定细胞，要求同向锚定标记至少两个，另一方为零。"))
+                "On the original graph, myeloid changes were restricted to Unknown with ≥2 target anchors and none from the competing type.",
+                "在原图上，髓系仅补判未定细胞，要求同向锚定标记至少两个，另一方为零。"))
             if ann.get("neighborhood_version") == "neighborhood-v1":
                 n = _number(ann["neighborhood_changes"])
                 lines.append(tr(
                     f"Neighborhood review v1: {n} of the changes used cell markers and RNA proxies in ≥4/12 and ≥10/30 nearest neighbors on the original coordinates, excluding self, with ≤1 opposing proxy. These nested checks are correlated.",
                     f"邻域复核 v1：其中 {n} 个调整基于自身标记和原坐标近邻的 RNA 特征（排除自身，同向至少 4/12 且 10/30，反向至多 1 个）。两个邻域并不独立。"))
+            if ann.get("graph_version") == "graph-consensus-v1":
+                n, low, high = nums(ann, "graph_changes", "graph_low", "graph_high")
+                lines.append(tr(
+                    f"Graph consensus v1: {n} additional changes within T/NK or monocyte/macrophage, included above. Exact graphs on saved coordinates (neighbors/seed 13/151, 20/157, 26/163), same Leiden resolution, two iterations. Cell support: {high} high, {low} low. Ordinal evidence, not a calibrated probability.",
+                    f"跨图共识 v1：T/NK 或单核/巨噬细胞内进一步调整 {n} 个，已计入上文。在原坐标重建精确近邻图（邻居数/种子 13/151、20/157、26/163），Leiden 分辨率不变，迭代两轮。高支持 {high} 个，低支持 {low} 个。证据等级不是校准概率。"))
+                if ann.get("graph_reference") is True:
+                    lines.append(tr(
+                        "CellTypist Immune_All_Low (no cluster voting), score ≥0.75, gap ≥0.25, ≥2 graphs and cell markers. T receptor exception requires all three. The model uses the same RNA and is not independent ground truth.",
+                        "CellTypist Immune_All_Low 不作簇投票，分数至少 0.75、差值至少 0.25，需至少两图和自身标记支持。T 受体例外要求三图全票。同一份 RNA 的模型预测不是独立真值。"))
+                    fingerprint("Immune_All_Low", ann.get("graph_reference_sha256"))
+                else:
+                    lines.append(tr("Changes required three concordant graphs and cell markers, without an external model.",
+                                    "仅在三图一致且自身标记支持时调整，未使用外部模型。"))
         if ann.get("stable_version") == "stable-mt-v1":
             queries, suggested, tagged, conflicts = nums(
                 ann, "stable_queries", "stable_suggested", "stable_tagged", "stable_conflicts")

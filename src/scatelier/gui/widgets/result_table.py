@@ -126,6 +126,12 @@ class ResultModel(QAbstractTableModel):
                 return f"{float(value):.3%}"
             except ValueError:
                 return value
+        if key == "graph_confidence":
+            if role == Qt.ToolTipRole:
+                return t("Support across graphs and cell markers, not a probability. Review low support first.")
+            return t({"high": "High support", "moderate": "Moderate support", "low": "Low support"}.get(value, value))
+        if key == "reference_family" and value and self.rows[index.row()].get("reference_conflict") == "True":
+            return t("Disagrees: {label}").format(label=value)
         if key == "decision" and role == Qt.ToolTipRole:
             row = self.rows[index.row()]
             hits = [f"{name}: {row[name]}" for name in ("T Cells", "NK Cells", "Dendritic Cells",
@@ -135,6 +141,7 @@ class ResultModel(QAbstractTableModel):
         if key == "decision":
             return t({"revised": "Revised", "conflict": "Conflict: kept", "supported": "Supported",
                       "consensus": "Consensus", "neighborhood": "Neighborhood support",
+                      "cross_graph": "Graph consensus", "reference_graph": "Graph + reference",
                       "review": "Disagreement: kept", "kept": "Unchanged",
                       "limited_panel": "Insufficient panel", "isolated": "Isolated: kept",
                       "cluster_only": "Cluster only", "unchanged": "Not reviewed"}.get(value, value))
@@ -376,6 +383,8 @@ class ResultTable(QTableView):
                       ("hash_tag", "Hash tag"), ("pair_max", "Max pair score")]
         elif filename == "partition_review.csv":
             fields = [("cluster", "Cluster"), ("before", "Before"), ("after", "After"),
+                      ("graph_confidence", "Cell confidence"), ("graph_votes", "Graphs / 3"),
+                      ("reference_family", "Reference support"),
                       ("decision", "Evidence"), ("votes", "Support / 5"), ("cell_id", "Cell ID"),
                       ("local_label", "RNA signal"), ("near_support", "Neighbors / 12"),
                       ("wide_support", "Neighbors / 30")]

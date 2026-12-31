@@ -241,6 +241,8 @@ GENERIC_PARAM_HELP = {
     "method": ("选择分析方法；默认值通常是最稳妥的入门选项。", "Analysis method; the default is usually the safest beginner option."),
     "marker_set": ("按组织和物种选择标记集。多组织簇评分会核对 T/NK 和单核/巨噬的相反证据。杀伤信号不能单独证明 NK 身份；T 大类不代表已确认 CD8 亚型。逐细胞表保留原判与调整依据。",
                    "Match markers to tissue and species. Multi-tissue cluster scoring checks opposing T/NK and monocyte/macrophage evidence. Cytotoxicity alone does not establish NK identity; a T call does not establish a CD8 subtype. Initial calls are preserved."),
+    "graph_reference": ("默认关闭。仅用于已确认的人类免疫数据。使用 CellTypist 细分类模型核对三图共识，分数至少 0.75、领先至少 0.25 时才考虑调整。不是独立实验真值。首次使用可能需要下载模型。",
+                        "Off by default. Confirmed human immune data only. A CellTypist fine prediction must score at least 0.75 with a gap of at least 0.25 to corroborate graph calls. Not independent ground truth. First use may require a model download."),
     "custom_markers_json": ("自定义 marker JSON，用于覆盖或补充内置 marker。", "Custom marker JSON to override or extend built-in markers."),
     "cluster_mapping_json": ("手动 cluster-to-cell-type 映射 JSON，适合专家复核后固化注释。", "Manual cluster-to-cell-type mapping JSON for reviewed annotations."),
     "lineages": ("从所选注释列中选择实际细胞群；精确匹配标签，不会按字母片段误选其他细胞。", "Select an actual population from the chosen label column. Labels are matched exactly, not by substrings."),
