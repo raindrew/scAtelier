@@ -46,8 +46,8 @@ def render_methods(snapshot, installed, *, lang):
 
     lines = [
         tr("# Methods (draft)", "# 实验方法（草稿）"),
-        tr("Core workflow through annotation, based on saved results. Verify warnings, study design, downstream analyses and citations before use. ? = not recorded.",
-           "据已保存结果整理至细胞注释。使用前请核对警告，补充研究设计、下游分析和文献。? 表示未记录。"),
+        tr("Core workflow and supported gene panels, based on saved results. Verify warnings, study design, downstream analyses and citations before use. ? = not recorded.",
+           "据已保存结果整理核心流程和支持的基因面板。使用前请核对警告，补充研究设计、下游分析和文献。? 表示未记录。"),
     ]
     fingerprints = []
 
@@ -321,8 +321,17 @@ def render_methods(snapshot, installed, *, lang):
                                 "探索性注释要求至少两个标记各自在簇内检出率达 5% 且簇均值 z 分数 ≥ 0.25。平均 z 分数按平均检出率的平方根和标记集检出覆盖率加权，前两名相对差距不足 10% 时不分配。"))
         if ann.get("lineage_version") == "lineage-v1":
             revised, conflicts = nums(ann, "lineage_revised", "lineage_conflict")
+            isolated = _number(ann.get("lineage_isolated"))
+            review = (str(int(conflicts) + int(isolated))
+                      if conflicts.isdecimal() and isolated.isdecimal() else "?")
             lines.append(tr(f"Lineage-v1 checked per-cell T/NK and DC/monocyte/macrophage evidence and screened AT2/erythroid calls for majority macrophage evidence (lineage_rules.json). {revised} revised; {conflicts} conflicting calls retained for review. Cluster summaries require a strict majority.",
                             f"以 lineage-v1 逐细胞核对 T/NK 和树突/单核/巨噬细胞标记，另检查肺泡 II 型及红系簇的巨噬细胞多数证据（lineage_rules.json）。调整 {revised} 个，冲突保留原判 {conflicts} 个。簇汇总需过半数支持。"))
+            lines.append(tr(f"Uncertain calls retained: {review} ({conflicts} conflicts and {isolated} isolated signals).",
+                            f"保留原标签待复核共 {review} 个（冲突 {conflicts} 个，孤立信号 {isolated} 个）。"))
+            if ann.get("lineage_limited_panel"):
+                limited = _number(ann.get("lineage_limited_panel"))
+                lines.append(tr(f"Separately, {limited} cells had limited marker coverage.",
+                                f"另有 {limited} 个细胞标记覆盖不足。"))
         if method == "pbmc_reference":
             lines.append(tr("Models scored cells independently. Subtype calls were withheld for unassigned broad labels. Observed pairs were not used to relabel cells.",
                             "两套模型分别逐细胞打分。未获大类标签的细胞不报告亚型，未用观察到的组合改写标签。"))
@@ -417,6 +426,17 @@ def render_methods(snapshot, installed, *, lang):
                             f"CellTypist {v}：{name}，最低置信度 {cutoff}；scikit-learn（训练/运行）：{trained}/{runtime}。"))
             fingerprint(name, model.get("model_sha256"))
 
+    scores = result("s11_modules")
+    if scores:
+        scored, total = nums(scores, "n_modules", "set_count")
+        method = _choice(scores.get("score_method"), ("scanpy", "aucell"))
+        lines.append(tr(f"Gene scores: {method} scored {scored}/{total} gene sets per cell.",
+                        f"基因集评分：使用 {method} 逐细胞评分，成功 {scored}/{total} 个基因集。"))
+    panel = result("s15_genepanel")
+    if panel:
+        genes, figures = nums(panel, "n_genes", "n_figures")
+        lines.append(tr(f"Gene expression panel: {genes} genes, {figures} figures.",
+                        f"基因表达面板：{genes} 个基因，{figures} 张图。"))
     if len(lines) == 2:
         lines.append(tr("No supported recorded methods.", "暂无可供整理的分析记录。"))
     for title, packages in ((tr("Clustering environment", "聚类环境"), _record(graph.get("versions"))),

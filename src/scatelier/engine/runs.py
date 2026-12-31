@@ -119,7 +119,7 @@ def recover_runs(context):
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
             if (record.get("format_version") != 1 or record.get("run_id") != directory.name
-                    or record.get("branch_id") != context.active_branch):
+                    or record.get("branch_id") != context.active_branch or record.get("status") == "cancelled"):
                 continue
             if (not isinstance(record.get("module_id"), str) or not record["module_id"]
                     or record.get("status") not in ("running", "success", "skipped", "warning", "failed", "interrupted")

@@ -18,6 +18,10 @@ class ProgressEvent:
     timestamp: float = field(default_factory=time.time)
 
 
+class AnalysisCancelled(Exception):
+    """Cooperative stop before committing an analysis result."""
+
+
 class ProgressTracker:
     """Receives progress events and forwards them to a callback.
 
@@ -31,12 +35,19 @@ class ProgressTracker:
         self,
         module_id: str,
         callback: Optional[Callable[[ProgressEvent], None]] = None,
+        cancelled: Optional[Callable[[], bool]] = None,
     ):
         self.module_id = module_id
         self.callback = callback
+        self.cancelled = cancelled
         self._start_time: float = 0.0
 
+    def check_cancelled(self):
+        if self.cancelled and self.cancelled():
+            raise AnalysisCancelled()
+
     def _emit(self, phase: str, percent: int = 0, message: str = "") -> None:
+        self.check_cancelled()
         if self.callback:
             try:
                 self.callback(ProgressEvent(

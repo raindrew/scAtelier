@@ -414,6 +414,7 @@ class AnalysisContext:
     def execute_module(self, module, params=None, progress=None, *, persist=True, before_commit=None, log_message=None,
                        preflight_warnings=()):
         """Own the saved revision before computation, output writes and commit."""
+        from scatelier.engine.progress import AnalysisCancelled, ProgressTracker
         from scatelier.engine.runs import (
             ATTEMPTS, attempt, begin_run, bind_artifacts, finish_run, isolated_outputs, recover_runs,
         )
@@ -425,10 +426,19 @@ class AnalysisContext:
                 from scatelier.engine.base import StepResult
                 return StepResult.fail([error])
 
+            tracker = progress if isinstance(progress, ProgressTracker) else None
+            saved = persist and self.project_dir
+
             def run_step(output):
+                if tracker:
+                    tracker.check_cancelled()
                 data = self._analysis_input(module.module_id)
+                if not saved and tracker and tracker.cancelled and data is self.adata and data is not None:
+                    data = data.copy()
                 shape = getattr(data, "shape", None)
                 result = module.run(adata=data, params=params, output_dir=output, progress=progress)
+                if tracker:
+                    tracker.check_cancelled()
                 if preflight_warnings:
                     result.warnings = list(dict.fromkeys([*preflight_warnings, *result.warnings]))
                     if result.status == "success":
@@ -439,11 +449,15 @@ class AnalysisContext:
                     result.artifacts.setdefault("output_shape", list(result.adata.shape))
                 return result
 
-            if not persist or not self.project_dir:
+            if not saved:
                 try:
                     result = run_step(self.output_dir)
+                    if result.success and before_commit:
+                        before_commit()
                     self.commit_result(module.module_id, result, params=params, persist=False)
                     return result
+                except AnalysisCancelled:
+                    raise
                 except Exception as exc:
                     self.invalidate_downstream(module.module_id)
                     self.record_step_failure(module.module_id, str(exc))
@@ -477,10 +491,19 @@ class AnalysisContext:
                 if result.success:
                     if before_commit:
                         before_commit()
+                    if tracker:
+                        tracker.check_cancelled()
                     self.plugin_data.setdefault(ATTEMPTS, {})[module.module_id] = attempt(
                         {**record, "status": result.status, "errors": []}, directory)
                     self.commit_result(module.module_id, result, params=params, persist=persist)
                     record["warnings"] = list(result.warnings)
+            except AnalysisCancelled:
+                # Close the journal first so recovery cannot mistake a stop for a crash.
+                try:
+                    finish_run(directory, record, "cancelled")
+                finally:
+                    self._restore_saved_state()
+                raise
             except Exception as exc:
                 self._restore_failed_run(directory, record, [str(exc)], log_message)
                 raise
@@ -493,8 +516,7 @@ class AnalysisContext:
                 logging.getLogger(__name__).warning("Saved analysis; run record will be recovered on reopen: %s", exc)
             return result
 
-    def _restore_failed_run(self, directory, record, errors, log_message=None, diagnostic_result=None):
-        from scatelier.engine.runs import ATTEMPTS, attempt, finish_run
+    def _restore_saved_state(self):
         try:
             restored = type(self)._load_project_file(self.project_dir, self.active_branch)
         except Exception as exc:
@@ -506,6 +528,10 @@ class AnalysisContext:
         self.__dict__.update(restored.__dict__)
         if previous_data is not self.adata and getattr(previous_data, "isbacked", False):
             previous_data.close()
+
+    def _restore_failed_run(self, directory, record, errors, log_message=None, diagnostic_result=None):
+        from scatelier.engine.runs import ATTEMPTS, attempt, finish_run
+        self._restore_saved_state()
         failed = {**record, "status": "failed", "errors": list(errors)}
         self.plugin_data.setdefault(ATTEMPTS, {})[record["module_id"]] = attempt(failed, directory)
         if record["module_id"] not in self.completed_steps:

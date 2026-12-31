@@ -169,6 +169,25 @@ def test_methods_use_completed_results_not_current_settings_or_untrusted_text(pr
             assert ("correction failed" if lang == "en" else "校正失败") in doc
 
 
+def test_methods_include_review_denominators_and_completed_gene_panels_only():
+    from scatelier.engine.methods import render_methods
+    artifacts = {
+        "s10_annotation": dict(lineage_version="lineage-v1", lineage_revised=8,
+                               lineage_conflict=10, lineage_isolated=1, lineage_limited_panel=4),
+        "s11_modules": dict(n_modules=13, set_count=14, score_method="scanpy", modules=["private"]),
+        "s15_genepanel": dict(n_genes=5, n_figures=2, feature_ids=["private"]),
+    }
+    snapshot = {"completed_steps": list(artifacts), "step_results": {
+        key: {"status": "success", "artifacts": data} for key, data in artifacts.items()}}
+    en = render_methods(snapshot, {}, lang="en")
+    zh = render_methods(snapshot, {}, lang="zh")
+    assert "11 (10 conflicts and 1 isolated" in en and "复核共 11 个" in zh
+    assert "5 genes, 2 figures" in en and "5 个基因，2 张图" in zh
+    assert all("13/14" in doc and "private" not in doc for doc in (en, zh))
+    snapshot["step_results"]["s11_modules"]["status"] = "failed"
+    assert "13/14" not in render_methods(snapshot, {}, lang="en")
+
+
 def test_methods_reuse_bbknn_and_ignore_stale_or_failed_modules():
     from scatelier.engine.methods import render_methods
 

@@ -94,6 +94,13 @@ class Selection:
                 r"(?<![不非])(?:不等于|(?:不能|不应|不可|不宜|不得)(?:直接)?(?:计入|视作|视为|算作|当作))(?:预测)?阴性",
                 "未作判定", prose)
             if re.search(
+                r"(?:所有|全部|每个|全部的)细胞.{0,14}(?:参与|接受|经过|完成|受检|检测|筛查)|"
+                r"(?:检测|筛查|覆盖).{0,8}(?:所有|全部|每个)细胞|全覆盖|无一漏检|没有未检|"
+                r"(?:全部|均已|全量|全体)(?:都|已)?(?:受检|参与|完成检测)|"
+                r"(?<![不未])(?:可|能|能够|可以)(?:直接|据此)?(?:推算|得出|计算|确定|估计).{0,6}(?:漏检率|灵敏度|误报率)|"
+                r"\b(?:all cells|every cell)\b.{0,30}\b(?:tested|screened|assessed|included)|"
+                r"\b(?:tested|screened|covered) (?:all cells|every cell)|\b(?:full|complete|universal) coverage\b|"
+                r"\bcan (?:directly )?(?:infer|calculate|estimate|derive).{0,20}(?:miss rate|sensitivity|false.negativ)|"
                 r"低估|高估|(?:未测|未检).{0,12}(?:是否|计入|视作|视为|算作|当作|是|等于).{0,5}阴性|"
                 r"\b(?:under|over)estimat\w*|untested.{0,15}(?:counts? as|are|treated as) negative", checked, re.I
             ):

@@ -8,7 +8,7 @@ from PySide6.QtCore import QThread, Signal
 
 from scatelier.engine.base import BaseModule
 from scatelier.engine.context import AnalysisContext
-from scatelier.engine.progress import ProgressTracker
+from scatelier.engine.progress import AnalysisCancelled, ProgressTracker
 from scatelier.engine.project_io import ProjectConflictError
 from scatelier.engine.shared.i18n import t
 
@@ -128,6 +128,8 @@ class PipelineWorker(QThread):
         self.context = context
         self.params = params
         self._stop_requested = False
+        self.saving = False
+        self.cancelled = False
         self.project_conflict = False
         self.preflight_warnings = ()
         self.failed_attempt = False
@@ -135,6 +137,7 @@ class PipelineWorker(QThread):
     def run(self):
         """Execute the module in the background thread."""
         if self._stop_requested:
+            self.cancelled = True
             self.step_cancelled.emit(t("Stopped before starting the operation"))
             return
         # Analysis modules create figures from worker threads; force a non-GUI
@@ -158,32 +161,39 @@ class PipelineWorker(QThread):
         tracker = ProgressTracker(
             module_id=self.module.module_id,
             callback=progress_callback,
+            cancelled=lambda: self._stop_requested,
         )
+
+        def start_save():
+            self.saving = True
+            tracker.check_cancelled()
+            self.progress_updated.emit(100, t("Saving project..."))
 
         try:
             result = self.context.execute_module(
                 self.module, self.params, tracker,
                 preflight_warnings=self.preflight_warnings,
-                before_commit=lambda: self.progress_updated.emit(100, t("Saving project...")),
+                before_commit=start_save,
                 log_message=self.log_message.emit)
 
             if result.success:
                 self.step_finished.emit(result)
-                if self._stop_requested:
-                    self.step_cancelled.emit(t("Stopped after saving the completed operation"))
             else:
                 self.failed_attempt = True
                 self.step_diagnostics.emit(self.module.module_id, result)
                 self.step_error.emit("; ".join(result.errors))
 
+        except AnalysisCancelled:
+            self.cancelled = True
+            self.step_cancelled.emit(t("Stopped. Previous results retained."))
         except Exception as e:
             self.failed_attempt = True
             self.project_conflict = isinstance(e, ProjectConflictError)
             self.step_error.emit(str(e))
 
     def request_stop(self):
-        """Request the worker to stop after the current operation."""
-        self._stop_requested = True
+        if not self.saving:
+            self._stop_requested = True
 
 
 class AgentPlanWorker(QThread):
@@ -279,10 +289,15 @@ class AgentPlanWorker(QThread):
                 elif event.phase == "error":
                     self.log_message.emit(f"[{event.module_id}] Error: {event.message}")
 
-            tracker = ProgressTracker(module_id=module_id, callback=progress_callback)
+            tracker = ProgressTracker(module_id=module_id, callback=progress_callback,
+                                      cancelled=lambda: self._stop_requested)
             try:
                 result = self.context.execute_module(module, params, tracker, log_message=self.log_message.emit,
                                                      preflight_warnings=warnings)
+            except AnalysisCancelled:
+                self.plan_stopped = True
+                self.plan_finished.emit(t("Stopped. Previous results retained."))
+                return
             except Exception as exc:
                 self.step_error.emit(module_id, str(exc))
                 return

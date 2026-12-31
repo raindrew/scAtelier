@@ -111,7 +111,15 @@ can be handled offline; the requested completed step now actually runs again.
 Saved settings are reused. Explicit parameter changes override only the named
 settings. Missing prerequisites use their own saved settings, including a decision
 to continue without doublet filtering. The confirmation warns about downstream
-results that will become outdated. Previewing or canceling never changes the project.
+results that will become outdated. Declining a preview never starts the plan.
+During execution, Stop rolls back the uncommitted step at a progress checkpoint
+or before saving. Previously committed steps are not rolled back.
+
+Local checks distinguish a saved QC setting from the actual library limits,
+mixed clusters from Unknown labels, and tested from untested cells. Local
+replies follow the interface language. The model does not see the underlying
+records in evidence selection. Its qualitative output is screened, not proven
+correct. A rejected interpretation does not invalidate the local calculation.
 
 Only short, explicitly recognized commands use the offline execution shortcut.
 Requests containing parameter changes, exclusions or multiple operations are not

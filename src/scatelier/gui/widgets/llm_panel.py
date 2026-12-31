@@ -85,6 +85,7 @@ class LLMPanel(GlassSurface):
         input_layout = QHBoxLayout()
         self._input = QLineEdit()
         self._input.setPlaceholderText(t("Ask a question..."))
+        self._input.setToolTip(t("Local evidence uses the interface language."))
         self._input.returnPressed.connect(self._send_message)
         input_layout.addWidget(self._input, stretch=1)
 

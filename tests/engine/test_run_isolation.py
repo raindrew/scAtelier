@@ -51,6 +51,25 @@ def test_preflight_warning_survives_run_and_reopen(tmp_path, mini_adata):
     assert step["artifacts"]["input_shape"] == step["artifacts"]["output_shape"] == list(mini_adata.shape)
 
 
+def test_stop_during_rerun_does_not_replace_the_saved_attempt(tmp_path, mini_adata):
+    from scatelier.engine.progress import AnalysisCancelled, ProgressTracker
+
+    context = project(tmp_path, mini_adata)
+    original = context.execute_module(Writer())
+    revision = context.revision
+    stop = []
+    tracker = ProgressTracker("writer", cancelled=lambda: bool(stop))
+    with pytest.raises(AnalysisCancelled):
+        context.execute_module(Writer(), {"mutate": True, "value": "partial"}, tracker,
+                               before_commit=lambda: stop.append(True))
+    journals = [json.loads(p.read_text()) for p in (tmp_path / "outputs/runs").glob("*/run.json")]
+    assert sorted(j["status"] for j in journals) == ["cancelled", "success"]
+    for state in [context, AnalysisContext.load_project_file(str(tmp_path))]:
+        assert state.revision == revision and state.is_complete("writer")
+        assert state.latest_attempt("writer")["run_id"] == original.metrics["analysis_run_id"]
+        assert "unsafe" not in state.adata.obs
+
+
 def test_reruns_use_distinct_paths_and_keep_previous_files(tmp_path, mini_adata):
     context = project(tmp_path, mini_adata)
     first = context.execute_module(Writer(), {"value": "first"})

@@ -173,6 +173,27 @@ def _analysis_notes(module, info):
         lines.append(t("Low RNA: {n:,} retained for review.").format(n=info["qc_low_rna_kept"]))
     if module == "s02_qc" and info.get("qc_mt_kept"):
         lines.append(t("Skewed MT%: {n:,} retained for review.").format(n=info["qc_mt_kept"]))
+    if module == "s02_qc":
+        from scatelier.engine.research_evidence import mt_limits
+        ranges = info.get("qc_ranges") or {}
+        bounds = []
+        for metric, name in (("total_counts", "Counts"), ("n_genes_by_counts", "Genes")):
+            for direction, symbol in (("lower", "≥"), ("upper", "≤")):
+                values = ranges.get(metric, {}).get(direction)
+                if isinstance(values, list) and len(values) == 2 and all(type(v) in (float, int) for v in values):
+                    label = " – ".join(dict.fromkeys(f"{v:.2f}" for v in values))
+                    bounds.append(f"{t(name)} {symbol} {label}")
+        if bounds:
+            lines.append(t("Applied limits by library") + ": " + " · ".join(bounds))
+        if mt := mt_limits(info):
+            lines.append(mt)
+    if module == "s03_doublets" and isinstance(info.get("sample_stats"), dict):
+        cutoffs = [row.get("threshold") for row in info["sample_stats"].values()
+                   if isinstance(row, dict) and row.get("status") == "tested"]
+        values = [v for v in cutoffs if type(v) in (int, float) and 0 <= v <= 1]
+        if values:
+            lines.append(t("Doublet Score Threshold") + ": " +
+                         " – ".join(dict.fromkeys(f"{v:.4g}" for v in (min(values), max(values)))))
     if module == "s03_doublets" and info.get("priority_candidates"):
         lines.append(t("Possible missed doublets: review {n:,} candidates first. Kept by default.").format(
             n=info["priority_candidates"]))
@@ -205,6 +226,8 @@ def _analysis_notes(module, info):
     if module == "s04_filter" and "excluded_qc" in info and "excluded_doublets" in info:
         lines.append(t("Excluded: QC {qc:,} · additional doublets {doublets:,}.").format(
             qc=info["excluded_qc"], doublets=info["excluded_doublets"]))
+        if info.get("untested_qc"):
+            lines.append(t("Not tested for doublets after QC: {n:,}. Not negative calls.").format(n=info["untested_qc"]))
     if module == "s09_markers" and info.get("n_markers"):
         if "unique_markers" in info:
             lines.append(t("{n:,} distinct genes.").format(n=info["unique_markers"]))
@@ -214,6 +237,8 @@ def _analysis_notes(module, info):
         if info.get("lineage_revised") or info.get("lineage_conflict") or info.get("lineage_isolated"):
             lines.append(t("Lineage review: {n:,} revised · {k:,} uncertain, original kept.").format(
                 n=info.get("lineage_revised", 0), k=info.get("lineage_conflict", 0) + info.get("lineage_isolated", 0)))
+            lines.append(t("Conflicts: {n:,} · isolated signals: {k:,}.").format(
+                n=info.get("lineage_conflict", 0), k=info.get("lineage_isolated", 0)))
         if info.get("lineage_limited_panel"):
             lines.append(t("Insufficient marker coverage for {n:,} cells. Cluster labels kept.").format(
                 n=info["lineage_limited_panel"]))
@@ -267,6 +292,7 @@ class AnalysisWorkspace(QWidget):
         self.status_label.hide()
 
         self.result_summary = QTextBrowser()
+        self.result_summary.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.result_summary.setReadOnly(True)
         self.result_summary.setOpenLinks(False)
         self.result_summary.setOpenExternalLinks(False)
@@ -318,7 +344,7 @@ class AnalysisWorkspace(QWidget):
         self.actions.addWidget(self.time_label)
         self.actions.addStretch()
         self.table = None
-        if module_id in {"s02_qc", "s03_doublets", "s09_markers", "s10_annotation"}:
+        if module_id in {"s02_qc", "s03_doublets", "s04_filter", "s09_markers", "s10_annotation"}:
             self.table = ResultTable()
             self.table_controls = QHBoxLayout()
             self.table_controls.addWidget(self.table.choice)
@@ -553,7 +579,7 @@ class AnalysisWorkspace(QWidget):
         if figure_paths:
             if self._preview_first_figure(figure_paths):
                 self._has_figure = True
-                height = {"s02_qc": 116, "s10_annotation": 166, "s11_modules": 108}.get(self.module_id, 72)
+                height = {"s02_qc": 180, "s03_doublets": 128, "s10_annotation": 180, "s11_modules": 108}.get(self.module_id, 72)
                 self.result_summary.setMaximumHeight(height)
                 self.figure_viewer.setMinimumHeight(220)
                 self.figure_viewer.tools.show()
@@ -585,7 +611,8 @@ class AnalysisWorkspace(QWidget):
         if self.module_id == "s19_export" and archive and Path(str(archive)).is_file():
             self._export_folder = Path(archive).resolve().parent
             url = QUrl.fromLocalFile(str(self._export_folder)).toString()
-            self.result_summary.append(f'<p><a href="{escape(url, quote=True)}">{escape(t("Open Export Folder"))}</a></p>')
+            self.result_summary.append(f'<p><a href="{escape(url, quote=True)}">{escape(t("Open Export Folder"))}</a>'
+                                       f'<br>{escape(str(Path(archive).resolve()))}</p>')
             self.result_summary.verticalScrollBar().setValue(0)
         self._summary_height = self.result_summary.maximumHeight()
         self.result_summary.show()
@@ -593,7 +620,7 @@ class AnalysisWorkspace(QWidget):
             if status not in {"success", "warning"}:
                 self.table.clear()
             elif self.table.load(self.module_id, artifacts, self._project_output_dir()):
-                self._summary_height = 110 if self.module_id == "s10_annotation" else 92
+                self._summary_height = {"s10_annotation": 160, "s02_qc": 180, "s03_doublets": 128}.get(self.module_id, 100)
             self.table_toggle.setChecked(self.module_id not in {"s02_qc", "s03_doublets"})
             self._toggle_help(False)
 
