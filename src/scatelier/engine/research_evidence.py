@@ -120,8 +120,9 @@ def qualitative(text, identifiers):
     # A relation between columns is not a claim that a table contains two columns.
     text = re.sub(r"(?<![有共含为计余零一二三四五六七八九十])两列(?=(?:可能|也许|会|是否|存在|之间|均|都|的|不|在))",
                   "列间", text)
+    # Unicode versions before 15.1 miss common Chinese forms of "two".
     return (bool(re.search(r"[a-zA-Z一-鿿]", text))
-            and not re.search(r"[%‰=<>≤≥+/∪∩⊆]|[零〇百千万亿]", text)
+            and not re.search(r"[%‰=<>≤≥+/∪∩⊆]|[零〇两兩俩倆百千万亿]", text)
             and not any(c.isnumeric() and c != "一" for c in text)
             and not _NUMBER_WORD.search(text))
 
