@@ -510,6 +510,8 @@ class S02QC(BaseModule):
                 for i, sample in enumerate(samples or [])
             }
             summary, warnings = recommend_qc(ad, qc_params)
+            from scatelier.engine.shared.lineage_qc import assess
+            proxies = assess(ad, ad.layers[layer] if layer else ad.X)
             ad.uns["scatelier_qc"]["parameters"] = {
                 key: value for key, value in params.items() if key != "samples" and isinstance(value, (str, int, float, bool))
             }
@@ -532,6 +534,9 @@ class S02QC(BaseModule):
         from scatelier.engine.shared.qc import REFERENCE_COLUMNS, retention_audit, retention_gap
         by_type, gap = retention_audit(ad.obs, ad.uns["scatelier_qc"]["batch_key"])
         tables = ["qc_cell_metrics.csv", "qc_sample_summary.csv", "qc_thresholds.csv"]
+        if not proxies.empty:
+            proxies.to_csv(f"{qc_dir}/qc_lineage_retention.csv", index=False)
+            tables.append("qc_lineage_retention.csv")
         fixed_gap = None
         reference_keys = [key for key in REFERENCE_COLUMNS if key in ad.obs]
         reference_cells = None
@@ -619,6 +624,7 @@ class S02QC(BaseModule):
                 "qc_low_rna_kept": int(ad.obs["qc_low_rna_kept"].sum()),
                 "qc_mt_kept": int(ad.obs["qc_mt_kept"].sum()),
                 "qc_mt_candidates": int(ad.obs["qc_mt_candidate"].sum()),
+                "qc_lineage_candidates": int(ad.obs.qc_lineage_candidate.sum()) if not proxies.empty else 0,
                 "qc_mad_scale": ad.uns["scatelier_qc"]["mad_scale"],
                 "cap_high_rna": ad.uns["scatelier_qc"]["cap_high_rna"],
                 "qc_n_mads": ad.uns["scatelier_qc"]["n_mads"],

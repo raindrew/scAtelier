@@ -305,6 +305,7 @@ def recommend_qc(adata, params):
                 else:
                     continue
                 other_failure[index] = False
+    adata.obs.drop(columns=["qc_lineage_proxy", "qc_lineage_candidate"], errors="ignore", inplace=True)
     adata.obs["qc_pass"] = [not reasons for reasons in reason_bits]
     adata.obs["qc_adaptive_only"] = fixed_pass & ~adata.obs["qc_pass"].to_numpy()
     adata.obs["qc_low_rna_kept"] = protected_reason != ""

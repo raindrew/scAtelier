@@ -4,10 +4,11 @@ import numpy as np
 import pandas as pd
 
 from .annotation_state import cluster_basis
+from .lineage_qc import lineage_mask
 from .qc import count_source
 from .stable_review import review_mask
 
-VERSION = "boundary-v1"
+VERSION = "boundary-v2"
 
 
 def _retest(counts, passed, query, rate, pcs, threshold):
@@ -36,7 +37,11 @@ def _pairs(data, key, stats, keep):
     candidates &= (obs.qc_mt_candidate & obs.qc_pair_max.ge(0)
                    & obs.qc_pair_max.lt(.05) & obs.doublet_status.eq("qc_excluded")
                    & obs.predicted_doublet.isna()).to_numpy(dtype=bool, na_value=False)
-    if not candidates.any():
+    peers = lineage_mask(data, key)
+    peers &= (obs.qc_pair_max.ge(0) & obs.qc_pair_max.lt(.15)
+              & obs.doublet_status.eq("qc_excluded") & obs.predicted_doublet.isna()
+              ).to_numpy(dtype=bool, na_value=False)
+    if not candidates.any() and not peers.any():
         return
     high = (obs.doublet_candidate.eq(True) & obs.predicted_doublet.eq(False)
             & obs.doublet_status.eq("tested") & obs.doublet_cross_score.between(.75, 1)
@@ -55,12 +60,22 @@ def _pairs(data, key, stats, keep):
             continue
         # Skip a whole tail rather than breaking ties to fill a removal quota.
         genes = obs.n_genes_by_counts
-        tail = high & mask & genes.ge(genes.iloc[core].quantile(.95)).to_numpy()
-        if not 0 < tail.sum() <= .0025 * len(core):
-            continue
         ceiling = 1.1 * obs.pct_counts_mt.iloc[core].max()
-        query = np.flatnonzero(mask & candidates & obs.pct_counts_mt.le(ceiling).to_numpy())
+        original = candidates & obs.pct_counts_mt.le(ceiling).to_numpy()
+        expanded = (mask & peers).any()
+        query = np.flatnonzero(mask & (original | peers))
+        if len(query) > min(250, .005 * len(core)):
+            query = np.flatnonzero(mask & original)
+            expanded = False
         if not 0 < len(query) <= min(250, .005 * len(core)):
+            continue
+        upper = genes.ge(genes.iloc[core].quantile(.95))
+        if expanded:
+            # Below the original tail require stronger support from both scores.
+            upper |= (genes.ge(genes.iloc[core].quantile(.90))
+                      & obs.doublet_cross_score.ge(.80) & obs.doublet_coex_pct.ge(98))
+        tail = high & mask & upper.to_numpy(dtype=bool, na_value=False)
+        if not 0 < tail.sum() <= (.005 if expanded else .0025) * len(core):
             continue
         yield core, query, tail, row.threshold
 

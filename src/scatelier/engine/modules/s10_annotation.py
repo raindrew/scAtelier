@@ -356,6 +356,8 @@ class S10Annotation(BaseModule):
             progress.step_progress(60, "Applying labels...")
 
         review = {}
+        if adata.uns.get("scatelier_filter", {}).get("boundary_retained"):
+            warnings.append(t("Experimental filtering changed the graph input. Compare labels and Unknown with the default branch."))
         if reference:
             labels = adata.obs["cell_type" if rare else "celltypist_label"]
             _, _, breakdown = cluster_summary(adata.obs[cluster_key], labels)
@@ -480,13 +482,16 @@ class S10Annotation(BaseModule):
                         warnings.append(t("Partition review unavailable. Original annotation retained."))
                         votes = None
                     if votes is not None:
+                        if votes.attrs.get("neighborhood_failed"):
+                            warnings.append(t("Neighborhood review failed. Five-partition results retained."))
                         audit["before_partition"] = audit["final"]
                         audit["before_decision"] = audit["decision"]
                         changed = votes.before.ne(votes.after)
                         audit.loc[changed, "decision"] = votes.loc[changed, "decision"]
                         audit["final"] = votes.after
                         votes["cluster"] = clusters
-                        ranks = pd.Categorical(votes.decision, categories=["conflict", "consensus", "review", "kept"])
+                        ranks = pd.Categorical(votes.decision, categories=[
+                            "conflict", "neighborhood", "consensus", "review", "kept"])
                         votes.iloc[ranks.argsort(kind="stable")].to_csv(
                             Path(ann_dir) / "partition_review.csv", index_label="cell_id")
                         all_tables.append("partition_review.csv")
@@ -494,6 +499,11 @@ class S10Annotation(BaseModule):
                                       partition_conflicts=int(votes.decision.eq("conflict").sum()),
                                       partition_disputed=int(votes.decision.eq("review").sum()))
                         adata.uns["scatelier_annotation"]["partition_version"] = VERSION
+                        if "before_local" in votes:
+                            from scatelier.engine.shared.neighborhood_review import VERSION as local_version
+                            review.update(neighborhood_version=local_version,
+                                          neighborhood_changes=int(votes.after.ne(votes.before_local).sum()))
+                            adata.uns["scatelier_annotation"]["neighborhood_version"] = local_version
                 labels = audit["final"]
                 cluster_mapping, _, breakdown = cluster_summary(clusters, labels)
                 review["mixed_clusters"] = breakdown.loc[breakdown.mixed, "cluster"].unique().tolist()
@@ -531,9 +541,12 @@ class S10Annotation(BaseModule):
                                   "T/NK changes require 5% cluster support. "
                                   "Retain original call on conflict or insufficient evidence."}
                 if review.get("partition_version"):
+                    basis = dict(adata.uns["leiden"]["scatelier_basis"])
+                    if "n_pcs" in basis:
+                        basis["n_pcs"] = int(basis["n_pcs"])
+                    basis["resolution"] = float(basis["resolution"])
                     rules["partition_review"] = dict(version=VERSION, seed_resolution_factor=TRIALS,
-                        basis={**adata.uns["leiden"]["scatelier_basis"],
-                               "resolution": float(adata.uns["leiden"]["scatelier_basis"]["resolution"])},
+                        basis=basis,
                         votes_required=4,
                         exception="Unknown only within a measured pair, no opposing votes. Three votes need three markers.",
                         b_anchors=B_ANCHORS,
@@ -541,6 +554,12 @@ class S10Annotation(BaseModule):
                         myeloid="Only originally unknown monocyte/macrophage ties with at least two target "
                                 "anchors and no opposing anchor of the pair. Preserve assigned myeloid labels.",
                         scope="After lineage review. Same graph; votes are correlated. T/NK and monocyte/macrophage only.")
+                    if review.get("neighborhood_version"):
+                        rules["neighborhood_review"] = dict(version=review["neighborhood_version"],
+                            neighbors=[12, 30], required=[4, 10], max_opposing=1,
+                            source="Exclusive RNA proxies on exact S08 coordinates, self excluded.",
+                            scope="Unresolved positive pairs or cluster-only T/NK. No consensus or conflict override.",
+                            markers="Two own hits; one anchor (two myeloid). Veto opposing or DC anchor.")
                 (Path(ann_dir) / "lineage_rules.json").write_text(json.dumps(rules, indent=2), encoding="utf-8")
                 all_tables.extend(["lineage_review.csv", "lineage_rules.json", "cluster_composition.csv"])
                 adata.uns["scatelier_annotation"]["lineage_version"] = review["lineage_version"]

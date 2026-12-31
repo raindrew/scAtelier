@@ -1,5 +1,10 @@
 # Partition stability / 分群稳定性
 
+For the additional two-scale check and the current optional filter see
+[neighborhood review and RNA loss / 邻域复核与分组质控](NEIGHBORHOOD_REVIEW.md).
+The fixed-graph trials and boundary-v1 evaluation below are the earlier baseline.
+下文为同图投票及旧版试验过滤的基线；新版复核条件与实测结果见上方链接。
+
 **Annotation → Partition stability** compares the original broad RNA call
 with a review on the same neighborhood graph. A stable label can be wrong.
 Votes are correlated, not independent models or probabilities. **Support / 5**
@@ -116,7 +121,7 @@ locking the rule, not new biological samples.
   细胞改判为 T。前两组参与了问题定位；第三组是新扰动，不是新样本。重新建图
   和补充肺图谱、混合对照的改善很小。
 
-## Experimental filter / 试验性过滤
+## Experimental filter v1 / 试验性过滤旧版
 
 **Off by default.** Compare only in a separate branch after adaptive QC
 and automatic doublet detection on the same libraries. Use recommended

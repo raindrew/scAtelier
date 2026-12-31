@@ -8,14 +8,13 @@ from scipy import sparse
 from .annotation import score_cluster_level
 from .annotation_state import cluster_basis
 from .gene_sets import resolve_gene_sets
+from .lineage_qc import B_ANCHORS
 from .lineage_review import RULES, review_lineages
 from .utils import validate_fuzzy_graph
 
 VERSION = "partition-review-v1"
 TRIALS = ((13, .8), (37, .9), (71, 1.), (101, 1.1), (137, 1.2))
 B_TYPES = ("B Cells", "Plasma Cells")
-B_ANCHORS = {"B Cells": ["CD19", "CD22", "MS4A1", "PAX5"],
-             "Plasma Cells": ["PRDM1", "SDC1", "TNFRSF17"]}
 
 
 def resolve(data, markers, audit, details, votes):
@@ -131,4 +130,19 @@ def partition_review(data, markers, audit, details):
             work, markers, return_details=True, require_enrichment=True)
         trial = review_lineages(work, clusters, clusters.map(mapping), cluster_labels=labels)
         votes[f"seed_{seed}"] = trial.final
-    return resolve(data, markers, audit, details, pd.DataFrame(votes))
+    from .neighborhood_review import evidence, reconcile
+    trials = pd.DataFrame(votes)
+    frame = resolve(data, markers, audit, details, trials)
+    try:
+        local = evidence(data, basis)
+        if local is None:
+            return frame
+        labels = details.set_index(details.cluster.astype(str))
+        best = audit.cluster.map(labels.best_label.where(labels.best_score.gt(0)))
+        second = audit.cluster.map(labels.second_label.where(labels.second_score.gt(0)))
+        result = reconcile(frame, audit, best, second, local)
+        result["votes"] = trials.eq(result.after, axis=0).sum(axis=1)
+        return result
+    except (ValueError, KeyError, TypeError, IndexError, RuntimeError, ArithmeticError, MemoryError, ImportError):
+        frame.attrs["neighborhood_failed"] = True
+        return frame

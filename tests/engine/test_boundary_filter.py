@@ -100,6 +100,24 @@ def test_no_unilateral_change(capture, reason, monkeypatch):
     assert not result.boundary_retained.any() and not result.boundary_removed.any()
 
 
+def test_expanded_tail_requires_both_stronger_scores(capture):
+    from scatelier.engine.shared.lineage_qc import VERSION
+    o = capture.obs
+    capture.uns["scatelier_qc"]["lineage_version"] = VERSION
+    o["qc_lineage_candidate"] = ~o.qc_pass
+    o.loc["1000", ["pct_counts_mt", "qc_pair_max"]] = [17., .1]
+    o.loc[o.index[1:74], "n_genes_by_counts"] = 900
+    stats = capture.uns["scatelier_doublets"]["sample_summary"]
+    assert not bf.has_boundary_pair(capture, "sample", stats)
+    o.loc["0", "doublet_coex_pct"] = 98
+    assert bf.has_boundary_pair(capture, "sample", stats)
+    o.loc["0", "doublet_cross_score"] = .79
+    assert not bf.has_boundary_pair(capture, "sample", stats)
+    o.loc["0", "doublet_cross_score"] = .8
+    o.loc["1000", "qc_pair_max"] = .15
+    assert not bf.has_boundary_pair(capture, "sample", stats)
+
+
 def test_retest_rejects_stale_library_membership_even_with_same_counts(capture):
     o = capture.obs
     o.loc[o.index[0], "sample"] = "b"
