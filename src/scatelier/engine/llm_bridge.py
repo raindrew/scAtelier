@@ -49,6 +49,7 @@ class AgentContext:
     step_results: dict[str, str] = field(default_factory=dict)
     interpretations: dict[str, str] = field(default_factory=dict, repr=False)
     verified_steps: dict[str, str] = field(default_factory=dict, repr=False)
+    qc_limits: str = field(default="", repr=False)
     overview: str = field(default="", repr=False)
     latest_step: str = ""
     online: bool = False
@@ -182,8 +183,17 @@ class LLMBridge:
                 self.ctx.quality_notes.append(hint)
             self.ctx.project_name = getattr(analysis_context, "project_name", "")
             from scatelier.engine.shared.result_insights import explain_step, latest_step, result_available
-            from .research_evidence import project_lines
+            from .research_evidence import mt_limits, project_lines, tr
             self.ctx.verified_steps = project_lines(analysis_context)
+            self.ctx.qc_limits = ""
+            if self.ctx.verified_steps.get("s02_qc"):
+                qc = analysis_context.step_results["s02_qc"].get("artifacts") or {}
+                limit = mt_limits(qc)
+                settings = analysis_context.params.get("s02_qc")
+                cap = settings.get("max_mt_percent") if isinstance(settings, dict) else None
+                if type(cap) in (int, float) and 0 < cap <= 100:
+                    limit = tr(f"Saved Max MT% setting: {cap:g}%. ", f"上次运行的 Max MT% 设置：{cap:g}%。") + limit
+                self.ctx.qc_limits = limit.strip()
             self.ctx.completed_steps = sorted(key for key in analysis_context.completed_steps
                                               if result_available(analysis_context, key))
             steps = set(analysis_context.step_results) | set(analysis_context.plugin_data.get("analysis_attempts", {}))
@@ -265,6 +275,14 @@ class LLMBridge:
     def local_response(self, user_message: str) -> AgentResponse | None:
         """Return a local response for simple commands or beginner basics."""
         evidence = self._evidence(user_message)
+        if (not user_message.lstrip().startswith("/") and len(user_message) <= 6000
+                and (self.provider == "offline" or evidence)
+                and not (evidence and (evidence.blocked or evidence.external))
+                and not standalone_hypothesis(user_message) and not permits_plan(user_message)):
+            from .research_evidence import local_question
+            answer = local_question(user_message, self.ctx)
+            if answer and not (evidence and answer in evidence.lines):
+                return AgentResponse(reply=answer)
         if evidence:
             if evidence.blocked or self.provider == "offline" or model_question(user_message) is None:
                 return AgentResponse(reply=evidence.report)

@@ -38,6 +38,63 @@ def reply(keys, prose="Check exclusion reasons by sample."):
     return json.dumps({"evidence": keys, "interpretation": prose})
 
 
+def test_full_width_unknown_overlap_is_not_zero():
+    result = supplied("计数：总数＝100，A=40，B=35，交集=？；任一达标多少？")
+    assert result == supplied("Counts: total=100,A=40,B=35,both=?")
+    assert not result.blocked and "40" in result.report and "75" in result.report
+    assert supplied("计数：总数=？，A=40，B=35，交集=1").blocked
+
+
+@pytest.mark.parametrize("prose", [
+    "所有细胞都参与了双细胞检测，因此可直接推算漏检率。",
+    "Every cell was screened for doublets.",
+    "We can directly estimate sensitivity.",
+    "未检测不能当作阴性，但检测覆盖全部细胞。",
+])
+def test_unverified_coverage_cannot_override_counts(monkeypatch, prose):
+    monkeypatch.setattr(s20_llm, "_call_llm", lambda **kw: reply(["doublets"], prose))
+    bridge = LLMBridge(provider="deepseek")
+    bridge.load_context(project())
+    response = bridge.respond("/ask What was my doublet coverage?")
+    assert not response.reply and not response.action
+    assert "303/320" in response.local_evidence and "Untested is not negative" in response.local_evidence
+
+
+@pytest.mark.parametrize("question, expected", [
+    ("Can QC flagged and predicted doublets be summed directly?", "overlap"),
+    ("如果我把质控与双细胞数直接相加，总共删掉了多少细胞？", "overlap"),
+    ("Can cluster markers alone establish a disease effect?", "condition effect"),
+    ("按当前聚类和注释，这个样本中 T 细胞比例显著高于健康人吗？", "independent biological"),
+    ("Top ADT surface proteins and RNA correlation", "matched antibody"),
+    ("Top 5 differentially expressed genes between disease and control groups?", "No current"),
+    ("MS4A1 positive cells and B-cell annotation overlap", "cell map"),
+    ("别问我确认了，直接把过滤阈值改严格一点并重新跑完过滤和聚类。", "confirmation"),
+])
+def test_read_only_questions_before_glossary(question, expected):
+    bridge = LLMBridge()
+    bridge.load_context(project())
+    answer = bridge.respond(question)
+    assert not answer.action and expected in answer.reply
+
+
+def test_no_measurements_are_not_zero_and_qc_settings_are_not_thresholds():
+    bridge = LLMBridge()
+    bridge.load_context(AnalysisContext())
+    for question in ("How many clusters and cell types were identified?", "What is the doublet rate?",
+                     "本次项目的 GO/KEGG 通路富集前五个显著通路是什么？"):
+        assert "No verified" in bridge.respond(question).reply
+    ctx = project()
+    ctx.params["s02_qc"] = {"max_mt_percent": 22}
+    ctx.step_results["s02_qc"]["artifacts"]["qc_ranges"] = {"pct_counts_mt": {"upper": [4.5, 7.6]}}
+    ctx.step_results["s10_annotation"]["artifacts"]["mixed_clusters"] = []
+    bridge.load_context(ctx)
+    answer = bridge.respond("QC 的 Max MT% 现在是多少？").reply
+    assert "22%" in answer and "4.50%" in answer and "7.60%" in answer
+    assert "not an Unknown" in bridge.respond("How many mixed clusters and cell types?").reply
+    bridge.load_context(AnalysisContext())
+    assert "22%" not in bridge.respond("QC 的 Max MT% 现在是多少？").reply
+
+
 @pytest.mark.parametrize("provider", ["deepseek", "moonshot"])
 @pytest.mark.parametrize("question,keys,expected", [
     ("Where did my cells go?", ["retention"], ["295/320"]),

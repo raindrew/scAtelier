@@ -180,11 +180,11 @@ class MainWindow(QMainWindow):
         self._project_title.setObjectName("project_title")
         self._project_title.setMaximumWidth(186)
         bar.addWidget(self._project_title)
-        self._branch_icon = QLabel()
-        self._branch_icon.setPixmap(icon("GitBranch").pixmap(16, 16))
-        bar.addWidget(self._branch_icon)
-        self._branch_name = QLabel()
-        self._branch_name.setTextFormat(Qt.PlainText)
+        self._branch_name = QToolButton()
+        self._branch_name.setAutoRaise(True)
+        self._branch_name.setIcon(icon("GitBranch"))
+        self._branch_name.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self._branch_name.clicked.connect(self._show_branches)
         self._branch_name.setObjectName("subtitle")
         self._branch_name.setMaximumWidth(128)
         bar.addWidget(self._branch_name)
@@ -440,6 +440,7 @@ class MainWindow(QMainWindow):
         analysis_menu.addAction(t("&Stop"), self._on_stop, "Ctrl+.")
 
         view_menu = menubar.addMenu(t("&View"))
+        view_menu.addAction(t("Settings"), self._open_settings)
         self._reduce_transparency_action = view_menu.addAction(t("Reduce Transparency"))
         self._reduce_transparency_action.setCheckable(True)
         self._reduce_transparency_action.setChecked(self._display_preferences.reduce_transparency)
@@ -575,6 +576,8 @@ class MainWindow(QMainWindow):
         panel = self._progress_panel
         panel.setToolTip("")
         panel.reset()
+        panel._run_btn.setText(t("Skip correction") if module_id == "s07_batch" and self._skip_batch()
+                               else t("Run Analysis"))
         status = self._context.step_status(module_id) if self._context and module_id else None
         update, label = {
             "success": (panel.set_complete, t("Complete")),
@@ -673,7 +676,7 @@ class MainWindow(QMainWindow):
         if self._branch_busy():
             return
         directory = QFileDialog.getExistingDirectory(
-            self, t("Create or Select Project Folder"), self._project_dialog_directory())
+            self, t("Select an existing folder or create one in the folder picker."), self._project_dialog_directory())
         if not directory:
             return
         try:
@@ -873,6 +876,7 @@ class MainWindow(QMainWindow):
         self._gene_search.clear()
         self._pages["s08_clustering"].reset_embedding()
         self._context = ctx
+        self._refresh_nav_status()
         for page in self._pages.values():
             if hasattr(page, "restore_context"):
                 page.restore_context(ctx)
@@ -923,11 +927,32 @@ class MainWindow(QMainWindow):
             home.set_project_context(self._context)
             project = self._context
             name = home._project_name.text() if project else "scAtelier"
-            for label, text in ((self._project_title, name), (self._branch_name, home._branch_selector.currentText())):
-                label.setToolTip(text)
-                label.setText(label.fontMetrics().elidedText(text, Qt.ElideMiddle, label.maximumWidth()-6))
-            self._branch_icon.setVisible(project is not None)
+            path = project.project_dir if project else ""
+            if path and name != Path(path).name and project.project_name != "Synthetic demo":
+                name = f"{name} · {Path(path).name}"
+            self._project_title.setToolTip(path or name)
+            self._project_title.setText(self._project_title.fontMetrics().elidedText(name, Qt.ElideMiddle, 180))
+            branch = home._branch_selector.currentText()
+            self._branch_name.setToolTip(f"{t('Analysis Branch')}: {branch}")
+            self._branch_name.setText(self._branch_name.fontMetrics().elidedText(branch, Qt.ElideMiddle, 88).replace("&", "&&"))
             self._branch_name.setVisible(project is not None)
+
+    def _show_branches(self):
+        if self._context and not self._branch_busy():
+            self._navigate_to_page("home")
+            selector = self._pages["home"]._branch_selector
+            selector.setFocus()
+            if selector.count() > 1:
+                selector.showPopup()
+
+    def _skip_batch(self):
+        from scatelier.engine.shared.samples import missing_labels
+        data = self._context.adata if self._context else None
+        params = self._pages["s07_batch"].get_params()
+        key = params.get("batch_key")
+        return not params.get("batch_enabled", True) or (
+            data is not None and not getattr(data, "isbacked", False) and key in data.obs
+            and data.obs[key].nunique() == 1 and not missing_labels(data.obs[key]).any())
 
     def _continue_project(self):
         if self.operation_in_progress():
@@ -952,8 +977,9 @@ class MainWindow(QMainWindow):
         if target == "s08_clustering" and getattr(self._context.adata, "isbacked", False):
             page = t("Reference Analysis")
         button.setIcon(icon(NavigationDelegate.GLYPHS[target]))
-        button.setText(t(label).format(page=page))
-        button.setAccessibleName(button.text())
+        text = t(label).format(page=page)
+        button.setText(text.replace("&", "&&"))
+        button.setAccessibleName(text)
         button.show()
 
     def _update_workflow_tip(self):
@@ -980,6 +1006,11 @@ class MainWindow(QMainWindow):
                     and not self._context.is_complete("s03_doublets")
                     and self._pages[page_key].get_params().get("filter_doublets", True)):
                 instruction = t("No doublet calls. Turn off Remove Doublets to filter by QC alone.")
+            if page_key == "s07_batch" and self._pages[page_key].current_module_id() == "s07_batch" and self._skip_batch():
+                self._workflow_tip.setText(t("Only one batch. No batch correction is needed.")
+                                           if self._pages[page_key].get_params().get("batch_enabled")
+                                           else t("Batch correction is turned off."))
+                return
             if page_key == "s07_batch" and data.n_obs <= 100_000 and not getattr(data, "isbacked", False):
                 from scatelier.engine.shared.decision_review import plan_warnings
                 warnings = plan_warnings(data, page_key, self._pages[page_key].get_params())
@@ -1110,16 +1141,19 @@ class MainWindow(QMainWindow):
     def _on_stop(self):
         if self._worker and self._worker.isRunning():
             self._worker.request_stop()
-            self._status_label.setText(t("Stopping after the current operation..."))
+            self._progress_panel._stop_btn.setEnabled(False)
+            self._status_label.setText(t("Saving project..." if getattr(self._worker, "saving", False)
+                                         else "Stopping at the next checkpoint..."))
         if self._agent_plan_worker and self._agent_plan_worker.isRunning():
             self._agent_plan_worker.request_stop()
-            self._status_label.setText("Stopping agent plan...")
+            self._progress_panel._stop_btn.setEnabled(False)
+            self._status_label.setText(t("Stopping at the next checkpoint..."))
 
     def _on_about(self):
         from scatelier import __version__
         QMessageBox.about(
             self, t("About scAtelier"),
-            f"scAtelier {__version__}\n\n" + t("Local beta. Not a public release.") + "\n\n" +
+            f"scAtelier {__version__}\n\n" + t("Research software. AI assistance is experimental.") + "\n\n" +
             t("Scientific backends retain their original authorship and licenses. See Open-Source Acknowledgements.")
         )
 
@@ -1141,6 +1175,8 @@ class MainWindow(QMainWindow):
 
     @Slot(int, str)
     def _on_progress(self, percent: int, message: str):
+        if getattr(self._worker, "saving", False):
+            self._progress_panel._stop_btn.setEnabled(False)
         if get_language() == "zh" and message and self._worker and message.isascii():
             self._progress_panel.setToolTip(message)
             message = f"{t('Running')}: {t(self._worker.module.name)} · {percent}%"
@@ -1223,7 +1259,12 @@ class MainWindow(QMainWindow):
     def _on_step_cancelled(self, message: str):
         self._log_viewer.hide()
         self._progress_panel.set_cancelled(t("Cancelled"))
-        self._status_label.setText(t("Ready"))
+        self._status_label.setText(message)
+        self._refresh_nav_status()
+        self._refresh_project_home()
+        self._update_workflow_tip()
+        if self._llm_bridge and self._context:
+            self._llm_bridge.load_context(self._context)
         self._log(message)
 
     @Slot()
@@ -1232,6 +1273,8 @@ class MainWindow(QMainWindow):
             worker = self._worker
             self._worker = None
             current = self._module_id_for_page_key(self._get_current_page_key())
+            if getattr(worker, "cancelled", False) and current == worker.module.module_id:
+                return
             if (worker.project_conflict or getattr(worker, "failed_attempt", False)) and current == worker.module.module_id:
                 self._progress_panel.set_failed(t("Failed"))
             else:
@@ -1308,6 +1351,36 @@ class MainWindow(QMainWindow):
         self._llm_bridge_signature = None
         self._llm_panel.clear_conversation()
 
+    def _gene_overlap(self, text):
+        """Use the map's exact lookup and denominator without changing the user's view."""
+        import re
+        from scatelier.engine.research_evidence import gene_overlap_question, unrelated
+        from scatelier.engine.shared.result_insights import explain_step, result_available
+        from scatelier.gui.pages.cell_explorer import gene_index, read_expression
+
+        data = self._context.adata if self._context else None
+        if (data is None or len(text) > 500 or text.lstrip().startswith("/") or not gene_overlap_question(text)
+                or unrelated(text) or not result_available(self._context, "s08_clustering")
+                or not result_available(self._context, "s10_annotation")):
+            return ""
+        tokens = {s.rstrip(".").casefold() for s in re.findall(r"[a-zA-Z][a-zA-Z0-9_.-]*", text)}
+        view = self._pages["s08_clustering"].map_view
+        if data.n_obs >= 50000 or getattr(data, "isbacked", False):
+            if not (view and view.data is data and view.expression is not None and tokens == {view.gene.casefold()}):
+                return ""
+            highlight = (view.gene, view.expression)
+        else:
+            lookup, ambiguous = gene_index(data)
+            genes = {lookup[token] for token in tokens if token in lookup}
+            if len(genes) != 1 or tokens & ambiguous:
+                return ""
+            gene, = genes
+            try:
+                highlight = (gene, read_expression(data, gene))
+            except (ValueError, KeyError, IndexError, OSError):
+                return ""
+        return explain_step(self._context, "s08_clustering", highlight=highlight)
+
     def _on_llm_message(self, text: str):
         """User sent a message via the LLM panel."""
         self._llm_panel.show()
@@ -1315,7 +1388,11 @@ class MainWindow(QMainWindow):
             self._llm_panel.show_error(t("An analysis is already running."))
             return
 
-        from scatelier.engine.agent import local_assist
+        from scatelier.engine.agent import local_assist, model_question, permits_plan, standalone_hypothesis
+        if (model_question(text) is None and not permits_plan(text) and not standalone_hypothesis(text)
+                and (detail := self._gene_overlap(text))):
+            self._llm_panel.show_response(detail, local=True)
+            return
         local = local_assist(text)
         if local and local.action and local.action.skill in {"explain_results", "project_insights"}:
             self._handle_agent_action(local.action)
@@ -1457,6 +1534,19 @@ class MainWindow(QMainWindow):
                 return
             if action.skill == "explain_results":
                 self._explain_current(action.arguments.get("step", ""))
+                return
+            if action.skill == "single_cell_basics" and get_language() == "zh":
+                from scatelier.gui.help_text import module_help, page_help
+                from scatelier.engine.agent import infer_basics_topic
+                topic = str(action.arguments.get("topic", "")).lower()
+                steps = {"qc": "s02_qc", "doublet": "s03_doublets", "normalization": "s05_normalize",
+                         "batch": "s07_batch", "clustering": "s08_clustering", "markers": "s09_markers",
+                         "annotation": "s10_annotation", "programs": "s11_modules", "deg": "s13_deg",
+                         "composition": "s13_deg", "ambient_rna": "s02_ambient", "large_data": "s01_load",
+                         "gsea": "s14_gsea", "trajectory": "s16_trajectory", "communication": "s17_cellchat"}
+                topic = topic if topic in steps else infer_basics_topic(topic)
+                help_text = module_help(steps[topic]) if topic in steps else page_help("home")
+                self._llm_panel.show_response("\n\n".join((help_text.overview, help_text.principle, help_text.tips)), local=True)
                 return
             if action.skill == "search_literature":
                 query = action.arguments.get("query")

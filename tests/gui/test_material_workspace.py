@@ -43,6 +43,13 @@ def test_explain_current_view_without_provider_or_lost_draft(material_window, mo
     context.mark_complete("s08_clustering", {"metrics": {"n_clusters": 2}})
     context.mark_complete("s10_annotation", {"metrics": {"n_cell_types": 2, "unassigned_cells": 0}})
     context.mark_complete("s02_qc", {"metrics": {"n_flagged": 6, "n_cells_before": 100}})
+    window._on_llm_message("CD3D positive cells and Type A annotation overlap")
+    transcript = window._llm_panel._chat_display.toPlainText()
+    assert "15/20" in transcript and "CD3D" in transcript
+    assert not window._gene_overlap("CD3D and another dataset: positive cells and label overlap")
+    assert not window._gene_overlap("CD3D positive cells and label overlap " + str(data.var_names[0]))
+    window._llm_panel.clear_conversation()
+    window._llm_panel.hide()
     window._update_workflow_tip()
     window._gene_search.setText("cd3d")
     QTest.keyClick(window._gene_search, Qt.Key_Return)
@@ -166,6 +173,56 @@ def test_navigation_and_inspector_retain_values_when_toggled(material_window):
     window._inspector_btn.click()
     assert window._llm_panel.isHidden() and window._forms.currentWidget() is editor
     assert editor.get_values()["padj_threshold"] == 0.0001
+
+
+def test_project_controls_reflect_actual_input_and_batch(material_window):
+    window = material_window
+    setup = window._pages["setup"]
+    setup._data_type.setCurrentIndex(1)
+    assert setup._data_path.placeholderText().endswith(".h5") and not setup._format_note.isHidden()
+    assert "ADT" in setup._format_note.text()
+    window.context.adata.obs["sample"] = "one"
+    window.context.adata.obs["library"] = np.resize(["A", "B"], window.context.adata.n_obs)
+    window._navigate_to_page("s07_batch")
+    button = window._progress_panel._run_btn
+    assert button.text() == i18n.t("Skip correction")
+    fields = window._pages["s07_batch"]._param_editor._widgets
+    fields["batch_key"].setCurrentIndex(fields["batch_key"].findData("library"))
+    assert button.text() == i18n.t("Run Analysis")
+    fields["batch_enabled"].setChecked(False)
+    assert button.text() == i18n.t("Skip correction")
+    window._navigate_to_page("s03_doublets")
+    assert button.text() == i18n.t("Run Analysis")
+    field = window._pages["s03_doublets"]._param_editor._widgets["score_threshold"]
+    assert field.value() == 0 and field.text() == i18n.t("auto")
+    window._branch_name.click()
+    assert window._get_current_page_key() == "home"
+
+
+def test_numeric_cluster_legend_keeps_cell_identity(material_window):
+    from scatelier.gui.widgets.embedding_view import EmbeddingView
+    data = material_window.context.adata
+    labels = np.resize(["11", "2", "1", "10"], data.n_obs)
+    data.obs["leiden"] = labels
+    data.obsm["X_umap"] = np.zeros((data.n_obs, 2))
+    view = EmbeddingView(data, "X_umap")
+    assert list(view.names) == ["1", "2", "10", "11"]
+    assert np.array_equal(np.asarray(view.names)[view.codes], labels)
+    view.deleteLater()
+
+
+def test_thresholds_and_filter_decisions_are_readable(material_window):
+    from scatelier.gui.widgets.analysis_workspace import _analysis_notes
+    stats = {"sample_stats": {"library": {"status": "tested", "threshold": 0.256}}}
+    assert "0.256" in " ".join(_analysis_notes("s03_doublets", stats))
+    ws = material_window._pages["s04_filter"]._workspace
+    path = material_window.context.output_dir + "/cell_filter_decisions.csv"
+    with open(path, "w", encoding="utf-8") as file:
+        file.write("cell_id,retained,reason,doublet_status\na,False,mt,qc_excluded\n")
+    ws.set_results(StepResult.ok(artifacts={"tables": [path], "excluded_qc": 1113, "excluded_doublets": 1,
+                                            "untested_qc": 1113}))
+    assert "1,113" in ws.result_summary.toPlainText()
+    assert ws.table.model().index(0, 3).data() == "qc_excluded"
 
 
 def test_qc_translates_both_fresh_and_reopened_headlines(material_window, monkeypatch):

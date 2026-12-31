@@ -132,6 +132,7 @@ class HomePage(BasePage):
         self._new_project_btn = QPushButton(t("Create Project"))
         self._new_project_btn.setIcon(icon("FolderPlus", "#ffffff"))
         self._new_project_btn.setObjectName("run_button")
+        self._new_project_btn.setToolTip(t("Select an existing folder or create one in the folder picker."))
         self._new_project_btn.setMinimumHeight(34)
         self._new_project_btn.clicked.connect(self._create_project)
         self._open_project_btn = QPushButton(t("Open Project"))
@@ -230,9 +231,11 @@ class HomePage(BasePage):
         llm_layout.addWidget(QLabel(t("AI provider (experimental)")))
         self._llm_provider = NoWheelComboBox()
         from scatelier.engine.modules.s20_llm import PROVIDERS
-        self._llm_provider.addItems(list(PROVIDERS))
-        self._llm_provider.setCurrentText(load_config().get("llm_provider", "offline"))
-        self._llm_provider.currentTextChanged.connect(self._on_llm_provider_change)
+        for provider in PROVIDERS:
+            self._llm_provider.addItem(t(provider), provider)
+        saved = load_config().get("llm_provider", "offline")
+        self._llm_provider.setCurrentIndex(self._llm_provider.findData(saved if saved in PROVIDERS else "offline"))
+        self._llm_provider.currentIndexChanged.connect(self._on_llm_provider_change)
         llm_layout.addWidget(self._llm_provider)
         selectors.addLayout(llm_layout)
 
@@ -268,7 +271,7 @@ class HomePage(BasePage):
         settings_layout.addWidget(self._model_settings)
         self._model_name.textChanged.connect(self._connection_status.hide)
         self._api_key.textChanged.connect(self._connection_status.hide)
-        self._show_model_fields(self._llm_provider.currentText())
+        self._show_model_fields(self._llm_provider.currentData())
 
         self._layout.addWidget(settings_box)
 
@@ -378,7 +381,7 @@ class HomePage(BasePage):
         return "\n".join(lines)
 
     def _refresh_environment_status(self):
-        provider = self._llm_provider.currentText() if hasattr(self, "_llm_provider") else "deepseek"
+        provider = self._llm_provider.currentData() if hasattr(self, "_llm_provider") else "deepseek"
         api_key = self._api_key.text().strip() if hasattr(self, "_api_key") else ""
         report = check_environment(provider=provider, api_key=api_key)
         status = format_environment_report(report)
@@ -392,7 +395,7 @@ class HomePage(BasePage):
 
     def llm_settings(self) -> dict[str, str]:
         return {
-            "provider": self._llm_provider.currentText(),
+            "provider": self._llm_provider.currentData(),
             "model": self._model_name.text().strip(),
             "api_key": self._api_key.text().strip(),
             "language": "zh-Hans" if get_language() == "zh" else "en",
@@ -427,7 +430,8 @@ class HomePage(BasePage):
         for field in (self._test_model, self._api_key, self._model_name, self._llm_provider):
             field.setEnabled(not busy)
 
-    def _on_llm_provider_change(self, provider: str):
+    def _on_llm_provider_change(self, index: int):
+        provider = self._llm_provider.itemData(index)
         self._api_key.clear()
         self._show_model_fields(provider)
         cfg = load_config()
@@ -450,6 +454,7 @@ class HomePage(BasePage):
         prompt.setOption(QMessageBox.Option.DontUseNativeDialog)
         prompt.setWindowTitle(t("Restart required", lang))
         prompt.setText(t("Restart to switch to {language}?", lang).format(language=label))
+        prompt.setInformativeText(t("The assistant conversation will be cleared on restart.", lang))
         restart = prompt.addButton(t("Restart", lang), QMessageBox.AcceptRole)
         cancel = prompt.addButton(t("Cancel", lang), QMessageBox.RejectRole)
         prompt.setDefaultButton(cancel)
@@ -461,6 +466,7 @@ class HomePage(BasePage):
             import sys
             import os
             env = os.environ.copy()
+            env["SCATELIER_RESUME_MAXIMIZED"] = "1" if window.isMaximized() else "0"
             if self.context and self.context.project_dir:
                 env["SCATELIER_RESUME_AFTER_LANGUAGE_CHANGE"] = self.context.project_dir
             args = [] if getattr(sys, "frozen", False) else ["-m", "scatelier.gui.app"]
@@ -508,7 +514,6 @@ class SetupPage(BasePage):
         gb_layout.addWidget(self._data_type)
 
         self._data_path = QLineEdit()
-        self._data_path.setPlaceholderText("/path/to/data/directory")
         gb_layout.addWidget(QLabel(t("Data Path:")))
         source = QHBoxLayout()
         source.addWidget(self._data_path, 1)
@@ -517,6 +522,12 @@ class SetupPage(BasePage):
         browse_btn.clicked.connect(self._browse)
         source.addWidget(browse_btn)
         gb_layout.addLayout(source)
+        self._format_note = QLabel(t("10x import reads RNA only, not ADT. Review species in QC."))
+        self._format_note.setWordWrap(True)
+        self._format_note.setObjectName("subtitle")
+        gb_layout.addWidget(self._format_note)
+        self._data_type.currentIndexChanged.connect(self._format_changed)
+        self._format_changed()
 
         advanced = QToolButton()
         advanced.setText(t("Advanced Options"))
@@ -577,6 +588,13 @@ class SetupPage(BasePage):
         self._layout.addWidget(self._load_status)
         self._layout.addWidget(self._sample_info)
         self._layout.addStretch()
+
+    def _format_changed(self):
+        kind = self._data_type.currentData()
+        self._data_path.setPlaceholderText({"10X HDF5 (.h5)": "filtered_feature_bc_matrix.h5",
+                                            "AnnData (.h5ad)": "data.h5ad",
+                                            "Sample table (.csv)": "samples.csv"}.get(kind, "filtered_feature_bc_matrix/"))
+        self._format_note.setVisible(kind.startswith("10X"))
 
     def _source_path_changed(self, path):
         self._sample_info.clear()
@@ -1160,7 +1178,7 @@ class AnnotationPage(AnalysisPage):
         broad = method == "score_cluster" and params.get("marker_set") == "multi_tissue"
         self._reference_note.setVisible(broad or method in {"pbmc_reference", "celltypist", "rare_immune"})
         note = {
-            "score_cluster": "Exploratory labels. Weak or conflicting evidence stays Unknown.",
+            "score_cluster": "Exploratory labels. For human blood, choose Human PBMC · CellTypist under Annotation Method, or Immune markers under Marker Set.",
             "pbmc_reference": "Human immune cells only. Main labels and subtypes are scored separately, without cluster voting.",
             "rare_immune": "Human immune cells only. Experimental: checks DC, mast and plasma cells. Review changes and conflicts.",
         }.get(method, "Each cell keeps its own prediction.")
@@ -1254,6 +1272,14 @@ class BatchPage(BasePage):
         self._layout.addWidget(self._mode_tabs)
         self._layout.addWidget(self._mode_stack)
         self._mode_tabs.currentChanged.connect(self._change_mode)
+        fields = self._views[0]._param_editor._widgets
+        fields["batch_enabled"].toggled.connect(self._update_skip)
+
+    def _update_skip(self):
+        window = self.window()
+        if hasattr(window, "_get_current_page_key") and window._get_current_page_key() == "s07_batch":
+            window._restore_progress_state()
+            window._update_workflow_tip()
 
     def set_context_getter(self, getter):
         super().set_context_getter(getter)
@@ -1289,6 +1315,7 @@ class BatchPage(BasePage):
 
     def _change_mode(self, index):
         self._mode_stack.setCurrentIndex(index)
+        self._update_skip()
         restore = getattr(self.window(), "_restore_page_result", None)
         if restore:
             restore("s07_batch")
@@ -1340,6 +1367,10 @@ class BatchPage(BasePage):
         columns = list(map(str, data.obs.columns))
         correction, assessment = [page._param_editor for page in self._views]
         correction.set_choices("batch_key", columns, "sample")
+        selector = correction._widgets["batch_key"]
+        if not selector.property("skipConnected"):
+            selector.currentIndexChanged.connect(self._update_skip)
+            selector.setProperty("skipConnected", True)
         assessment.set_choices("batch_key", columns, correction.get_values().get("batch_key", "sample"))
         assessment.set_choices("label_key", columns)
         representations = representation_keys(data)
@@ -1445,6 +1476,10 @@ class DEGPage(AnalysisPage):
 class ModuleScorePage(AnalysisPage):
     def __init__(self, parent=None):
         super().__init__("s11_modules", parent)
+        note = QLabel(t("Built-in sets span tissues. For PBMC, choose a relevant GMT and review gene matches."))
+        note.setWordWrap(True)
+        note.setObjectName("subtitle")
+        self._param_editor._layout.addRow(note)
         self._param_editor._widgets["score_method"].currentIndexChanged.connect(self.refresh_method)
         self.refresh_method()
 

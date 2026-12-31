@@ -35,7 +35,7 @@ def test_results_restore_lazily_and_clear_when_switching_projects(tmp_path, mini
     app.processEvents()
 
 
-def test_stopping_during_a_completed_operation_still_commits_it(tmp_path, mini_adata):
+def test_stopping_before_save_rolls_back_even_without_progress(tmp_path, mini_adata):
     class Operation(BaseModule):
         module_id = "operation"
 
@@ -43,15 +43,40 @@ def test_stopping_during_a_completed_operation_still_commits_it(tmp_path, mini_a
             return {}
 
         def run(self, adata, **kwargs):
+            adata.obs["unfinished"] = True
             worker.request_stop()
             return StepResult.ok(adata=adata)
 
     context = AnalysisContext(project_dir=str(tmp_path), adata=mini_adata)
     worker = PipelineWorker(Operation(), context, {})
+    events = []
+    worker.step_finished.connect(lambda result: events.append("finished"))
+    worker.step_cancelled.connect(lambda message: events.append("cancelled"))
     worker.run()
+    assert events == ["cancelled"]
     restored = AnalysisContext.load_project_file(str(tmp_path))
-    assert restored.is_complete("operation")
-    assert restored.adata.shape == mini_adata.shape
+    for state in (context, restored):
+        assert not state.is_complete("operation")
+        assert "unfinished" not in state.adata.obs
+        assert not state.latest_attempt("operation")
+
+
+def test_stop_during_atomic_save_reports_only_completion(tmp_path, mini_adata):
+    class Operation(BaseModule):
+        module_id = "operation"
+
+        def parameters(self):
+            return {}
+
+        def run(self, adata, **kwargs):
+            return StepResult.ok(adata=adata)
+
+    context = AnalysisContext(project_dir=str(tmp_path), adata=mini_adata)
+    worker = PipelineWorker(Operation(), context, {})
+    worker.progress_updated.connect(lambda *_: worker.request_stop())
+    worker.run()
+    assert worker.saving and not worker.cancelled
+    assert AnalysisContext.load_project_file(str(tmp_path)).is_complete("operation")
 
 
 def test_window_waits_for_work_to_finish_instead_of_destroying_running_threads():

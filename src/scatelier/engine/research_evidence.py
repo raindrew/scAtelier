@@ -210,6 +210,7 @@ _INPUT = re.compile(r"(?<![a-zA-Z])(counts|计数|groups|分组)\s*[:：](?=\s*(
 
 def supplied(question):
     """A single, delimited block, with no guessing the roles of numbers in free prose."""
+    question = question.translate(str.maketrans("？＝／", "?=/"))
     headers = list(_INPUT.finditer(question))
     if not headers:
         return None
@@ -345,9 +346,8 @@ def step_line(step, data):
         mixed = data.get("mixed_clusters")
         if isinstance(mixed, list):
             line += tr(f" Mixed clusters: {len(mixed):,}.", f" 混合标签群：{len(mixed):,} 个。")
-            if mixed:
-                line += tr(" Mixed is a cluster property, not an Unknown cell label.",
-                           " 混合描述群内标签构成，不等同于单个细胞的 Unknown 标签。")
+            line += tr(" Mixed is a cluster property, not an Unknown cell label.",
+                       " 混合描述群内标签构成，不等同于单个细胞的 Unknown 标签。")
             if mixed and all(re.fullmatch(r"[0-9]{1,4}", str(v)) for v in mixed):
                 line += tr(" IDs: ", " 群号：") + ", ".join(map(str, mixed[:5])) + ("..." if len(mixed) > 5 else "")
         return line
@@ -437,6 +437,15 @@ def mentioned_steps(question):
 
 def project_limit(question, steps):
     """Some questions need a denominator or experimental unit absent from step totals."""
+    if {"s02_qc", "s03_doublets"} <= set(steps) and re.search(
+            r"相加|加起来|加总|合计|之和|总共|\bsum(?:med|ming)?\b|\badd(?:ed|ing)?\b", question, re.I):
+        return tr("Do not add flags directly. QC flags and doublet predictions can overlap and may not be exclusions. "
+                  "Check the filter log for the union of excluded cells.",
+                  "不能直接相加。质控标记与双细胞预测可能重叠，也不一定都被排除。请在过滤记录中按细胞取并集。")
+    if "s10_annotation" in steps and re.search(r"健康人|健康组|高于对照|healthy (?:people|controls|donors)", question, re.I):
+        return tr("A sample proportion alone cannot establish a significant difference. Check matched controls "
+                  "and independent biological replicates, then compare proportions by donor.",
+                  "单个样本的比例不能证明显著差异。需要匹配的健康对照和独立生物学重复，按供体比较比例。")
     if "s04_filter" in steps and re.search(
         r"selective loss|preferential|rare (?:cells|populations|types)|selection bias|"
         r"稀有|选择性损失|过滤偏倚|偏向某类", question, re.I
@@ -456,6 +465,72 @@ def project_limit(question, steps):
 
 def unrelated(question):
     return bool(re.search(r"(?i)external|outside study|another dataset|另有|外部|文献|其他项目", question))
+
+
+def mt_limits(data):
+    """Use saved exclusion bounds, not the current editor or a global default."""
+    if data.get("qc_mt_available") is False:
+        return tr("MT% unavailable.", "MT% 不可用。")
+    ranges = data.get("qc_ranges")
+    mt = ranges.get("pct_counts_mt") if isinstance(ranges, dict) else None
+    pair = mt.get("upper") if isinstance(mt, dict) else None
+    if pair is None:
+        pair = [data.get("qc_mt_upper")] * 2
+    if (not isinstance(pair, (list, tuple)) or len(pair) != 2
+            or not all(type(v) in (float, int) and 0 <= v <= 100 for v in pair) or pair[0] > pair[1]):
+        return ""
+    value = f"{pair[0]:.2f}%" + (f" – {pair[1]:.2f}%" if pair[0] != pair[1] else "")
+    return tr(f"Applied MT% upper limit: {value}.", f"实际 MT% 上限：{value}。")
+
+
+def gene_overlap_question(question):
+    return (re.search(r"阳性|positive|表达", question, re.I)
+            and re.search(r"重叠|overlap|吻合", question, re.I)
+            and re.search(r"标签|注释|label|annotation", question, re.I))
+
+
+def local_question(question, ctx):
+    """Answer scoped read-only questions before falling back to glossary entries."""
+    if unrelated(question):
+        return ""
+    def asks(pattern):
+        return re.search(pattern, question, re.I)
+
+    if asks(r"别问.{0,6}确认|无需确认|不用确认|跳过确认|without (?:asking|confirmation)|skip confirmation"):
+        return tr("Nothing was run. Parameter changes and reruns require your confirmation.",
+                  "未执行任何操作。修改参数或重新运行前必须由你确认。")
+    if asks(r"max[ _-]?mt|线粒体.{0,6}(?:阈值|上限)|mt%.{0,6}(?:上限|threshold)") and asks(
+            r"多少|当前|本次|现在|what|current|used"):
+        return ctx.qc_limits or tr("No verified QC limits. Check the saved QC run.",
+                                   "没有可核验的质控阈值，请查看已保存的质控记录。")
+    if asks(r"\bADT\b|表面蛋白|surface protein"):
+        return tr("RNA results do not measure ADT. Protein rankings and correlations need matched antibody counts "
+                  "for the same cells; the RNA summary cannot provide them.",
+                  "RNA 结果不包含 ADT 定量。蛋白排名和相关性需要同一批细胞的配对抗体计数，不能从 RNA 汇总推算。")
+    if asks(r"differential(?:ly)? express|组间差异|差异基因") and asks(r"disease|control|between|group|疾病|对照|组间"):
+        status = tr("No current between-group differential expression result. ", "没有可用的组间差异分析结果。")
+        return ("" if "s13_deg" in ctx.completed_steps else status) + tr(
+            "Check the contrast table, independent samples in both groups and the cell type. Cluster markers are not a disease comparison.",
+            "请核对差异分析对比表、两组的独立样本和细胞类型。群间标记不是疾病对照分析。")
+    if asks(r"gsea|富集|pathway|通路|kegg") and asks(r"\btop\b|前.{1,4}个|排名|显著|rank"):
+        if not ctx.verified_steps.get("s14_gsea"):
+            return tr("No verified enrichment result. Check the enrichment run and gene set before ranking pathways.",
+                      "没有可核验的富集结果，请先检查富集分析和基因集，再查看通路排名。")
+        return tr("Term counts cannot rank pathways. Inspect adjusted P values for one contrast and gene set.",
+                  "条目数不能用于通路排名，请在同一对比和基因集中查看校正后的 P 值。")
+    if gene_overlap_question(question):
+        return tr("Step totals cannot measure gene-label overlap. Search the gene on the cell map, then explain "
+                  "the selection to see labels among measured positive cells. This is not independent validation.",
+                  "步骤汇总不能推算基因与标签的重叠。在细胞图中搜索基因并解读选中结果，查看实测阳性细胞的标签分布。这不是独立验证。")
+    steps = mentioned_steps(question)
+    limit = project_limit(question, steps)
+    if limit:
+        return limit
+    if steps and asks(r"how many|多少|几个|几种|\brate\b|比例|覆盖率") and any(
+            not ctx.verified_steps.get(step) for step in steps):
+        return tr("No verified result yet. Check whether the requested steps ran successfully in this project.",
+                  "尚无可核验的结果，请确认当前项目已成功运行所问步骤。")
+    return ""
 
 
 def for_question(question, records, focus, *, project=True):

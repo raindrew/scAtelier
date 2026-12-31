@@ -86,6 +86,8 @@ class S04FilterCells(BaseModule):
             reasons = np.where(keep, "", "manual_qc").astype(object)
 
         excluded_qc = int((~keep).sum())
+        untested_qc = (int((~keep & adata.obs["doublet_status"].eq("qc_excluded").to_numpy()).sum())
+                       if "doublet_status" in adata.obs else 0)
         remove_candidates = params.get("filter_candidates", False)
         remove_joint = params.get("filter_recovered", True)
         remove_mix = bool(params.get("filter_doublets", True) and remove_joint
@@ -188,6 +190,8 @@ class S04FilterCells(BaseModule):
         }
         directory = ensure_dir(f"{output_dir}/01-qc")
         audit = pd.DataFrame({"retained": keep, "reason": reasons}, index=adata.obs_names.rename("cell_id"))
+        if "doublet_status" in adata.obs:
+            audit["doublet_status"] = adata.obs["doublet_status"].to_numpy()
         if label_col is not None:
             audit["predicted_doublet"] = adata.obs[label_col].array
         if "doublet_candidate" in adata.obs:
@@ -218,6 +222,7 @@ class S04FilterCells(BaseModule):
                 "manual_limits": manual_limits,
                 "remove_mt_genes": bool(config.get("remove_mt_genes", False) and "mt" in filtered.var),
                 "excluded_qc": excluded_qc,
+                "untested_qc": untested_qc,
                 "low_rna_retained": int(filtered.obs["qc_low_rna_kept"].sum()) if "qc_low_rna_kept" in filtered.obs else 0,
                 "excluded_recovered": int((reasons == "doublet_recovered").sum()),
                 "filter_mixture": remove_mix,

@@ -128,6 +128,11 @@ data checkpoint and the pre-filter input. Historical run records may refer
 to older checkpoints that have been removed. Create a branch before
 trying alternative parameters if you need to retain a particular state.
 
+**Stop** cancels the current step at the next progress checkpoint or before
+saving. A library call may need to finish first. Once saving begins it finishes;
+earlier steps in a plan remain saved. **Filter Cells** shows the cell-level
+decisions. Cells skipped by doublet screening are not negative calls.
+
 The exploratory [multi-tissue panel](docs/GENERALIZATION.md) shows competing
 cluster labels and leaves weak calls unassigned. Check candidates against
 tissue markers, especially T versus NK and DC versus monocyte.
@@ -208,7 +213,8 @@ prediction is not a record of removal. Check the filtering report.
 
 **Export Results** includes `Methods.en.md` and `Methods.zh-CN.md` with the
 parameter snapshot by default. These drafts describe recorded steps through
-annotation, not every downstream analysis. Review warnings and add study design,
+annotation plus gene scores and expression panels, not every downstream analysis.
+Review warnings and add study design,
 citations and missing details. Other files in the ZIP can contain identifiers.
 
 - **Upgrading:** back up the full project and original inputs. Keep on-demand files available. For older projects without a pre-filter checkpoint, return to a pre-filter branch or reimport raw counts. Recompute unverified reference overlays.

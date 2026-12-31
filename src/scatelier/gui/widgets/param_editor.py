@@ -197,6 +197,8 @@ class ParamEditor(QScrollArea):
 
         elif pdef.type == "float":
             w = NoWheelDoubleSpinBox()
+            if self._module_id == "s03_doublets" and pdef.key == "score_threshold":
+                w.setSpecialValueText(t("auto"))
             # Qt rounds the bounds at assignment time, not just the display.
             w.setDecimals(6)
             if pdef.min is not None:

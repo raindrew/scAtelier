@@ -53,7 +53,10 @@ def main(project=None):
     """Launch the scAtelier desktop application."""
     app = create_app()
     window = MainWindow()
-    window.show()
+    if os.environ.pop("SCATELIER_RESUME_MAXIMIZED", "") == "1":
+        window.showMaximized()
+    else:
+        window.show()
     resume = os.environ.pop("SCATELIER_RESUME_AFTER_LANGUAGE_CHANGE", "")
     project = project or resume
     if project:

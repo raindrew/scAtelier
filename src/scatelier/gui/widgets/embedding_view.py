@@ -54,6 +54,11 @@ class EmbeddingView(QWidget):
         self._cluster_key = self.group
         labels = data.obs[self.group].astype(str) if self.group else np.repeat(t("All cells"), data.n_obs)
         self.codes, self.names = pd.factorize(labels, sort=True, use_na_sentinel=False)
+        if all(str(label).isascii() and str(label).isdecimal() for label in self.names):
+            order = np.asarray(sorted(range(len(self.names)), key=lambda i: (len(str(self.names[i])), str(self.names[i]))),
+                               dtype=np.intp)
+            self.codes = np.argsort(order)[self.codes]
+            self.names = self.names.take(order)
         self.counts = np.bincount(self.codes)
         self.names = list(map(str, self.names))
         self.gene = ""

@@ -255,6 +255,9 @@ class ResultTable(QTableView):
         elif module == "s03_doublets":
             files = artifacts.get("tables") or []
             allowed = {"doublet_candidates.csv": "Review candidates"}
+        elif module == "s04_filter":
+            files = artifacts.get("tables") or []
+            allowed = {"cell_filter_decisions.csv": "Filter decisions"}
         elif module == "s09_markers":
             files = [artifacts.get("marker_csv")]
             allowed = {"all_markers.csv": "Markers"}
@@ -299,6 +302,9 @@ class ResultTable(QTableView):
                       ("gene_floor_only", "Gene floor only"), ("adaptive_only", "Adaptive only"),
                       ("boundary_retained", "Borderline kept"),
                       ("low_rna_kept", "Low RNA kept"), ("mt_kept", "MT review kept"), ("above_mt_limit", "Above MT cap")]
+        elif filename == "cell_filter_decisions.csv":
+            fields = [("cell_id", "Cell ID"), ("retained", "Retained"), ("reason", "Reason"),
+                      ("doublet_status", "Doublet status")]
         elif filename == "doublet_candidates.csv":
             fields = [("cell_id", "Cell ID"), ("sample", "Sample"), ("tier", "Decision"), ("doublet_score", "Scrublet"),
                       ("doublet_cross_score", "Pair score"), ("doublet_sim_pct", "Sim. percentile"),
@@ -368,7 +374,8 @@ class ResultTable(QTableView):
         self.available.emit(True)
         self.empty.setText(t("No cells in this score range."))
         self.empty.setVisible(not model.rows)
-        fit = detail or filename in {"subtype_pairs.csv", "qc_reference_retention.csv", "doublet_candidates.csv"}
+        fit = detail or filename in {"subtype_pairs.csv", "qc_reference_retention.csv", "doublet_candidates.csv",
+                                     "cell_filter_decisions.csv"}
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents if fit else QHeaderView.Stretch)
         if not detail:
             self.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
