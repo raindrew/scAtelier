@@ -1,5 +1,9 @@
 # RNA loss and neighborhood checks / 分组质控与邻域复核
 
+**Update / 更新**: [Paired graph checks / 过滤后建图复核](REFILTER_GUARD.md)
+now precede changes to the optional filter. The v2 measurements below are
+the pre-guard baseline. 下方试验过滤结果是加入复核前的对照。
+
 **Start with the default filter.** In QC, compare *MT-only loss* and
 *Library loss* in **QC by RNA signal**. These are the fractions excluded
 only for adaptive mitochondrial percentage within a detected RNA group

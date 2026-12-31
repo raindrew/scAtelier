@@ -74,6 +74,8 @@ class ResultModel(QAbstractTableModel):
             return None
         key = self.fields[index.column()][0]
         value = self.rows[index.row()].get(key) or ""
+        if key in {"proposed_admission", "proposed_removal"}:
+            return "✓" if value == "True" else ""
         if key == "reason" and value in {"boundary_retained", "boundary_doublet"}:
             return t("Retained after retest" if value == "boundary_retained" else "Additional high-risk candidate")
         if key == "review_status":
@@ -328,7 +330,8 @@ class ResultTable(QTableView):
         elif filename == "cell_filter_decisions.csv":
             fields = [("cell_id", "Cell ID"), ("retained", "Retained"), ("reason", "Reason"),
                       ("doublet_status", "Doublet status"), ("boundary_score", "Retest score"),
-                      ("boundary_limit", "Retest limit")]
+                      ("boundary_limit", "Retest limit"), ("proposed_admission", "Proposed admission"),
+                      ("proposed_removal", "Proposed removal")]
         elif filename == "doublet_candidates.csv":
             fields = [("cell_id", "Cell ID"), ("sample", "Sample"), ("tier", "Decision"), ("doublet_score", "Scrublet"),
                       ("doublet_cross_score", "Pair score"), ("doublet_sim_pct", "Sim. percentile"),

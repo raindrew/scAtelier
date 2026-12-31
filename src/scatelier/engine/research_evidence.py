@@ -287,6 +287,10 @@ def step_line(step, data):
                   "未检测不等于预测阴性，二者都不能确认单细胞。漏检率和误报率需要独立标签。")
     if step == "s04_filter":
         total, kept = get("n_before"), get("n_after")
+        guarded = any(k in data for k in ("graph_guard", "graph_guard_status", "proposed_admissions", "proposed_removals"))
+        if guarded and (data.get("graph_guard") != "refilter-guard-v1" or data.get("boundary_version") != "boundary-v2"
+                        or "excluded_qc" not in data or "excluded_doublets" not in data):
+            raise ValueError("Incomplete graph review")
         population(total, kept)
         value = rate(kept, total)
         line = tr(f"Filter retained: {value}; excluded: {total-kept:,}.",
@@ -303,6 +307,19 @@ def step_line(step, data):
                     raise ValueError("Inconsistent boundary retest counts")
                 line += tr(f" Retested {n:,}; retained {r:,}. Additional candidate removals: {d:,}. Already included.",
                            f" 复测 {n:,} 个，保留 {r:,} 个，另移除候选 {d:,} 个。均已计入总数。")
+                if guarded:
+                    status = data.get("graph_guard_status")
+                    a, b = get("proposed_admissions"), get("proposed_removals")
+                    if (status not in ("accepted", "blocked", "unavailable") or not 0 < a <= n
+                            or not 0 < b <= kept - r + d
+                            or (r, d) != ((a, b) if status == "accepted" else (0, 0))):
+                        raise ValueError("Inconsistent graph review")
+                    if status == "accepted":
+                        line += tr(" Graph preview passed; labels are not validated.", " 建图预演通过，不能据此确认注释正确。")
+                    elif status == "blocked":
+                        line += tr(" Graph checks blocked the proposal. Default filter retained.", " 未通过建图复核，保留默认过滤。")
+                    else:
+                        line += tr(" Graph check unavailable. Default filter retained.", " 无法复核建图，保留默认过滤。")
         return line
     if step == "s08_clustering":
         if "reference_cells" in data or "reference_clusters" in data:
@@ -401,13 +418,15 @@ def project_lines(context):
                 if key in {"n_before", "n_after", "n_flagged", "n_cells_before", "tested_cells",
                            "untested_cells", "total_doublets", "excluded_qc", "excluded_doublets",
                            "boundary_tested", "boundary_retained", "boundary_removed",
+                           "proposed_admissions", "proposed_removals",
                            "partition_changes", "partition_conflicts", "partition_disputed",
                            "passing_terms", "tested_terms", "unassigned_cells", "n_clusters",
                            "n_markers", "unique_markers", "n_cell_types", "reference_cells",
                            "reference_clusters", "input_cells"} and (
                         count(metrics[key]) != count(artifacts[key])):
                     raise ValueError("Conflicting sources")
-            for key in ("composition", "mixed_clusters", "label_comparison", "input_shape", "output_shape", "cluster_sizes", "gene_scope"):
+            for key in ("composition", "mixed_clusters", "label_comparison", "input_shape", "output_shape",
+                        "cluster_sizes", "gene_scope", "boundary_version", "graph_guard", "graph_guard_status"):
                 if key in metrics and key in artifacts and metrics[key] != artifacts[key]:
                     raise ValueError("Conflicting step records")
             line = step_line(step, {**artifacts, **metrics})

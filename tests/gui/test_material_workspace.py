@@ -225,6 +225,19 @@ def test_thresholds_and_filter_decisions_are_readable(material_window):
     assert ws.table.model().index(0, 3).data() == "qc_excluded"
 
 
+def test_graph_review_reopens_with_applied_counts_only(material_window, monkeypatch):
+    monkeypatch.setattr(i18n, "_current_language", "zh")
+    ws = material_window._pages["s04_filter"]._workspace
+    info = dict(boundary_version="boundary-v2", graph_guard_status="accepted",
+                boundary_retained=3, boundary_removed=2, proposed_admissions=3, proposed_removals=2)
+    ws.set_results(StepResult.ok(metrics=info))
+    assert "补回 3 个" in ws.result_summary.toPlainText()
+    info.update(graph_guard_status="blocked", boundary_retained=0, boundary_removed=0)
+    ws.set_results(StepResult.ok(metrics=info, warnings=["Graph stability criteria not met. Default filtering retained."]))
+    text = ws.result_summary.toPlainText()
+    assert "补回 3 个" not in text and "保留默认过滤结果" in text
+
+
 def test_qc_translates_both_fresh_and_reopened_headlines(material_window, monkeypatch):
     monkeypatch.setattr(i18n, "_current_language", "zh")
     ws = material_window._pages["s02_qc"]._workspace
