@@ -5,11 +5,14 @@ replacement for, [rare review](RARE_IMMUNE.md). Select confirmed human
 immune data. Check the individual table and the review table before using
 revised labels. Unknown is an abstention, not a reason to delete a cell.
 Use another annotation method for a mixed tissue census.
+The [retained-label audit](LABEL_RELIABILITY.md) flags possible scope and
+confidence issues without revising calls. Review scores are not accuracy.
 
 **细胞类型 > 人免疫细胞 · 跨组织图谱复核**：仅用于已确认物种的人免疫细胞。
 不会删除细胞，也不需要另选组织。逐细胞表保留原判、图谱预测及复核理由。
 未知不等于低质量或发现新细胞。[髓系状态复核](MYELOID_STATE.md)新增连续评分，
 只细化混合类。请按样本核对分歧和蛋白证据，不要只用分数决定最终标签。
+在[标签可靠性复核](LABEL_RELIABILITY.md)中查看原因及范围限制，或问助手“哪些注释需要复核？”。
 
 ## Interpretation
 

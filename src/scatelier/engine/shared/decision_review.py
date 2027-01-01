@@ -119,6 +119,9 @@ def review_project(context, *, design_notes=None):
 
     def evidence(key):
         if result_available(context, key):
+            if key == "s10_annotation":
+                from .annotation_advice import merge_annotation
+                return merge_annotation(results.get(key, {}))
             return results.get(key, {}).get("artifacts") or {}
         return {}
 
@@ -231,6 +234,10 @@ def review_project(context, *, design_notes=None):
         notes.append(_tr(f"Secondary review: {n:,} extra candidates, {removed:,} removed as candidates. Check high-RNA singlets.",
                          f"二次复核另有 {n:,} 个候选，其中按候选规则移除 {removed:,} 个。请核对高 RNA 单细胞。"))
     ann = evidence("s10_annotation")
+    if "reliability" in ann:
+        from .annotation_advice import advice
+        if alert := advice(ann, _tr):
+            notes.append(" ".join(alert))
     if ann.get("bridge_updates"):
         n = int(ann["bridge_updates"])
         notes.append(_tr(f"Cross-tissue evidence added {n:,} DC2 calls. Check by donor against monocyte and macrophage markers.",

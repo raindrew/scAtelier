@@ -72,6 +72,12 @@ coefficients fitted by scAtelier using the [human lung cell atlas](https://doi.o
 It includes neither individual profiles nor pretrained third-party weights.
 Follow the original studies' attribution and data-use terms.
 
+The [retained-label audit](docs/LABEL_RELIABILITY.md) uses aggregate
+coefficients fitted by scAtelier against [Cheng et al., GSE154763](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE154763)
+and a paired RNA contrast from [sorted synovial macrophages, GSE246421](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE246421)
+([study](https://pubmed.ncbi.nlm.nih.gov/39321281/)). No individual profiles or antibody counts
+are distributed. The original datasets remain subject to their respective terms.
+
 The control-layer hierarchy is informed by Apple's published
 [materials guidance](https://developer.apple.com/design/human-interface-guidelines/materials).
 The Qt implementation is glass-inspired, not Apple's native Liquid Glass renderer.

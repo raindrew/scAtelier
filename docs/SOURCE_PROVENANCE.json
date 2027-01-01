@@ -57,6 +57,13 @@
       "references": ["https://doi.org/10.1038/s41591-023-02327-2", "https://doi.org/10.1038/s41586-021-03852-1", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE146771", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE140228"]
     },
     {
+      "id": "label_reliability_v1",
+      "status": "documented_reference",
+      "paths": ["src/scatelier/engine/shared/annotation_reliability.py", "src/scatelier/engine/shared/label_reliability_v1.json", "scripts/fit_label_reliability.py", "scripts/check_label_reliability.py", "docs/LABEL_RELIABILITY.md"],
+      "origin": "Project-fitted six-cohort label agreement models and paired sorted synovial RNA contrast. No cell, donor, antibody or individual expression records included. See LABEL_RELIABILITY.md for scope and validation.",
+      "references": ["https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE246421", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE154763"]
+    },
+    {
       "id": "sorted_v1",
       "status": "documented_reference",
       "paths": ["src/scatelier/engine/shared/sorted_v1.json", "scripts/fit_sorted_reference.py", "docs/CROSS_CHECKS.md"],

@@ -638,6 +638,15 @@ def test_transfer_shows_evidence_without_extra_options(material_window, tmp_path
     assert model.index(0, 4).data() == "0.7265"
     assert "分化时间" in model.index(0, 4).data(Qt.ToolTipRole)
     assert "不是最终标签" in model.index(0, 5).data(Qt.ToolTipRole)
+    review.write_text("cell_type,label_check,pooled_support,cohort_spread,gate_contrast\n"
+                      "Monocytes,gate,0.99999,0.18,0.19\n")
+    ws.set_results(StepResult.ok(artifacts={"tables": [str(review)]}))
+    model = ws.table.model()
+    assert model.index(0, 1).data() == "分选对照分歧"
+    assert model.index(0, 2).data() == ">0.9999"
+    assert "实测准确率" in model.index(0, 2).data(Qt.ToolTipRole)
+    assert "置信区间" in model.index(0, 3).data(Qt.ToolTipRole)
+    assert "蛋白测量" in model.index(0, 4).data(Qt.ToolTipRole)
 
 
 def test_rare_review_keeps_evidence_and_hides_irrelevant_fields(material_window, tmp_path, monkeypatch):

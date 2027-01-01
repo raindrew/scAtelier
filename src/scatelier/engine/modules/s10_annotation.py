@@ -30,7 +30,7 @@ from scatelier.engine.shared.markers import (
     schwannoma_major_markers,
     schwannoma_primary_labels,
 )
-from scatelier.engine.shared import dc2_audit, immune_transfer, myeloid, myeloid_state, state_mapping
+from scatelier.engine.shared import annotation_reliability, dc2_audit, immune_transfer, myeloid, myeloid_state, state_mapping
 from scatelier.engine.shared.rare_immune import REVIEW_COLUMNS, refine
 from scatelier.engine.shared.reference_labels import (
     EVIDENCE_COLUMNS, IMMUNE_MODELS, MODEL_NAMES, _symbols, cluster_summary, predict, subtype_review,
@@ -150,7 +150,7 @@ def run_celltypist_annotation(
     mapping, agreement, _ = cluster_summary(adata.obs[cluster_key], final)
     calls["cluster_agreement"] = agreement
     adata.obs.drop(columns=[*REVIEW_COLUMNS, *myeloid.COLUMNS, *state_mapping.COLUMNS,
-                            *immune_transfer.COLUMNS, *myeloid_state.COLUMNS],
+                            *immune_transfer.COLUMNS, *myeloid_state.COLUMNS, *annotation_reliability.COLUMNS],
                    errors="ignore", inplace=True)
     if rare_immune:
         adata.obs[reviewed.columns] = reviewed
@@ -413,6 +413,7 @@ class S10Annotation(BaseModule):
                     axis = rules["axis"]
                     states = adata.obs.axis_review
                     review.update(transfer_version=rules["transfer"]["version"],
+                                  reliability=annotation_reliability.summarize(adata.obs),
                                   transfer_rejected=rejected,
                                   transfer_changed=int(labels.ne(adata.obs.transfer_before).sum()) - rejected,
                                   axis_version=axis["version"], axis_sha256=axis["sha256"],
@@ -700,6 +701,7 @@ class S10Annotation(BaseModule):
                         all_tables.append("dc2_review.csv")
                 flagged = evidence.rare_rule.ne("")
                 if transfer:
+                    flagged |= evidence.label_check.ne("")
                     flagged |= evidence.transfer_reason.ne("retained") | evidence.axis_review.isin(
                         ["revised", "dc_conflict", "disagreed"])
                 if "sorted_review" in evidence:
@@ -850,6 +852,8 @@ class S10Annotation(BaseModule):
             if comparison["status"] == "skipped":
                 warnings.append(t("Label comparison skipped. Use one separate reference and independent predictions."))
             else:
+                if "reliability" in review:
+                    review["reliability"]["comparison"] = annotation_reliability.compare_support(adata.obs)
                 note = agreement_note({**totals, "label_comparison": comparison},
                                       lambda en, zh: zh if get_language() == "zh" else en)
                 if note:

@@ -168,7 +168,11 @@ def _summary(step, info, params):
             n = info["transfer_rejected"]
             lines.append(_tr(f"Atlas review withheld {n:,} of the unassigned labels. Check the RNA and an independent assay.",
                              f"未分配中有 {n:,} 个为图谱复核后拒识。请结合 RNA 和独立实验核对。"))
-        if (method == "immune_transfer" and info.get("axis_version") == "myeloid-axis-v1"
+        if method == "immune_transfer" and "reliability" in info:
+            from .annotation_advice import advice
+            if alert := advice(info, _tr):
+                lines.extend(alert)
+        elif (method == "immune_transfer" and info.get("axis_version") == "myeloid-axis-v1"
                 and counts("axis_scored", "axis_disagreed", "axis_revised")
                 and info["axis_disagreed"] > 0
                 and info["axis_disagreed"] + info["axis_revised"] <= info["axis_scored"]):
@@ -367,7 +371,11 @@ def explain_step(context, step="", *, highlight=None):
     if status not in ("success", "warning") or not record:
         return prefix + _tr("No current result. Check the inputs and run this step first.",
                             "当前没有可用结果。请核对输入并先完成此步骤。")
-    info = {**(record.get("artifacts") or {}), **(record.get("metrics") or {})}
+    if step == "s10_annotation":
+        from .annotation_advice import merge_annotation
+        info = merge_annotation(record)
+    else:
+        info = {**(record.get("artifacts") or {}), **(record.get("metrics") or {})}
     if not result_available(context, step):
         return prefix + _tr("Saved results belong to a different run. Check the analysis history.",
                             "保存结果与当前运行编号不一致，请核对分析记录。")

@@ -4,7 +4,9 @@ import numpy as np
 import pandas as pd
 from scipy.sparse import issparse
 
-from scatelier.engine.shared import dc2_atlas, dc2_audit, immune_transfer, myeloid, myeloid_state, state_mapping
+from scatelier.engine.shared import (
+    annotation_reliability, dc2_atlas, dc2_audit, immune_transfer, myeloid, myeloid_state, state_mapping,
+)
 from scatelier.engine.shared.i18n import t
 
 RULESET = "immune-review-v1"
@@ -94,6 +96,7 @@ def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="gener
     if transfer is not None:
         info["transfer"] = immune_transfer.describe(absent_genes)
         info["axis"] = myeloid_state.describe(absent_genes)
+        info["reliability"] = annotation_reliability.describe(absent_genes)
     if tissue != "general":
         info["myeloid"] = myeloid.describe(tissue, [g for g in myeloid.GENES if g in absent_genes])
         info["dc2_audit"] = dc2_audit.describe(absent_genes)
@@ -125,6 +128,7 @@ def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="gener
         if transfer is not None:
             immune_transfer.review(frame, result, broad.iloc[sl], fine.iloc[sl], transfer.iloc[sl], absent_genes)
             myeloid_state.review(frame, result, info["axis"])
+            annotation_reliability.assess(frame, result, broad.iloc[sl], fine.iloc[sl], info["reliability"])
         if tissue != "general":
             myeloid.apply_review(frame, result, fine.iloc[sl], tissue, missing=absent_genes,
                                   allow_cross="cDC2" not in disabled)

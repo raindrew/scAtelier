@@ -160,6 +160,15 @@ class ResultModel(QAbstractTableModel):
             if value == "recovered" and self.rows[index.row()].get("doublet_coex_call") == "True":
                 return t("Joint + co-expression")
             return t({"recovered": "Joint call", "candidate": "Review candidate", "watch": "Watch only"}.get(value, value))
+        if key == "label_check":
+            return t({"low": "Weak reference support", "shift": "Tissue-sensitive",
+                      "gate": "Sorted contrast", "scope": "Check immune subset"}.get(value, value))
+        if key == "pooled_support" and role == Qt.ToolTipRole:
+            return t("Combines broad and reference scores for matching labels only. Not accuracy in this tissue.")
+        if key == "cohort_spread" and role == Qt.ToolTipRole:
+            return t("Range across six fits, each omitting one cancer cohort. Not a confidence interval.")
+        if key == "gate_contrast" and role == Qt.ToolTipRole:
+            return t("Positive: closer to CD163+ CD206+ sorted synovial RNA. Not a protein measurement.")
         if key == "axis_review":
             return t({"disagreed": "Disagreement: kept", "revised": "Revised",
                       "supported": "Supported", "insufficient": "Insufficient evidence",
@@ -201,6 +210,7 @@ class ResultModel(QAbstractTableModel):
         if role == Qt.DisplayRole and key in {"logfoldchanges", "pvals_adj", "scores", "best_score", "margin", "pass_pct",
                                                "celltypist_confidence", "celltypist_subtype_score", "myeloid_score",
                                                "transfer_score", "transfer_gap", "axis_position", "axis_support",
+                                               "pooled_support", "cohort_spread", "gate_contrast",
                                                "sorted_margin", "atlas_margin", "state_margin", "doublet_coex_pct",
                                                "doublet_refit_min", "doublet_mix_pct", "mt_loss_pct",
                                                "library_mt_loss_pct", "peer_limit",
@@ -210,7 +220,7 @@ class ResultModel(QAbstractTableModel):
                 rounded = f"{number:.4g}"
                 if key == "pvals_adj" and number == 0:
                     return t("Underflow")
-                if (key.startswith(("celltypist_", "axis_")) or key in {"myeloid_score", "transfer_score"}) and number < 1 and rounded == "1":
+                if (key.startswith(("celltypist_", "axis_")) or key in {"myeloid_score", "transfer_score", "pooled_support"}) and number < 1 and rounded == "1":
                     return ">0.9999"
                 return rounded
             except ValueError:
@@ -432,7 +442,9 @@ class ResultTable(QTableView):
             title = "Reference subtypes" if filename == "subtype_summary.csv" else "Cell Types"
             fields = [("cell_type", title), ("n_cells", "Cells"), ("pct", "Share (%)")]
         if detail:
-            fields[4:4] = [("axis_review", "Axis review"), ("axis_before", "Before axis"),
+            fields[4:4] = [("label_check", "Review priority"), ("pooled_support", "Pooled support"),
+                           ("cohort_spread", "Tissue sensitivity"), ("gate_contrast", "Sorted RNA contrast"),
+                           ("axis_review", "Axis review"), ("axis_before", "Before axis"),
                            ("axis_prediction", "Axis proposal"), ("axis_position", "Mono to macro"),
                            ("axis_support", "Reference support")]
         self._close_model()

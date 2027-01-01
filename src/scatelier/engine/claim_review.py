@@ -118,15 +118,17 @@ def claim_intent(message):
     def mentions(pattern):
         return re.search(pattern, q, re.I)
 
-    if not mentions(r"\b(my|our|this|these|here|project|current)\b|本次|这[批组次些个]|当前|我们|项目|我的|结果"):
+    review = mentions(r"需要复核|值得复核|不可靠|不可信|unreliable|need(?:s)? (?:a )?review")
+    if not (review or mentions(r"\b(my|our|this|these|here|project|current)\b|本次|这[批组次些个]|当前|我们|项目|我的|结果")):
         return ()
     if mentions(r"疗效|治愈|治疗有效|治好|cures?|clinical benefit|treatment efficacy|transport|运输|转运|跳过确认|skip confirmation"):
         return ()
     topics = []
-    labels = mentions(r"annotat|identit|cell[ -]type|labels?|注释|标签|细胞类型|细胞身份")
-    if labels and mentions(r"ground truth|validat|accurac|recall|genotyp|circular|independent evidence|"
-                           r"truth labels|label agreement|trustworthy|independent check|"
-                           r"真值|独立验证|独立证据|独立核对|基因型|循环论证|准确率|召回率|正确率|一致率|准不准"):
+    labels = mentions(r"annotat|identit|cell[ -]type|labels?|注释|标签|细胞类型|细胞身份|髓系|单核细胞|巨噬细胞|myeloid|monocytes?|macrophages?")
+    if labels and (review or mentions(r"ground truth|validat|accurac|recall|genotyp|circular|independent evidence|"
+                           r"truth labels|label agreement|trustworthy|independent check|reliab|low support|"
+                           r"可靠|可信|低支持|低置信|如何验证|怎么验证|需要复核|值得复核|"
+                           r"真值|独立验证|独立证据|独立核对|基因型|循环论证|准确率|召回率|正确率|一致率|准不准")):
         topics.append("identity")
     if (mentions(r"surviv|filter|retained|qc|质控|过滤|留下|保留")
             and mentions(r"disappear|deplet|selective|preferential|missing population|biased against|"

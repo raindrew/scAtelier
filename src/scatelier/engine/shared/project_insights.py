@@ -28,6 +28,9 @@ def project_insights(context):
         if not result_available(context, step):
             return {}
         record = context.step_results[step]
+        if step == "s10_annotation":
+            from .annotation_advice import merge_annotation
+            return merge_annotation(record)
         return {**(record.get("artifacts") or {}), **(record.get("metrics") or {})}
 
     results = []
@@ -85,6 +88,10 @@ def project_insights(context):
             results.append(Insight(steps, finding, caution, check))
 
     n, types, unknown = clusters.get("n_clusters"), labels.get("n_cell_types"), labels.get("unassigned_cells")
+    if "reliability" in labels:
+        from .annotation_advice import advice
+        if alert := advice(labels, _tr):
+            results.insert(0, Insight(("s10_annotation",), *alert))
     if "label_comparison" in labels:
         from .label_agreement import agreement_note
         note = agreement_note(labels, _tr)

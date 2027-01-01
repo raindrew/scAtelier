@@ -173,6 +173,10 @@ three-class calibration. See [the evaluator](../scripts/check_myeloid_state.py).
 
 ### Evaluation sources
 
+These splits describe the **axis** alone. Six GSE154763 panels were later
+used to develop [retained-label review](LABEL_RELIABILITY.md); they are
+not independent tests of that second model.
+
 - [Cheng et al., GSE154763](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE154763):
   eight cancer panels, 10X5; invert log1p then rescale each row to log1p
   CP10K. Match MajorCluster Mono/Macro, never pool with training cancers.
