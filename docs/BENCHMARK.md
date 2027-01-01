@@ -13,6 +13,8 @@ separates current defaults from the historical upper-limit policy.
 [Cross-input workflow and annotation](GENERALIZATION.md) compares the new and
 legacy panels, including donor-level variation and a separate on-demand run.
 
+See [atlas review](IMMUNE_TRANSFER.md) for withheld calls, protein and paired-receptor
+checks and the difference between blind tests and replay.
 See also [rare immune review](RARE_IMMUNE.md) for paired, per-cell checks of
 the optional human immune annotation mode. Those cohorts test S10 only.
 The [myeloid benchmark](MYELOID.md) separates held-out RNA labels, paired

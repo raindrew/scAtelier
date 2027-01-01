@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 from scipy.sparse import issparse
 
-from scatelier.engine.shared import dc2_atlas, dc2_audit, myeloid, state_mapping
+from scatelier.engine.shared import dc2_atlas, dc2_audit, immune_transfer, myeloid, state_mapping
 from scatelier.engine.shared.i18n import t
 
 RULESET = "immune-review-v1"
@@ -79,14 +79,20 @@ def _decide(x, broad, fine, absent, disabled):
     return result
 
 
-def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="general", mapped=None):
+def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="general", mapped=None, transfer=None):
     if not (data.obs_names.is_unique and broad.index.equals(data.obs_names) and fine.index.equals(data.obs_names)):
         raise ValueError(t("Model output does not match the cell IDs. No labels applied."))
     genes = GENES if tissue == "general" else tuple(dict.fromkeys(GENES + myeloid.GENES + dc2_audit.GENES))
+    if transfer is not None:
+        if not transfer.index.equals(data.obs_names) or tissue != "general" or mapped is not None:
+            raise ValueError(t("Model output does not match the cell IDs. No labels applied."))
+        genes = tuple(dict.fromkeys(genes + immune_transfer.GENES))
     indices = symbols.get_indexer(genes)
     absent_genes = {name for name, i in zip(genes, indices) if i < 0}
     missing = [name for name in GENES if name in absent_genes]
     info = {"ruleset": RULESET, "panels": dict(PANELS), "missing_markers": " ".join(missing)}
+    if transfer is not None:
+        info["transfer"] = immune_transfer.describe(absent_genes)
     if tissue != "general":
         info["myeloid"] = myeloid.describe(tissue, [g for g in myeloid.GENES if g in absent_genes])
         info["dc2_audit"] = dc2_audit.describe(absent_genes)
@@ -100,7 +106,7 @@ def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="gener
         disabled.update(("cDC1", "cDC2", "migratory", "pDC"))
     if "monocyte" in weak or absent["macrophage"] >= 3 or absent["B"] >= 2 or absent["mast"] >= 2:
         disabled.add("cDC2")
-    if disabled.issuperset(_TARGETS):
+    if disabled.issuperset(_TARGETS) and transfer is None:
         raise ValueError(t("Insufficient human marker coverage. Check gene symbols or use the unmodified reference."))
     matrix = data.layers.get("counts", data.layers.get("lognorm", data.X))
     blocks = []
@@ -115,6 +121,8 @@ def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="gener
             x = np.log1p(x * (1e4 / np.maximum(totals, 1))[:, None])
         frame = pd.DataFrame(x, index=broad.index[sl], columns=genes)
         result = _decide(frame, broad.iloc[sl], fine.iloc[sl], absent, disabled)
+        if transfer is not None:
+            immune_transfer.review(frame, result, broad.iloc[sl], fine.iloc[sl], transfer.iloc[sl], absent_genes)
         if tissue != "general":
             myeloid.apply_review(frame, result, fine.iloc[sl], tissue, missing=absent_genes,
                                   allow_cross="cDC2" not in disabled)

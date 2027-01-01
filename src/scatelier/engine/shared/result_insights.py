@@ -156,13 +156,18 @@ def _summary(step, info, params):
         source = _tr("Annotation", "注释")
         if method in ("score_cluster", "score_cell"):
             source = _tr("Marker scoring", "标记基因评分")
-        elif method in ("pbmc_reference", "rare_immune", "celltypist"):
+        elif method in ("pbmc_reference", "rare_immune", "celltypist", "immune_transfer"):
             source = _tr("Reference annotation", "参考模型注释")
         elif method == "apply":
             source = _tr("Applied labels", "应用已有标签")
         text = _tr("{n_cell_types:,} labels excluding Unknown; {unassigned_cells:,} cells unassigned.",
                    "{n_cell_types:,} 种标签（不含 Unknown），{unassigned_cells:,} 个细胞未分配。")
         lines = [source + " · " + text.format(**info)]
+        if (method == "immune_transfer" and counts("transfer_rejected")
+                and info["transfer_rejected"] <= info["unassigned_cells"]):
+            n = info["transfer_rejected"]
+            lines.append(_tr(f"Atlas review withheld {n:,} of the unassigned labels. Check the RNA and an independent assay.",
+                             f"未分配中有 {n:,} 个为图谱复核后拒识。请结合 RNA 和独立实验核对。"))
         if comparison := agreement_note(info, _tr):
             lines.append(comparison)
         if counts("unassigned_subtypes"):

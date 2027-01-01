@@ -30,7 +30,7 @@ from scatelier.engine.shared.markers import (
     schwannoma_major_markers,
     schwannoma_primary_labels,
 )
-from scatelier.engine.shared import dc2_audit, myeloid, state_mapping
+from scatelier.engine.shared import dc2_audit, immune_transfer, myeloid, state_mapping
 from scatelier.engine.shared.rare_immune import REVIEW_COLUMNS, refine
 from scatelier.engine.shared.reference_labels import (
     EVIDENCE_COLUMNS, IMMUNE_MODELS, MODEL_NAMES, _symbols, cluster_summary, predict, subtype_review,
@@ -91,6 +91,7 @@ def run_celltypist_annotation(
     rare_immune: bool = False,
     tissue: str = "general",
     map_states: bool = False,
+    transfer: bool = False,
 ) -> dict[str, str]:
     """Use the installed reference, preserving individual labels and optional subtypes."""
     if cluster_key not in adata.obs:
@@ -101,25 +102,41 @@ def run_celltypist_annotation(
         raise ValueError(t("Rare immune review requires both immune models, no voting and the 0.5 reference cutoff."))
     if map_states and tissue == "general":
         raise ValueError(t("Select a tissue reference for state mapping."))
+    if transfer:
+        from scatelier.engine.shared.input_profile import reference_error
+        error = reference_error(adata, "immune_transfer")
+        if error or not rare_immune or tissue != "general":
+            raise ValueError(error or t("Choose a supported tissue reference."))
+        immune_transfer.describe(set(immune_transfer.GENES).difference(_symbols(adata.var)))
+
+    def score(name, vote=False):
+        if transfer:
+            return predict(adata, name, min_confidence, expected_sha256=immune_transfer.PINS[name])
+        if vote:
+            return predict(adata, name, min_confidence, True)
+        return predict(adata, name, min_confidence)
     # Check coverage before downloading or scoring either reference.
     if tissue != "general":
         symbols = _symbols(adata.var)
         myeloid.check_panel(tissue, [gene for gene in myeloid.GENES if gene not in symbols])
     try:
-        calls, info = predict(adata, model, min_confidence, majority_voting)
+        calls, info = score(model, majority_voting)
         final = calls.label
         if include_subtypes:
-            fine, subtype_info = predict(adata, IMMUNE_MODELS[1], min_confidence)
+            fine, subtype_info = score(IMMUNE_MODELS[1])
             calls["subtype_prediction"] = fine.prediction
             calls["subtype_score"] = fine.confidence
             calls["subtype"] = fine.label.where(calls.label.ne("Unknown"), "Unknown")
             info["subtype_model"] = subtype_info
             if rare_immune:
                 mapped = None
+                atlas = None
+                if transfer:
+                    atlas, info["transfer_model"] = score(immune_transfer.MODEL)
                 if map_states:
                     mapped, info["state_model"] = predict(adata, state_mapping.MODEL, .75)
                 reviewed, info["rare_review"] = refine(adata, _symbols(adata.var), info["input"], calls, fine,
-                                                       tissue=tissue, mapped=mapped)
+                                                       tissue=tissue, mapped=mapped, transfer=atlas)
                 final = reviewed["cell_type"]
                 # Keep original scores for audit, but not the superseded subtype.
                 changed = final.ne(calls.label)
@@ -130,13 +147,15 @@ def run_celltypist_annotation(
         raise RuntimeError(t("CellTypist could not annotate this data: {reason}").format(reason=exc)) from exc
     mapping, agreement, _ = cluster_summary(adata.obs[cluster_key], final)
     calls["cluster_agreement"] = agreement
-    adata.obs.drop(columns=[*REVIEW_COLUMNS, *myeloid.COLUMNS, *state_mapping.COLUMNS], errors="ignore", inplace=True)
+    adata.obs.drop(columns=[*REVIEW_COLUMNS, *myeloid.COLUMNS, *state_mapping.COLUMNS, *immune_transfer.COLUMNS],
+                   errors="ignore", inplace=True)
     if rare_immune:
         adata.obs[reviewed.columns] = reviewed
     for col in calls:
         adata.obs["celltypist_" + col] = calls[col]
     adata.uns["scatelier_annotation"] = {
-        "method": "rare_immune" if rare_immune else "pbmc_reference" if include_subtypes else "celltypist",
+        "method": ("immune_transfer" if transfer else "rare_immune" if rare_immune
+                   else "pbmc_reference" if include_subtypes else "celltypist"),
         "cluster_key": cluster_key, **info,
     }
     return mapping
@@ -156,6 +175,7 @@ class S10Annotation(BaseModule):
       - 'celltypist': One trained classifier, retaining per-cell calls
       - 'pbmc_reference': Human immune broad and fine classifiers
       - 'rare_immune': Optional per-cell human marker review of both classifiers
+      - 'immune_transfer': Human immune review with a pinned tissue reference and rejection
       - 'apply': Directly apply user-provided cluster→celltype mapping
 
     Outputs:
@@ -176,7 +196,8 @@ class S10Annotation(BaseModule):
             "method": ParamDefinition(
                 "method", "Annotation Method",
                 "choice", "score_cluster",
-                choices=["score_cluster", "pbmc_reference", "rare_immune", "celltypist", "score_cell", "apply"],
+                choices=["score_cluster", "pbmc_reference", "rare_immune", "immune_transfer",
+                         "celltypist", "score_cell", "apply"],
                 help="For human PBMC use both immune references. CellTypist uses one selected model. Marker scoring is exploratory.",
             ),
             "immune_tissue": ParamDefinition("immune_tissue", "Tissue reference", "choice", "general",
@@ -225,8 +246,9 @@ class S10Annotation(BaseModule):
     ) -> StepResult:
         params = params or {}
         method = params.get("method", "score_cluster")
-        dual = method in {"pbmc_reference", "rare_immune"}
-        rare = method == "rare_immune"
+        transfer = method == "immune_transfer"
+        rare = method == "rare_immune" or transfer
+        dual = method == "pbmc_reference" or rare
         reference = dual or method == "celltypist"
         from scatelier.engine.shared.input_profile import reference_error
         error = reference_error(adata, method)
@@ -332,8 +354,9 @@ class S10Annotation(BaseModule):
                     majority_voting=False,
                     include_subtypes=dual,
                     rare_immune=rare,
-                    tissue=params.get("immune_tissue", "general") if rare else "general",
-                    map_states=rare and params.get("immune_tissue", "general") != "general"
+                    transfer=transfer,
+                    tissue=params.get("immune_tissue", "general") if method == "rare_immune" else "general",
+                    map_states=method == "rare_immune" and params.get("immune_tissue", "general") != "general"
                     and params.get("state_mapping", False),
                     cluster_key=cluster_key,
                     min_confidence=float(params.get("min_confidence", 0.5)),
@@ -381,6 +404,15 @@ class S10Annotation(BaseModule):
             if rare:
                 conflicts = int(adata.obs["rare_rule"].eq("monocyte").sum())
                 rules = adata.uns["scatelier_annotation"]["rare_review"]
+                if transfer:
+                    reasons = adata.obs.transfer_reason
+                    rejected = int(reasons.isin(immune_transfer.REJECT).sum())
+                    review.update(transfer_version=rules["transfer"]["version"],
+                                  transfer_rejected=rejected,
+                                  transfer_changed=int(reasons.ne("retained").sum()) - rejected)
+                    if rules["transfer"]["disabled"]:
+                        warnings.append(t("Limited transfer panels: {names}.").format(
+                            names=rules["transfer"]["disabled"]))
                 if "myeloid" in rules:
                     model_info = rules["myeloid"]
                     if "bridge_applied" in adata.obs:
@@ -457,7 +489,7 @@ class S10Annotation(BaseModule):
             review["reference_models"] = [
                 {k: m[k] for k in ("model", "model_sha256", "celltypist_version", "min_confidence",
                                    "sklearn_training", "sklearn_runtime") if k in m}
-                for m in (info, info.get("subtype_model"), info.get("state_model")) if m
+                for m in (info, info.get("subtype_model"), info.get("state_model"), info.get("transfer_model")) if m
             ]
             versions = sorted({m["sklearn_training"] for m in review["reference_models"]
                                if "sklearn_training" in m})
@@ -652,6 +684,8 @@ class S10Annotation(BaseModule):
                             f"{ann_dir}/dc2_review.csv", index_label="cell_id")
                         all_tables.append("dc2_review.csv")
                 flagged = evidence.rare_rule.ne("")
+                if transfer:
+                    flagged |= evidence.transfer_reason.ne("retained")
                 if "sorted_review" in evidence:
                     flagged |= evidence.sorted_review.eq("discordant")
                 if "resident_markers" in evidence:
@@ -777,6 +811,9 @@ class S10Annotation(BaseModule):
             if dual:
                 messages = [t("{n} broad types · Unassigned: {unknown} broad, {fine} subtype").format(
                     n=n_types, unknown=unknown, fine=review["unassigned_subtypes"])]
+            if transfer:
+                messages = [t("{n} types · {unknown} unassigned (including {rejected} withheld)").format(
+                    n=n_types, unknown=unknown, rejected=review["transfer_rejected"])]
             if mixed:
                 messages.append(t("Mixed clusters: {count} (IDs: {groups}). Per-cell labels retained.").format(
                     count=len(mixed), groups=", ".join(map(str, mixed))))

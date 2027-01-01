@@ -530,6 +530,9 @@ class AnalysisWorkspace(QWidget):
             target.append(_summary_message(self.module_id, message, info))
         if self.module_id != "s10_annotation":
             lines.extend(_analysis_notes(self.module_id, info))
+        elif info.get("transfer_version") == "immune-transfer-v1" and "transfer_changed" in info:
+            lines.insert(1, t("Atlas review: {changed:,} updated. Scores refer to the original models.").format(
+                changed=info["transfer_changed"]))
         elif "rare_adjusted" in info:
             lines.insert(1, t("Marker review: {changed:,} reassigned, {conflicts:,} conflicts kept. Scores refer to original predictions.").format(
                 changed=info["rare_adjusted"], conflicts=info["rare_conflicts"]))

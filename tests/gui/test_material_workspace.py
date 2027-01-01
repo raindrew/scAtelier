@@ -609,6 +609,26 @@ def test_cell_review_filters_view_but_exports_whole_selected_file(material_windo
     assert not ws.save_table.text()
 
 
+def test_transfer_shows_evidence_without_extra_options(material_window, tmp_path, monkeypatch):
+    monkeypatch.setattr(i18n, "_current_language", "zh")
+    material_window.context.adata.obs["leiden"] = "0"
+    material_window._navigate_to_page("s10_annotation")
+    page = material_window._pages["s10_annotation"]
+    page._param_editor.set_values({"method": "immune_transfer", "immune_tissue": "lung", "min_confidence": .3})
+    assert set(page.get_params()) == {"method", "cluster_key"}
+    assert "肺图谱" in page._reference_note.text()
+    ws = page._workspace
+    review = tmp_path / "outputs/rare_review.csv"
+    review.write_text("celltypist_label,transfer_before,cell_type,transfer_reason,transfer_markers\n"
+                      "ILC,ILC,NK cells,nk_support,GNLY;KLRD1\n")
+    ws.set_results(StepResult.ok(artifacts={"tables": [str(review)], "transfer_version": "immune-transfer-v1",
+                                            "transfer_changed": 1}))
+    assert "图谱复核调整 1" in ws.result_summary.toPlainText()
+    model = ws.table.model()
+    assert model.index(0, 3).data() == "NK 证据"
+    assert model.index(0, 3).data(Qt.ToolTipRole) == "GNLY, KLRD1"
+
+
 def test_rare_review_keeps_evidence_and_hides_irrelevant_fields(material_window, tmp_path, monkeypatch):
     monkeypatch.setattr(i18n, "_current_language", "zh")
     material_window.context.adata.obs["leiden"] = "1"

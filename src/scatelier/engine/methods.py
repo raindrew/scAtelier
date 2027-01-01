@@ -345,11 +345,13 @@ def render_methods(snapshot, installed, *, lang):
     ann = result("s10_annotation")
     if ann:
         from .shared.label_agreement import agreement_note
-        method = _choice(ann.get("method"), ("score_cluster", "score_cell", "apply", "celltypist", "pbmc_reference", "rare_immune"))
+        method = _choice(ann.get("method"), ("score_cluster", "score_cell", "apply", "celltypist",
+                                             "pbmc_reference", "rare_immune", "immune_transfer"))
         names = {"score_cluster": tr("cluster marker scores", "按簇标记评分"),
                  "score_cell": tr("per-cell marker scores with cluster voting", "逐细胞标记评分后按簇投票"),
                  "apply": tr("cluster mapping", "簇映射"), "celltypist": "CellTypist",
                  "pbmc_reference": tr("CellTypist (PBMC, broad and subtype predictions)", "CellTypist（PBMC 大类及亚型预测）"),
+                 "immune_transfer": tr("CellTypist with experimental atlas review", "CellTypist 联合跨组织图谱复核（实验性）"),
                  "rare_immune": tr("CellTypist with experimental human immune review", "CellTypist 联合人免疫细胞标记复核（实验性）")}
         unknown = _number(ann.get("unassigned_cells", _record(ann.get("composition")).get("Unknown")))
         label = names.get(method, "?")
@@ -428,6 +430,11 @@ def render_methods(snapshot, installed, *, lang):
         if method == "pbmc_reference":
             lines.append(tr("Models scored cells independently. Subtype calls were withheld for unassigned broad labels. Observed pairs were not used to relabel cells.",
                             "两套模型分别逐细胞打分。未获大类标签的细胞不报告亚型，未用观察到的组合改写标签。"))
+        elif method == "immune_transfer" and ann.get("transfer_version") == "immune-transfer-v1":
+            changed, rejected = nums(ann, "transfer_changed", "transfer_rejected")
+            lines.append(tr(
+                f"Immune-transfer-v1 used Immune_All_High/Low and human lung atlas predictions (doi:10.1038/s41591-023-02327-2) on the same RNA, without voting. Compared with rare immune review, {changed} assignments changed and {rejected} were withheld. Scores are not calibrated accuracy. See reference_model.json and celltypist_evidence.csv.",
+                f"免疫图谱复核 v1 在同一份 RNA 上使用 Immune_All_High/Low 和人肺图谱（doi:10.1038/s41591-023-02327-2），不做聚类投票。相对稀有类型复核，调整 {changed} 个、另拒识 {rejected} 个。模型分数不等于准确率，详见 reference_model.json 和 celltypist_evidence.csv。"))
         elif method == "rare_immune":
             changed, conflicts = nums(ann, "rare_adjusted", "rare_conflicts")
             rule = _choice(ann.get("rare_ruleset"), ("immune-review-v1",))

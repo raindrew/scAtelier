@@ -103,6 +103,8 @@ def profile_hint(profile):
 
 
 def reference_error(data, method):
+    if method == "immune_transfer" and infer_species(data) != "human":
+        return t("Confirm human species in the input before immune transfer.")
     if method in {"celltypist", "pbmc_reference", "rare_immune"} and infer_species(data) not in {"unknown", "human"}:
         return t("These reference models are human only. Check species or use marker scoring.")
     return ""
