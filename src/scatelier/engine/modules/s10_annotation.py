@@ -30,7 +30,7 @@ from scatelier.engine.shared.markers import (
     schwannoma_major_markers,
     schwannoma_primary_labels,
 )
-from scatelier.engine.shared import dc2_audit, immune_transfer, myeloid, state_mapping
+from scatelier.engine.shared import dc2_audit, immune_transfer, myeloid, myeloid_state, state_mapping
 from scatelier.engine.shared.rare_immune import REVIEW_COLUMNS, refine
 from scatelier.engine.shared.reference_labels import (
     EVIDENCE_COLUMNS, IMMUNE_MODELS, MODEL_NAMES, _symbols, cluster_summary, predict, subtype_review,
@@ -140,6 +140,8 @@ def run_celltypist_annotation(
                 final = reviewed["cell_type"]
                 # Keep original scores for audit, but not the superseded subtype.
                 changed = final.ne(calls.label)
+                if transfer:
+                    changed |= reviewed.axis_review.eq("revised")
                 if tissue != "general":
                     changed |= reviewed.myeloid_applied
                 calls.loc[changed, "subtype"] = "Unknown"
@@ -147,7 +149,8 @@ def run_celltypist_annotation(
         raise RuntimeError(t("CellTypist could not annotate this data: {reason}").format(reason=exc)) from exc
     mapping, agreement, _ = cluster_summary(adata.obs[cluster_key], final)
     calls["cluster_agreement"] = agreement
-    adata.obs.drop(columns=[*REVIEW_COLUMNS, *myeloid.COLUMNS, *state_mapping.COLUMNS, *immune_transfer.COLUMNS],
+    adata.obs.drop(columns=[*REVIEW_COLUMNS, *myeloid.COLUMNS, *state_mapping.COLUMNS,
+                            *immune_transfer.COLUMNS, *myeloid_state.COLUMNS],
                    errors="ignore", inplace=True)
     if rare_immune:
         adata.obs[reviewed.columns] = reviewed
@@ -407,9 +410,21 @@ class S10Annotation(BaseModule):
                 if transfer:
                     reasons = adata.obs.transfer_reason
                     rejected = int(reasons.isin(immune_transfer.REJECT).sum())
+                    axis = rules["axis"]
+                    states = adata.obs.axis_review
                     review.update(transfer_version=rules["transfer"]["version"],
                                   transfer_rejected=rejected,
-                                  transfer_changed=int(reasons.ne("retained").sum()) - rejected)
+                                  transfer_changed=int(labels.ne(adata.obs.transfer_before).sum()) - rejected,
+                                  axis_version=axis["version"], axis_sha256=axis["sha256"],
+                                  axis_coverage=axis["coverage"], axis_temperature=axis["temperature"],
+                                  axis_revised=int(states.eq("revised").sum()),
+                                  axis_scored=int(adata.obs.axis_position.notna().sum()),
+                                  axis_uncertain=int(states.eq("uncertain").sum()),
+                                  axis_disagreed=int(states.eq("disagreed").sum()),
+                                  axis_conflict=int(states.eq("dc_conflict").sum()),
+                                  axis_insufficient=int(states.eq("insufficient").sum()))
+                    if axis["coverage"] < myeloid_state.MIN_COVERAGE:
+                        warnings.append(t("Myeloid axis skipped: fewer than 90% of reference genes matched."))
                     if rules["transfer"]["disabled"]:
                         warnings.append(t("Limited transfer panels: {names}.").format(
                             names=rules["transfer"]["disabled"]))
@@ -685,7 +700,8 @@ class S10Annotation(BaseModule):
                         all_tables.append("dc2_review.csv")
                 flagged = evidence.rare_rule.ne("")
                 if transfer:
-                    flagged |= evidence.transfer_reason.ne("retained")
+                    flagged |= evidence.transfer_reason.ne("retained") | evidence.axis_review.isin(
+                        ["revised", "dc_conflict", "disagreed"])
                 if "sorted_review" in evidence:
                     flagged |= evidence.sorted_review.eq("discordant")
                 if "resident_markers" in evidence:

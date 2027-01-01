@@ -148,8 +148,9 @@ and individual cells. The score limit filters the view, not the CSV download.
 For human immune subsets, optional [rare cell review](docs/RARE_IMMUNE.md)
 compares DC, mast and plasma cell calls with markers. It can add false positives.
 [Atlas review](docs/IMMUNE_TRANSFER.md) is an alternative for confirmed human
-immune samples. It can withhold calls. NK agreement improved on a colorectal
-cohort; monocyte and macrophage matches did not. Check individual decisions.
+immune samples. It can withhold calls. The experimental [myeloid axis](docs/MYELOID_STATE.md)
+shows monocyte-like to macrophage-like RNA states and flags disagreements.
+It only refines unresolved calls. Support is not final label accuracy.
 [Tissue references](docs/MYELOID.md) distinguish DC2, monocytes and macrophages
 in matched immune subsets. Lung DC2 precision was only 59% on one held-out study.
 [DC2 review](docs/DC2_AUDIT.md) flags disagreements and potential misses

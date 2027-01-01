@@ -168,6 +168,14 @@ def _summary(step, info, params):
             n = info["transfer_rejected"]
             lines.append(_tr(f"Atlas review withheld {n:,} of the unassigned labels. Check the RNA and an independent assay.",
                              f"未分配中有 {n:,} 个为图谱复核后拒识。请结合 RNA 和独立实验核对。"))
+        if (method == "immune_transfer" and info.get("axis_version") == "myeloid-axis-v1"
+                and counts("axis_scored", "axis_disagreed", "axis_revised")
+                and info["axis_disagreed"] > 0
+                and info["axis_disagreed"] + info["axis_revised"] <= info["axis_scored"]):
+            n = info["axis_disagreed"]
+            lines.append(_tr(f"{n:,} myeloid calls disagreed with the RNA axis and were retained. "
+                             "Check by donor and tissue with protein evidence when available.",
+                             f"{n:,} 个髓系标签与 RNA 状态倾向不一致，已保留原判。请按供体和组织核对，优先参考蛋白证据。"))
         if comparison := agreement_note(info, _tr):
             lines.append(comparison)
         if counts("unassigned_subtypes"):

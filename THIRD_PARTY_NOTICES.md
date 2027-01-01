@@ -64,6 +64,14 @@ not copied CellTypist weights or reference matrices. See the
 [training sources, validation cohorts and limitations](docs/MYELOID.md)
 for attribution. Data and separately obtained models retain their own terms.
 
+The optional [myeloid state axis](docs/MYELOID_STATE.md) contains aggregate
+coefficients fitted by scAtelier using the [human lung cell atlas](https://doi.org/10.1038/s41591-023-02327-2),
+[gut atlas](https://doi.org/10.1038/s41586-021-03852-1),
+[GSE146771](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE146771) and
+[GSE140228](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE140228).
+It includes neither individual profiles nor pretrained third-party weights.
+Follow the original studies' attribution and data-use terms.
+
 The control-layer hierarchy is informed by Apple's published
 [materials guidance](https://developer.apple.com/design/human-interface-guidelines/materials).
 The Qt implementation is glass-inspired, not Apple's native Liquid Glass renderer.

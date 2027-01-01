@@ -433,8 +433,20 @@ def render_methods(snapshot, installed, *, lang):
         elif method == "immune_transfer" and ann.get("transfer_version") == "immune-transfer-v1":
             changed, rejected = nums(ann, "transfer_changed", "transfer_rejected")
             lines.append(tr(
-                f"Immune-transfer-v1 used Immune_All_High/Low and human lung atlas predictions (doi:10.1038/s41591-023-02327-2) on the same RNA, without voting. Compared with rare immune review, {changed} assignments changed and {rejected} were withheld. Scores are not calibrated accuracy. See reference_model.json and celltypist_evidence.csv.",
+                f"Immune-transfer-v1 used Immune_All_High/Low and human lung atlas predictions (doi:10.1038/s41591-023-02327-2) on the same RNA, without cluster voting. Compared with rare immune review, {changed} assignments changed and {rejected} were withheld. Scores are not calibrated accuracy. See reference_model.json and celltypist_evidence.csv.",
                 f"免疫图谱复核 v1 在同一份 RNA 上使用 Immune_All_High/Low 和人肺图谱（doi:10.1038/s41591-023-02327-2），不做聚类投票。相对稀有类型复核，调整 {changed} 个、另拒识 {rejected} 个。模型分数不等于准确率，详见 reference_model.json 和 celltypist_evidence.csv。"))
+            if ann.get("axis_version") == "myeloid-axis-v1":
+                fingerprint("myeloid-axis-v1", ann.get("axis_sha256"))
+                n, revised, conflicts, low, temp = nums(
+                    ann, "axis_scored", "axis_revised", "axis_conflict", "axis_insufficient", "axis_temperature")
+                lines.append(tr(
+                    f"Myeloid-axis-v1 used five cohorts and temperature scaling on held-out donor/sample groups (T={temp}). "
+                    f"Monocyte/macrophage states: {n} scored, {revised} revised. DC conflicts ({conflicts}) and cells "
+                    f"with insufficient evidence ({low}) retained their labels. RNA position is not pseudotime; "
+                    "support describes the reference proposal, not final label accuracy.",
+                    f"髓系状态模型 myeloid-axis-v1 使用五组参考数据，在留出的供体或样本组上做温度校准（T={temp}）。"
+                    f"单核与巨噬状态评分 {n} 个，改判 {revised} 个。树突证据冲突 {conflicts} 个、证据不足 {low} 个，均保留原判。"
+                    "RNA 状态不是拟时序；支持度针对参考倾向，不是最终标签的准确率。"))
         elif method == "rare_immune":
             changed, conflicts = nums(ann, "rare_adjusted", "rare_conflicts")
             rule = _choice(ann.get("rare_ruleset"), ("immune-review-v1",))

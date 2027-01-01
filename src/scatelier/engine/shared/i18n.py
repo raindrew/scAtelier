@@ -249,8 +249,20 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "pbmc_reference": {"en": "Human PBMC · CellTypist", "zh": "人外周血（PBMC）· CellTypist"},
     "rare_immune": {"en": "Human immune · Rare review", "zh": "人免疫细胞 · 稀有类型复核"},
     "immune_transfer": {"en": "Human immune · Atlas review", "zh": "人免疫细胞 · 跨组织图谱复核"},
-    "Experimental. Human immune samples only. A lung atlas checks immune predictions. Some cells may remain Unknown.": {
-        "zh": "实验性，仅适用于人免疫细胞。结合肺图谱复核，证据不足或超出范围时可保留为未知。"},
+    "Experimental, human immune cells only. Lung and multi-tissue references review labels. Uncertain states keep their labels; some cells remain Unknown.": {
+        "zh": "实验性，仅适用于人免疫细胞。结合肺图谱和多组织参考复核。状态不明确时保留原判，部分细胞可能未分配。"},
+    "Myeloid axis skipped: fewer than 90% of reference genes matched.": {"zh": "参考基因匹配不足 90%，已跳过髓系状态评估。"},
+    "Myeloid axis: {n:,} scored, {changed:,} revised, {kept:,} disagreements kept.": {
+        "zh": "髓系状态：评估 {n:,} 个，改判 {changed:,} 个，另有 {kept:,} 个分歧保留原判。"},
+    "Axis review": {"zh": "髓系复核"},
+    "Axis proposal": {"zh": "参考倾向"},
+    "Before axis": {"zh": "髓系复核前"},
+    "Mono to macro": {"zh": "单核至巨噬"},
+    "0: monocyte-like. 1: macrophage-like. RNA state, not a time course.": {
+        "zh": "0 偏单核，1 偏巨噬。反映 RNA 状态，不代表分化时间。"},
+    "Calibrated support for the reference proposal, not accuracy of the final label.": {
+        "zh": "校准后的参考倾向支持度，不是最终标签的准确率。"},
+    "DC conflict: kept": {"zh": "树突证据冲突，保留原判"},
     "Confirm human species in the input before immune transfer.": {"zh": "请先在输入数据中确认物种为人。"},
     "Limited transfer panels: {names}.": {"zh": "以下图谱复核标记组覆盖不足：{names}。"},
     "Atlas review: {changed:,} updated. Scores refer to the original models.": {

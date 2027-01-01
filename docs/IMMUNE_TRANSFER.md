@@ -8,9 +8,8 @@ Use another annotation method for a mixed tissue census.
 
 **细胞类型 > 人免疫细胞 · 跨组织图谱复核**：仅用于已确认物种的人免疫细胞。
 不会删除细胞，也不需要另选组织。逐细胞表保留原判、图谱预测及复核理由。
-未知不等于低质量或发现新细胞。结直肠癌独立测试中，NK 命中增加，单核和巨噬未变；
-肝癌巨噬回放仍只有 326/1,175 与作者注释一致。先核对标记、供体和独立证据，
-不要只用图谱分数决定最终标签。
+未知不等于低质量或发现新细胞。[髓系状态复核](MYELOID_STATE.md)新增连续评分，
+只细化混合类。请按样本核对分歧和蛋白证据，不要只用分数决定最终标签。
 
 ## Interpretation
 
@@ -18,11 +17,11 @@ Use another annotation method for a mixed tissue census.
   Immune_All_Low give broad and fine predictions. Human_Lung_Atlas
   ([Sikkema et al.](https://doi.org/10.1038/s41591-023-02327-2)) adds
   a tissue-specific check, not an independent assay or a universal atlas.
-  No weights are bundled or fitted on evaluation cells. The three SHA-256
+  No CellTypist weights are bundled. The three SHA-256
   pins in [the rules](../src/scatelier/engine/shared/immune_transfer.py)
   are checked before loading. This option uses the existing model download
   prompt and local inference. No project data go to the model service.
-- All models see the same per-cell RNA. No cluster votes. Scores are not
+- All models see the same per-cell RNA. No cluster votes. CellTypist scores are not
   calibrated probabilities. The label cutoff is 0.5. Strong atlas support
   requires score ≥0.75 and gap ≥0.2. Missing panels limit the rules;
   fewer than 40% of transfer markers or inadequate leukocyte coverage
@@ -45,7 +44,15 @@ Use another annotation method for a mixed tissue census.
   close, weak broad call without accepted fine or strong atlas support.
   These are selective heuristics, not a general novelty detector.
 
-## Paired Mac checks
+The final [myeloid state review](MYELOID_STATE.md) adds project-fitted
+coefficients, a continuous coordinate and calibrated reference support.
+Compare `axis_before` to `cell_type` to isolate this step. Earlier
+`transfer_reason` describes only the preceding lung/marker decision.
+
+## Historical paired Mac checks (before myeloid state review)
+
+The colorectal and liver studies below subsequently contributed to fitting
+the axis. Do **not** count those comparisons as independent tests of the new model.
 
 Annotation only. All input cells; a single placeholder cluster for the
 summary. Labels, proteins and receptor records were not supplied to the
