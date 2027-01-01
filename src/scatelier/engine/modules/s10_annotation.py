@@ -285,6 +285,7 @@ class S10Annotation(BaseModule):
             return StepResult.fail([t("Choose a supported marker set.")])
 
         annotation_details = None
+        support_levels = None
         min_detected = 1 if marker_set == "custom" else 2
         marker_digest = None
         warnings = []
@@ -500,7 +501,7 @@ class S10Annotation(BaseModule):
                         if votes.attrs.get("neighborhood_failed"):
                             warnings.append(t("Neighborhood review failed. Five-partition results retained."))
                         if "before_local" in votes:
-                            from scatelier.engine.shared import graph_consensus as cross
+                            from scatelier.engine.shared import cell_first, graph_consensus as cross
                             if progress:
                                 progress.step_progress(70, t("Comparing three rebuilt graphs..."))
                             try:
@@ -512,11 +513,16 @@ class S10Annotation(BaseModule):
                                     return StepResult.fail([t("Reference arbitration failed. Check the model and graph or disable the reference.")])
                                 warnings.append(t("Graph comparison unavailable. Earlier review retained."))
                             else:
+                                support_levels = votes.graph_confidence
                                 review.update(graph_version=cross.VERSION, graph_reference=use_reference,
-                                              graph_changes=int(votes.after.ne(votes.before_graph).sum()),
+                                              graph_changes=int(votes.before_cell.ne(votes.before_graph).sum()),
+                                              cell_version=cell_first.VERSION,
+                                              cell_proposals=int(votes.cell_proposal.ne("").sum()),
+                                              cell_changes=int(votes.after.ne(votes.before_cell).sum()),
                                               graph_high=int(votes.graph_confidence.eq("high").sum()),
                                               graph_low=int(votes.graph_confidence.eq("low").sum()))
-                                annotation_record.update(graph_version=cross.VERSION, graph_reference=use_reference)
+                                annotation_record.update(graph_version=cross.VERSION, graph_reference=use_reference,
+                                                         cell_version=cell_first.VERSION)
                                 if use_reference:
                                     review.update(graph_reference_sha256=model_info["model_sha256"],
                                                   graph_reference_conflicts=int(votes.reference_conflict.sum()),
@@ -530,7 +536,7 @@ class S10Annotation(BaseModule):
                         audit["final"] = votes.after
                         votes["cluster"] = clusters
                         ranks = pd.Categorical(votes.decision, categories=[
-                            "conflict", "reference_graph", "cross_graph", "neighborhood", "consensus", "review", "kept"])
+                            "conflict", "cell_first", "reference_graph", "cross_graph", "neighborhood", "consensus", "review", "kept"])
                         ordered = votes.iloc[ranks.argsort(kind="stable")]
                         if "reference_conflict" in ordered:
                             ordered = ordered.sort_values("reference_conflict", ascending=False, kind="stable")
@@ -556,7 +562,7 @@ class S10Annotation(BaseModule):
                 details["reviewed_majority"] = details["cluster"].astype(str).map(cluster_mapping)
                 # The UI streams the first 200 rows. Put actionable calls first;
                 # the in-memory labels stay in their original cell order.
-                priority = ["reference_graph", "cross_graph", "neighborhood", "consensus", "conflict", "revised", "isolated",
+                priority = ["cell_first", "reference_graph", "cross_graph", "neighborhood", "consensus", "conflict", "revised", "isolated",
                             "limited_panel", "cluster_only", "supported", "unchanged"]
                 order = pd.Categorical(audit.decision, categories=priority, ordered=True).argsort(kind="stable")
                 audit.iloc[order].to_csv(f"{ann_dir}/lineage_review.csv", index_label="cell_id")
@@ -603,6 +609,11 @@ class S10Annotation(BaseModule):
                             scope="Unresolved positive pairs or cluster-only T/NK. No consensus or conflict override.",
                             markers="Two own hits; one anchor (two myeloid). Veto opposing or DC anchor.")
                     if review.get("graph_version"):
+                        rules["cell_first"] = dict(
+                            version=cell_first.VERSION, panels=cell_first.PANELS,
+                            scope="T/NK and macrophage to monocyte; never override prior adjustments.",
+                            policy="RNA proposal within one family; no outside graph label. Unknown needs two votes. "
+                                   "Requested reference must agree. See docs/CELL_FIRST.md.")
                         rules["graph_consensus"] = dict(
                             version=cross.VERSION, neighbors_seed=cross.GRAPHS, resolution=basis["resolution"],
                             reference=model_info, reference_types=cross.REFERENCE_TYPES if use_reference else {},
@@ -780,7 +791,7 @@ class S10Annotation(BaseModule):
             if summary:
                 review.update(summary)
                 all_tables.extend(["stable_review.csv", "stable_composition.csv"])
-        comparison = annotation_audit(adata.obs, cluster_key, method)
+        comparison = annotation_audit(adata.obs, cluster_key, method, levels=support_levels)
         if comparison:
             review["label_comparison"] = comparison
             if comparison["status"] == "skipped":

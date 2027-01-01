@@ -32,14 +32,23 @@ def _summary(frames):
         counts = metrics(labels)
         report[key] = dict(variable_cells=counts["variable"], conflicting_cells=counts["conflicts"],
                            ever_unknown=counts["ever_unknown"], unknown_calls=counts["unknown"])
+    if "before_cell" in frames:
+        before, after = frames["before_cell"], frames["after"]
+
+        def introduced(a, b):
+            return int((a.nunique(axis=1).le(1) & b.nunique(axis=1).gt(1)).sum())
+
+        report["newly_variable"] = introduced(before, after)
+        report["newly_conflicting"] = introduced(before.where(before.ne("Unknown")), after.where(after.ne("Unknown")))
+        report["assigned_to_unknown"] = int((before.ne("Unknown") & after.eq("Unknown")).sum().sum())
     return report
 
 
-def compare(paths, *, neighborhood=False, graph=False, filtered=None):
+def compare(paths, *, neighborhood=False, graph=False, cell=False, filtered=None):
     """Keep the complete denominators even when comparing shared IDs across filters."""
-    if graph and neighborhood:
+    if sum((graph, neighborhood, cell)) > 1:
         raise ValueError("Choose one review stage.")
-    start = "before_graph" if graph else "before_local" if neighborhood else "before"
+    start = "before_cell" if cell else "before_graph" if graph else "before_local" if neighborhood else "before"
     original = _read(paths, start)
     if filtered is None:
         return _summary(original)
@@ -62,10 +71,12 @@ if __name__ == "__main__":
     stages.add_argument("--neighborhood", action="store_true",
                         help="Compare the five-partition result with all subsequent reviews.")
     stages.add_argument("--graph", action="store_true",
-                        help="Compare the neighborhood result with the final cross-graph review only.")
+                        help="Compare the neighborhood result with all subsequent reviews.")
+    stages.add_argument("--cell", action="store_true",
+                        help="Compare the graph-only result with the final cell-first decision.")
     parser.add_argument("tables", type=Path, nargs="+", help="One partition_review.csv per seed")
     parser.add_argument("--filtered", type=Path, nargs="+",
                         help="Second filter on the same input, same graph settings and order")
     args = parser.parse_args()
     print(json.dumps(compare(args.tables, neighborhood=args.neighborhood, graph=args.graph,
-                             filtered=args.filtered), indent=2))
+                             cell=args.cell, filtered=args.filtered), indent=2))

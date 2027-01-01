@@ -130,6 +130,8 @@ class ResultModel(QAbstractTableModel):
             if role == Qt.ToolTipRole:
                 return t("Support across graphs and cell markers, not a probability. Review low support first.")
             return t({"high": "High support", "moderate": "Moderate support", "low": "Low support"}.get(value, value))
+        if key == "cell_proposal" and role == Qt.ToolTipRole:
+            return t("RNA evidence from this cell alone. Blank means no proposal.")
         if key == "reference_family" and value and self.rows[index.row()].get("reference_conflict") == "True":
             return t("Disagrees: {label}").format(label=value)
         if key == "decision" and role == Qt.ToolTipRole:
@@ -142,6 +144,7 @@ class ResultModel(QAbstractTableModel):
             return t({"revised": "Revised", "conflict": "Conflict: kept", "supported": "Supported",
                       "consensus": "Consensus", "neighborhood": "Neighborhood support",
                       "cross_graph": "Graph consensus", "reference_graph": "Graph + reference",
+                      "cell_first": "Cell markers",
                       "review": "Disagreement: kept", "kept": "Unchanged",
                       "limited_panel": "Insufficient panel", "isolated": "Isolated: kept",
                       "cluster_only": "Cluster only", "unchanged": "Not reviewed"}.get(value, value))
@@ -383,6 +386,7 @@ class ResultTable(QTableView):
                       ("hash_tag", "Hash tag"), ("pair_max", "Max pair score")]
         elif filename == "partition_review.csv":
             fields = [("cluster", "Cluster"), ("before", "Before"), ("after", "After"),
+                      ("cell_proposal", "Cell RNA"),
                       ("graph_confidence", "Cell confidence"), ("graph_votes", "Graphs / 3"),
                       ("reference_family", "Reference support"),
                       ("decision", "Evidence"), ("votes", "Support / 5"), ("cell_id", "Cell ID"),

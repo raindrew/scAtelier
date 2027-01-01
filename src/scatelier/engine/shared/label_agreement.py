@@ -6,6 +6,8 @@ import pandas as pd
 
 from .samples import REFERENCE_COLUMNS, missing_labels
 
+LEVELS = ("high", "moderate", "low")
+
 
 def comparable(labels):
     return ~missing_labels(labels) & labels.astype("string").str.strip().str.casefold().ne("excluded")
@@ -24,7 +26,19 @@ def score_labels(reference, predictions):
                          "matched": assigned & labels.eq(calls).fillna(False)})
 
 
-def annotation_audit(obs, cluster_key, method):
+def support_agreement(scored, levels):
+    """One entry per retained cell. Keep unanswered calls in the denominator."""
+    if (not levels.index.is_unique or levels.index.hasnans or not levels.isin(LEVELS).all()
+            or not scored.index.is_unique or len(levels.index.symmetric_difference(scored.index))):
+        raise ValueError("Expected aligned per-cell support levels.")
+    result = {}
+    for level in LEVELS:
+        subset = scored.loc[levels.reindex(scored.index).eq(level)]
+        result[level] = {"total": len(subset), **{k: int(subset[k].sum()) for k in ("eligible", "assigned", "matched")}}
+    return result
+
+
+def annotation_audit(obs, cluster_key, method, *, levels=None):
     """Use just one source, after prediction. Do not export names or identifiers."""
     columns = [key for key in REFERENCE_COLUMNS if key in obs]
     if not columns:
@@ -38,8 +52,36 @@ def annotation_audit(obs, cluster_key, method):
     by_class = scored.loc[scored.eligible, "matched"].groupby(
         reference.astype("string").str.strip(), observed=True).any()
     return {"status": "compared", "total": len(scored),
+            **({"by_support": support_agreement(scored, levels)} if levels is not None else {}),
             "classes": len(by_class), "no_match": int((~by_class).sum()),
             **{key: int(value) for key, value in scored.sum().items()}}
+
+
+def _support_note(record, audit, tr):
+    by = audit["by_support"]
+    fields = ("total", "eligible", "assigned", "matched")
+    if (not isinstance(by, dict) or set(by) != set(LEVELS)
+            or record.get("graph_version") != "graph-consensus-v1"):
+        return ""
+    values = []
+    for level in LEVELS:
+        row = by[level]
+        if not isinstance(row, dict) or set(row) != set(fields):
+            return ""
+        if not all(isinstance(v, Integral) and not isinstance(v, bool) and v >= 0 for v in row.values()):
+            return ""
+        if not row["matched"] <= row["assigned"] <= row["eligible"] <= row["total"]:
+            return ""
+        if level != "low" and row["assigned"] != row["eligible"]:
+            return ""
+        values.append(f'{row["matched"]:,}/{row["eligible"]:,}' if row["eligible"] else tr("n/a", "无对照"))
+    if (any(sum(row[k] for row in by.values()) != audit[k] for k in fields)
+            or by["high"]["total"] != record.get("graph_high")
+            or by["low"]["total"] != record.get("graph_low")
+            or by["low"]["eligible"] - by["low"]["assigned"] > record["unassigned_cells"]
+            or by["low"]["assigned"] + record["unassigned_cells"] > by["low"]["total"]):
+        return ""
+    return tr(" Matches by support (high, moderate, low): ", " 按高、中、低支持分层匹配：") + ", ".join(values) + tr(".", "。")
 
 
 def agreement_note(record, tr):
@@ -64,6 +106,11 @@ def agreement_note(record, tr):
             or not missed <= classes <= n or bool(n) != bool(classes)
             or not classes-missed <= matched <= n-missed or bool(classes-missed) != bool(matched)):
         return ""
+    support = ""
+    if "by_support" in audit:
+        support = _support_note(record, audit, tr)
+        if not support:
+            return ""
     if not n:
         return tr("No comparable reference labels among annotated cells.",
                   "注释细胞中没有可用于核对的参考标签。")
@@ -79,4 +126,4 @@ def agreement_note(record, tr):
     if n < total:
         note += tr(" Do not extrapolate to cells without a reference.",
                    " 不能将此结果直接外推到缺少参考的细胞。")
-    return note
+    return note + support

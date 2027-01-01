@@ -10,7 +10,7 @@ from scatelier.engine.methods import render_methods
 from scatelier.engine.modules.s10_annotation import S10Annotation
 from scatelier.engine.progress import AnalysisCancelled, ProgressTracker
 from scatelier.engine.research_evidence import step_line
-from scatelier.engine.shared import graph_consensus as cg
+from scatelier.engine.shared import cell_first, graph_consensus as cg
 from scatelier.engine.shared.lineage_qc import B_ANCHORS
 from scatelier.engine.shared.lineage_review import RULES
 from scatelier.engine.shared.markers import multi_tissue_markers
@@ -21,7 +21,7 @@ T, NK, U, MONO, MAC = "T Cells", "NK Cells", "Unknown", "Monocytes", "Macrophage
 
 def inputs(genes="CD3D CD3G TRAC", label=NK, votes=(T, T, T), reason="cluster_only"):
     symbols = sorted({g for panels in RULES.values() for panel in panels for g in panel}
-                     | {g for table in (cg.T_CHECK, B_ANCHORS, multi_tissue_markers) for panel in table.values() for g in panel})
+                     | {g for table in (cell_first.PANELS, B_ANCHORS, multi_tissue_markers) for panel in table.values() for g in panel})
     x = sparse.csr_matrix([[int(g in genes.split()) for g in symbols]])
     data = ad.AnnData(x, var=pd.DataFrame(index=symbols))
     obs = data.obs
@@ -58,6 +58,57 @@ def test_independent_graph_support_and_rna_vetoes():
     for decision in ("consensus", "neighborhood", "conflict"):
         frame["decision"] = decision
         assert cg.reconcile(*args).after.iloc[0] == NK
+
+
+@pytest.mark.parametrize("genes,original,expected", [
+    ("PTPRC CD3D CD3G TRAC KLRD1 NKG7", NK, T),
+    ("PTPRC NCR1 GNLY KLRD1 NKG7", T, NK),
+    ("PTPRC TYROBP SPI1 FCN1 VCAN S100A9 CD14", MAC, MONO),
+])
+def test_cell_proposal_is_independent_of_majority_and_metadata(genes, original, expected):
+    args = inputs(genes, original, (original,) * 3)
+    data, frame, _, _, _, graphs = args
+    data.obs["reference_label"] = data.obs["cell_type"] = "B Cells"
+    data.obs["leiden"] = "0"
+    first = cg.reconcile(*args).iloc[0]
+    assert (first.before_cell, first.after, first.cell_proposal) == (original, expected, expected)
+    assert (first.decision, first.graph_votes, first.graph_confidence) == ("cell_first", 0, "low")
+    data.obs["leiden"] = "987"
+    data.obs["reference_label"] = expected
+    graphs.iloc[0, 0] = "B Cells"
+    rejected = cg.reconcile(*args).iloc[0]
+    assert rejected.cell_proposal == expected and rejected.after == original
+    graphs.iloc[0, 0] = original
+    for decision in ("consensus", "neighborhood", "conflict"):
+        frame["decision"] = decision
+        assert cg.reconcile(*args).after.iloc[0] == original
+
+
+def test_cell_proposals_keep_disagreement_visible_and_respect_reference():
+    genes = "PTPRC CD3D CD3G TRAC"
+    args = inputs(genes, NK, (NK,) * 3, reason="conflict")
+    assert cg.reconcile(*args, reference=model()).after.iloc[0] == T
+    for evidence in (model("CD16+ NK cells"), model(score=.5), model("NKT cells")):
+        assert cg.reconcile(*args, reference=evidence).after.iloc[0] == NK
+    for extra in ("TYROBP", "CD19", "CD1C", "EPCAM KRT8", "VCAN"):
+        row = cg.reconcile(*inputs(genes+" "+extra, NK, (NK,) * 3)).iloc[0]
+        assert not row.cell_proposal and row.after == NK
+    for field in ("predicted_doublet", "doublet_watch", "doublet_recovered", "doublet_candidate", "qc_rna_review"):
+        args[0].obs[field] = True
+        assert not cg.reconcile(*args).cell_proposal.iloc[0]
+        args[0].obs[field] = False
+    data = args[0][:, ~args[0].var_names.isin(cg.T_CHECK["innate"])].copy()
+    assert not cg.reconcile(data, *args[1:]).cell_proposal.iloc[0]
+
+
+def test_unknown_needs_positive_corroboration_but_proposal_does_not():
+    args = inputs("PTPRC CD3D CD3G TRAC", U, (T, U, U), reason="unchanged")
+    args[3].iloc[0] = args[4].iloc[0] = ""
+    before = cg.reconcile(*args).iloc[0]
+    assert before.cell_proposal == T and before.after == U
+    args[-1].iloc[0, 1] = T
+    after = cg.reconcile(*args).iloc[0]
+    assert after.decision == "cell_first" and after.after == T
 
 
 @pytest.mark.parametrize("field", ["doublet_watch", "doublet_candidate", "predicted_doublet",
@@ -161,6 +212,13 @@ def test_methods_and_assistant_reject_miscounted_graph_evidence():
                 graph_version=cg.VERSION, graph_changes=1, graph_reference=True, graph_reference_conflicts=1,
                 graph_reference_sha256=cg.REFERENCE_SHA256, graph_high=2, graph_low=2)
     assert "CellTypist" in step_line(step, info)
+    current = dict(info, cell_version=cell_first.VERSION, cell_changes=1, cell_proposals=4,
+                   partition_changes=3, partition_disputed=0)
+    assert "1" in step_line(step, current)
+    for bad in (dict(cell_changes=2), dict(cell_changes=0, cell_proposals=6),
+                dict(cell_version="other"), dict(cell_proposals=0)):
+        with pytest.raises(ValueError):
+            step_line(step, {**current, **bad})
     snap = dict(step_results={step: dict(status="warning", artifacts=info)}, completed_steps=[step])
     for lang in ("zh", "en"):
         text = render_methods(snap, {}, lang=lang)

@@ -281,8 +281,8 @@ def test_qc_preview_and_reopened_review_are_distinct(material_window, monkeypatc
     ("s10_annotation", "partition_review.csv",
      "cluster,before,after,decision,votes,cell_id,local_label,near_support,wide_support\n0,Unknown,T,neighborhood,2,id1,T,6,14\n"),
     ("s10_annotation", "partition_review.csv",
-     "cluster,before,after,decision,votes,cell_id,graph_confidence,graph_votes,reference_family,reference_conflict\n"
-     "0,T,T,review,2,id1,low,1,NK Cells,True\n"),
+     "cluster,before,after,decision,votes,cell_id,graph_confidence,graph_votes,reference_family,reference_conflict,cell_proposal\n"
+     "0,T,T,review,2,id1,low,1,NK Cells,True,T Cells\n"),
 ])
 def test_optional_review_tables_clear_on_rerun(material_window, tmp_path, key, name, table):
     directory = tmp_path / "outputs"
@@ -301,6 +301,7 @@ def test_optional_review_tables_clear_on_rerun(material_window, tmp_path, key, n
         fields = [key for key, _ in model.fields]
         assert model.index(0, fields.index("reference_family")).data() == i18n.t("Disagrees: {label}").format(label="NK Cells")
         assert model.index(0, fields.index("graph_confidence")).data() == i18n.t("Low support")
+        assert model.index(0, fields.index("cell_proposal")).data() == "T Cells"
     assert model.columnCount() == len(columns)
     ws.set_results(StepResult.ok(artifacts={"tables": []}))
     assert not ws.table.sources and ws.table.model() is None and not ws.table_toggle.isVisible()

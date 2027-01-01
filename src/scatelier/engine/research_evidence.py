@@ -369,7 +369,8 @@ def step_line(step, data):
                   f"已分配标签 {types:,} 种。标签表内 Unknown：{value}。不是错误率。准确率需要同一批细胞的独立标签。")
         graph_fields = ("graph_version", "graph_changes", "graph_reference", "graph_reference_sha256",
                         "graph_high", "graph_low", "graph_reference_conflicts")
-        if any(k in data for k in graph_fields):
+        cell_fields = ("cell_version", "cell_proposals", "cell_changes")
+        if any(k in data for k in graph_fields + cell_fields):
             from .shared.graph_consensus import REFERENCE_SHA256, VERSION
             reference = data.get("graph_reference")
             if (data.get("graph_version") != VERSION or data.get("partition_version") != "partition-review-v1"
@@ -379,7 +380,14 @@ def step_line(step, data):
                     or reference != ("graph_reference_conflicts" in data)):
                 raise ValueError("Inconsistent graph evidence")
             graph, low, high = get("graph_changes"), get("graph_low"), get("graph_high")
-            if (get("neighborhood_changes") + graph > get("partition_changes")
+            changed = 0
+            if any(k in data for k in cell_fields):
+                changed, proposed = get("cell_changes"), get("cell_proposals")
+                if data.get("cell_version") != "cell-first-v1" or not changed <= proposed <= total:
+                    raise ValueError("Inconsistent cell-first counts")
+                line += tr(f" Cell RNA proposals: {proposed:,}; {changed:,} changes included in the review.",
+                           f" 细胞自身 RNA 候选 {proposed:,} 个，其中 {changed:,} 个调整计入复核总数。")
+            if (get("neighborhood_changes") + graph + changed > get("partition_changes")
                     or low + high > total or low < get("unassigned_cells")):
                 raise ValueError("Inconsistent graph review counts")
             line += tr(f" Three rebuilt graphs: {graph:,} changes included in the review, {low:,} low support. Support is not accuracy.",
@@ -444,6 +452,7 @@ def project_lines(context):
                            "proposed_admissions", "proposed_removals",
                            "partition_changes", "partition_conflicts", "partition_disputed",
                            "graph_changes", "graph_low", "graph_high", "graph_reference_conflicts", "neighborhood_changes",
+                           "cell_proposals", "cell_changes",
                            "passing_terms", "tested_terms", "unassigned_cells", "n_clusters",
                            "n_markers", "unique_markers", "n_cell_types", "reference_cells",
                            "reference_clusters", "input_cells"} and (
@@ -451,7 +460,7 @@ def project_lines(context):
                     raise ValueError("Conflicting sources")
             for key in ("composition", "mixed_clusters", "label_comparison", "input_shape", "output_shape",
                         "cluster_sizes", "gene_scope", "boundary_version", "graph_guard", "graph_guard_status",
-                        "graph_version", "graph_reference", "graph_reference_sha256"):
+                        "graph_version", "graph_reference", "graph_reference_sha256", "cell_version"):
                 if key in metrics and key in artifacts and metrics[key] != artifacts[key]:
                     raise ValueError("Conflicting step records")
             line = step_line(step, {**artifacts, **metrics})
