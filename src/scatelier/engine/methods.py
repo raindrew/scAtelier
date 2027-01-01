@@ -38,6 +38,11 @@ def render_methods(snapshot, installed, *, lang):
     def result(key):
         row = _record(steps.get(key))
         if key in snapshot["completed_steps"] and row.get("status") in ("success", "warning"):
+            if key == "s10_annotation" and "reliability" in _record(row.get("artifacts")):
+                from .shared.annotation_advice import merge_annotation
+                merged = merge_annotation(row)
+                if merged.get("reliability") is None:
+                    return {}
             return _record(row.get("artifacts"))
         return {}
 
@@ -447,6 +452,32 @@ def render_methods(snapshot, installed, *, lang):
                     f"髓系状态模型 myeloid-axis-v1 使用五组参考数据，在留出的供体或样本组上做温度校准（T={temp}）。"
                     f"单核与巨噬状态评分 {n} 个，改判 {revised} 个。树突证据冲突 {conflicts} 个、证据不足 {low} 个，均保留原判。"
                     "RNA 状态不是拟时序；支持度针对参考倾向，不是最终标签的准确率。"))
+                if "reliability" in ann:
+                    from .shared.annotation_advice import verify
+                    if verify(ann):
+                        audit = ann["reliability"]
+                        fingerprint(audit["version"], audit["sha256"])
+                        count, paired, gate, low, shift = nums(audit, "assessed", "paired", "gate", "low", "shift")
+                        lines.append(tr(
+                            f"Label agreement was estimated for {count} retained monocyte/macrophage calls using "
+                            f"six cancer cohorts and leave-one-cohort-out sensitivity. Of these, {paired} could "
+                            f"be compared with CD163/CD206-sorted synovial RNA (GSE246421). Review priorities: "
+                            f"{gate} sorted contrasts, {low} low support, {shift} tissue-sensitive. "
+                            f"Support withheld for {audit['scope']:,} weak immune profiles. "
+                            "For matching broad calls, pooled support averaged the two logits. "
+                            "No labels were changed. These are not matched protein measurements or measured accuracy.",
+                            f"对 {count} 个保留的单核或巨噬标签估计参考一致性，逐一留出六个癌种评估敏感度。"
+                            f"其中 {paired} 个可对照 CD163/CD206 分选的滑膜 RNA（GSE246421）。优先复核："
+                            f"分选对照分歧 {gate} 个、低支持 {low} 个、对组织敏感 {shift} 个。"
+                            f"另有 {audit['scope']:,} 个免疫证据弱的细胞暂不评分。"
+                            "大类标签相同时在对数几率尺度上取平均。本项未改变标签，不是配对蛋白测量或实测准确率。"))
+                        if (sub := audit.get("comparison")) and sub["n"]:
+                            size = sub["n"]
+                            lines.append(tr(
+                                f"Among {size:,} matched scored cells, mean pooled support was "
+                                f"{sub['expected']/size:.1%} versus {sub['matches']/size:.1%} exact label agreement.",
+                                f"{size:,} 个有参考标签和综合支持度的细胞中，平均综合支持度为 "
+                                f"{sub['expected']/size:.1%}，同名一致率为 {sub['matches']/size:.1%}。"))
         elif method == "rare_immune":
             changed, conflicts = nums(ann, "rare_adjusted", "rare_conflicts")
             rule = _choice(ann.get("rare_ruleset"), ("immune-review-v1",))

@@ -367,6 +367,12 @@ def step_line(step, data):
         line = tr(f"Assigned categories: {types:,}. Literal Unknown in label table: {value}. Not an error rate. "
                   "Accuracy requires independent labels on the same cells.",
                   f"已分配标签 {types:,} 种。标签表内 Unknown：{value}。不是错误率。准确率需要同一批细胞的独立标签。")
+        if "reliability" in data:
+            from .shared.annotation_advice import advice, verify
+            if not verify(data):
+                raise ValueError("Inconsistent myeloid assessment")
+            if alert := advice(data, tr):
+                line += " " + " ".join(alert)
         graph_fields = ("graph_version", "graph_changes", "graph_reference", "graph_reference_sha256",
                         "graph_high", "graph_low", "graph_reference_conflicts")
         cell_fields = ("cell_version", "cell_proposals", "cell_changes")
@@ -452,7 +458,8 @@ def project_lines(context):
                            "proposed_admissions", "proposed_removals",
                            "partition_changes", "partition_conflicts", "partition_disputed",
                            "graph_changes", "graph_low", "graph_high", "graph_reference_conflicts", "neighborhood_changes",
-                           "cell_proposals", "cell_changes",
+                           "cell_proposals", "cell_changes", "axis_scored", "axis_revised", "axis_conflict",
+                           "axis_uncertain", "axis_disagreed", "axis_insufficient",
                            "passing_terms", "tested_terms", "unassigned_cells", "n_clusters",
                            "n_markers", "unique_markers", "n_cell_types", "reference_cells",
                            "reference_clusters", "input_cells"} and (
@@ -460,10 +467,15 @@ def project_lines(context):
                     raise ValueError("Conflicting sources")
             for key in ("composition", "mixed_clusters", "label_comparison", "input_shape", "output_shape",
                         "cluster_sizes", "gene_scope", "boundary_version", "graph_guard", "graph_guard_status",
-                        "graph_version", "graph_reference", "graph_reference_sha256", "cell_version"):
+                        "graph_version", "graph_reference", "graph_reference_sha256", "cell_version",
+                        "reliability", "axis_version", "axis_sha256"):
                 if key in metrics and key in artifacts and metrics[key] != artifacts[key]:
                     raise ValueError("Conflicting step records")
-            line = step_line(step, {**artifacts, **metrics})
+            if step == "s10_annotation":
+                from .shared.annotation_advice import merge_annotation
+                line = step_line(step, merge_annotation(record))
+            else:
+                line = step_line(step, {**artifacts, **metrics})
             if context.step_status(step) == "warning" or record.get("warnings"):
                 line += tr(" Review step warnings.", " 请复查该步警告。")
             lines[step] = line

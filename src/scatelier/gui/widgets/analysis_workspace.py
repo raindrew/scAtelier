@@ -536,6 +536,17 @@ class AnalysisWorkspace(QWidget):
             if info.get("axis_version") == "myeloid-axis-v1" and info.get("axis_scored"):
                 lines.insert(2, t("Myeloid axis: {n:,} scored, {changed:,} revised, {kept:,} disagreements kept.").format(
                     n=info["axis_scored"], changed=info["axis_revised"], kept=info["axis_disagreed"]))
+            if "reliability" in info:
+                from scatelier.engine.shared.annotation_advice import verify
+                if verify(info):
+                    audit = info["reliability"]
+                    flagged = sum(audit[k] for k in ("gate", "shift", "low"))
+                    if audit["scope"]:
+                        lines.insert(1, t("Weak immune evidence: {n:,} not scored. Check the input subset.").format(
+                            n=audit["scope"]))
+                    if flagged:
+                        lines.insert(1, t("Review {n:,}/{total:,} myeloid labels in the cell table.").format(
+                            n=flagged, total=audit["assessed"]))
         elif "rare_adjusted" in info:
             lines.insert(1, t("Marker review: {changed:,} reassigned, {conflicts:,} conflicts kept. Scores refer to original predictions.").format(
                 changed=info["rare_adjusted"], conflicts=info["rare_conflicts"]))

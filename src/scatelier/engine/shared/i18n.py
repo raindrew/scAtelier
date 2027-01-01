@@ -255,6 +255,24 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Myeloid axis: {n:,} scored, {changed:,} revised, {kept:,} disagreements kept.": {
         "zh": "髓系状态：评估 {n:,} 个，改判 {changed:,} 个，另有 {kept:,} 个分歧保留原判。"},
     "Axis review": {"zh": "髓系复核"},
+    "Review priority": {"zh": "优先复核原因"},
+    "Tissue-sensitive": {"zh": "对参考组织敏感"},
+    "Sorted contrast": {"zh": "分选对照分歧"},
+    "Weak reference support": {"zh": "参考支持度低"},
+    "Check immune subset": {"zh": "核对免疫细胞范围"},
+    "Weak immune evidence: {n:,} not scored. Check the input subset.": {
+        "zh": "免疫证据弱：{n:,} 个暂不评分，请核对输入的细胞范围。"},
+    "Pooled support": {"zh": "综合支持度"},
+    "Tissue sensitivity": {"zh": "组织敏感度"},
+    "Sorted RNA contrast": {"zh": "分选 RNA 对照"},
+    "Combines broad and reference scores for matching labels only. Not accuracy in this tissue.": {
+        "zh": "仅在标签相同时合并大类和参考分数。不是当前组织的实测准确率。"},
+    "Range across six fits, each omitting one cancer cohort. Not a confidence interval.": {
+        "zh": "依次留出一个癌种后，六次拟合结果的极差。不是置信区间。"},
+    "Positive: closer to CD163+ CD206+ sorted synovial RNA. Not a protein measurement.": {
+        "zh": "正值表示更接近滑膜 CD163+ CD206+ 分选群的 RNA，不是本样本的蛋白测量值。"},
+    "Review {n:,}/{total:,} myeloid labels in the cell table.": {
+        "zh": "建议在逐细胞表复核 {n:,}/{total:,} 个髓系标签。"},
     "Axis proposal": {"zh": "参考倾向"},
     "Before axis": {"zh": "髓系复核前"},
     "Mono to macro": {"zh": "单核至巨噬"},

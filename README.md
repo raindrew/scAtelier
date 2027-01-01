@@ -151,6 +151,9 @@ compares DC, mast and plasma cell calls with markers. It can add false positives
 immune samples. It can withhold calls. The experimental [myeloid axis](docs/MYELOID_STATE.md)
 shows monocyte-like to macrophage-like RNA states and flags disagreements.
 It only refines unresolved calls. Support is not final label accuracy.
+[Label review](docs/LABEL_RELIABILITY.md) prioritizes retained calls for inspection
+using cohort sensitivity and sorted synovial RNA. The local assistant explains
+what to check. It does not measure protein or change these labels.
 [Tissue references](docs/MYELOID.md) distinguish DC2, monocytes and macrophages
 in matched immune subsets. Lung DC2 precision was only 59% on one held-out study.
 [DC2 review](docs/DC2_AUDIT.md) flags disagreements and potential misses

@@ -111,12 +111,15 @@ def test_pinned_reference_is_opt_in_and_reversible(example, monkeypatch, tmp_pat
     assert info["rare_review"]["axis"]["sha256"] == myeloid_state.SHA256
     assert result.artifacts["axis_scored"] == result.artifacts["axis_revised"] == 0
     assert result.artifacts["axis_insufficient"] > 0
+    assert result.artifacts["reliability"]["assessed"] == 0
+    assert "comparison" not in result.artifacts["reliability"]
     snapshot = {"completed_steps": [step.module_id],
                 "step_results": {step.module_id: {"status": "success", "artifacts": result.artifacts}}}
     for lang, expected in (("zh", "拒识 2"), ("en", "2 were withheld")):
         methods = render_methods(snapshot, {}, lang=lang)
         assert expected in methods and "myeloid-axis-v1" in methods.lower()
         assert ("不是拟时序" if lang == "zh" else "not pseudotime") in methods
+        assert "GSE246421" in methods
     a.write_h5ad(tmp_path / "checkpoint.h5ad")
     restored = ad.read_h5ad(tmp_path / "checkpoint.h5ad")
     assert restored.obs.cell_type.tolist() == a.obs.cell_type.tolist()
@@ -126,6 +129,7 @@ def test_pinned_reference_is_opt_in_and_reversible(example, monkeypatch, tmp_pat
     assert step.run(restored, {"method": "pbmc_reference"}, str(tmp_path / "plain")).success
     assert set(transfer.COLUMNS).isdisjoint(restored.obs)
     assert set(myeloid_state.COLUMNS).isdisjoint(restored.obs)
+    assert "label_check" not in restored.obs and "pooled_support" not in restored.obs
     assert "transfer_model" not in restored.uns["scatelier_annotation"]
 
 
