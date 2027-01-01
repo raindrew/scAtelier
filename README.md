@@ -147,6 +147,9 @@ With both PBMC reference models, switch between broad types, subtypes
 and individual cells. The score limit filters the view, not the CSV download.
 For human immune subsets, optional [rare cell review](docs/RARE_IMMUNE.md)
 compares DC, mast and plasma cell calls with markers. It can add false positives.
+[Atlas review](docs/IMMUNE_TRANSFER.md) is an alternative for confirmed human
+immune samples. It can withhold calls. NK agreement improved on a colorectal
+cohort; monocyte and macrophage matches did not. Check individual decisions.
 [Tissue references](docs/MYELOID.md) distinguish DC2, monocytes and macrophages
 in matched immune subsets. Lung DC2 precision was only 59% on one held-out study.
 [DC2 review](docs/DC2_AUDIT.md) flags disagreements and potential misses

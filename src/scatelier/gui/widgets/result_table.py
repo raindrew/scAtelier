@@ -160,6 +160,15 @@ class ResultModel(QAbstractTableModel):
             if value == "recovered" and self.rows[index.row()].get("doublet_coex_call") == "True":
                 return t("Joint + co-expression")
             return t({"recovered": "Joint call", "candidate": "Review candidate", "watch": "Watch only"}.get(value, value))
+        if key == "transfer_reason":
+            markers = self.rows[index.row()].get("transfer_markers")
+            if role == Qt.ToolTipRole and markers:
+                return markers.replace(";", ", ")
+            return t({"outside_scope": "Outside immune scope", "weak_support": "Weak support",
+                      "resident_dominant": "Dominant resident signal", "resident": "Resident program",
+                      "recruitment": "Monocyte support", "t_receptor": "T receptor RNA",
+                      "dc_support": "DC support", "nk_support": "NK support", "retained": "Unchanged"
+                      }.get(value, value))
         if key == "sorted_review":
             return t({"revised": "Revised", "discordant": "Conflict: kept", "supported": "Supported",
                       "insufficient_panel": "Insufficient panel"}.get(value, value))
@@ -183,6 +192,7 @@ class ResultModel(QAbstractTableModel):
             return value.replace(";", ", ")
         if role == Qt.DisplayRole and key in {"logfoldchanges", "pvals_adj", "scores", "best_score", "margin", "pass_pct",
                                                "celltypist_confidence", "celltypist_subtype_score", "myeloid_score",
+                                               "transfer_score", "transfer_gap",
                                                "sorted_margin", "atlas_margin", "state_margin", "doublet_coex_pct",
                                                "doublet_refit_min", "doublet_mix_pct", "mt_loss_pct",
                                                "library_mt_loss_pct", "peer_limit",
@@ -192,7 +202,7 @@ class ResultModel(QAbstractTableModel):
                 rounded = f"{number:.4g}"
                 if key == "pvals_adj" and number == 0:
                     return t("Underflow")
-                if (key.startswith("celltypist_") or key == "myeloid_score") and number < 1 and rounded == "1":
+                if (key.startswith("celltypist_") or key in {"myeloid_score", "transfer_score"}) and number < 1 and rounded == "1":
                     return ">0.9999"
                 return rounded
             except ValueError:
@@ -357,7 +367,10 @@ class ResultTable(QTableView):
                       ("state_match", "Closest state"), ("state_margin", "State margin")]
         elif filename == "rare_review.csv":
             after = ("myeloid_label", "Myeloid detail") if self._tissue_review else ("cell_type", "After")
-            fields = [("celltypist_label", "Before"), after, ("resident_markers", "Macrophage markers"),
+            fields = [("celltypist_label", "Before"), ("transfer_before", "Before transfer"), after,
+                      ("transfer_reason", "Atlas evidence"), ("transfer_prediction", "Atlas prediction"),
+                      ("transfer_score", "Atlas score"), ("transfer_gap", "Score gap"),
+                      ("resident_markers", "Macrophage markers"),
                       ("rare_rule", "Evidence"), ("sorted_review", "Sorted reference"),
                       ("rare_markers", "Detected markers"), ("cell_id", "Cell ID"),
                       ("dc2_votes", "DC2 votes (of 3)"), ("dc2_before_consensus", "Before consensus"),
@@ -368,6 +381,7 @@ class ResultTable(QTableView):
                       ("celltypist_runner_up", "Runner-up")]
         elif detail:
             fields = [("cell_id", "Cell ID"), ("cell_type", "Broad types"),
+                      ("transfer_reason", "Atlas evidence"), ("transfer_before", "Before transfer"),
                       ("celltypist_confidence", "Score"), ("celltypist_subtype", "Reference subtypes"),
                       ("celltypist_subtype_score", "Subtype score"), ("celltypist_runner_up", "Runner-up")]
             if filename == "atypical_pairs.csv":

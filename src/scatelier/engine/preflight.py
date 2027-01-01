@@ -237,7 +237,9 @@ def check_module_packages(module: Any, params: Optional[dict[str, Any]] = None, 
             required.append((("harmonypy",), "Install harmonypy or disable batch correction."))
         elif "BBKNN" in method:
             required.append((("bbknn",), "Install bbknn or choose Harmony."))
-    elif module_id == "s10_annotation" and params.get("method") in {"celltypist", "pbmc_reference", "rare_immune"}:
+    elif module_id == "s10_annotation" and params.get("method") in {
+        "celltypist", "pbmc_reference", "rare_immune", "immune_transfer"
+    }:
         required.append((("celltypist",), "Install celltypist or choose marker scoring."))
     elif module_id == "s11_modules" and params.get("score_method", "scanpy") == "aucell":
         required.append((("decoupler",), "From the source directory, install the AUCell dependencies with python -m pip install '.[programs]'."))

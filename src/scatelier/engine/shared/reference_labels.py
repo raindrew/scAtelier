@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 from scipy.sparse import issparse
 
-from scatelier.engine.shared import state_mapping
+from scatelier.engine.shared import immune_transfer, state_mapping
 from scatelier.engine.shared.i18n import t
 from scatelier.engine.shared.myeloid import COLUMNS as MYELOID_COLUMNS
 from scatelier.engine.shared.rare_immune import REVIEW_COLUMNS
@@ -22,16 +22,18 @@ EVIDENCE_COLUMNS = ("celltypist_prediction", "celltypist_max_score", "celltypist
                     "celltypist_label", "celltypist_cluster_agreement", "celltypist_subtype",
                     "celltypist_subtype_score", "celltypist_subtype_prediction",
                     "celltypist_runner_up", "celltypist_score_gap", *REVIEW_COLUMNS, *MYELOID_COLUMNS,
-                    *state_mapping.COLUMNS)
+                    *state_mapping.COLUMNS, *immune_transfer.COLUMNS)
 
 
 def missing_models(params):
     if params.get("method", "score_cluster") == "score_cluster" and params.get("graph_reference") is True:
         return missing_models({"method": "celltypist", "celltypist_model": IMMUNE_MODELS[1]})
-    if params.get("method") not in {"pbmc_reference", "rare_immune", "celltypist"}:
+    if params.get("method") not in {"pbmc_reference", "rare_immune", "celltypist", "immune_transfer"}:
         return []
     folder = Path(os.environ.get("CELLTYPIST_FOLDER", Path.home() / ".celltypist")) / "data" / "models"
     names = [params.get("celltypist_model", IMMUNE_MODELS[1])] if params["method"] == "celltypist" else IMMUNE_MODELS
+    if params["method"] == "immune_transfer":
+        names = (*names, immune_transfer.MODEL)
     if (params["method"] == "rare_immune" and params.get("state_mapping")
             and params.get("immune_tissue", "general") != "general"):
         names = (*names, state_mapping.MODEL)
@@ -116,7 +118,7 @@ def predict(data, model, threshold, majority_voting=False, block_size=2048, *, e
     if path.is_file():
         info["model_sha256"] = sha256(path.read_bytes()).hexdigest()
     if expected_sha256 is not None and info.get("model_sha256") != expected_sha256:
-        raise ValueError(t("Unexpected graph reference version. Check the model or disable reference arbitration."))
+        raise ValueError(t("Unexpected reference version. Check the model before annotating."))
     if model == state_mapping.MODEL and info.get("model_sha256") != state_mapping.SHA256:
         raise ValueError(t("Unexpected blood state model version. Check the reference or disable state mapping."))
     # Keep the legacy explicit majority-vote helper whole. Voting on arbitrary

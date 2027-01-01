@@ -1,0 +1,142 @@
+"""Cell-local reference transfer, missing evidence, refusal and project round trips."""
+
+import json
+from pathlib import Path
+import runpy
+
+import anndata as ad
+import numpy as np
+import pandas as pd
+import pytest
+from scipy.sparse import csr_matrix
+
+from scatelier.engine.methods import render_methods
+from scatelier.engine.modules import s10_annotation as annotation
+from scatelier.engine.shared import immune_transfer as transfer, rare_immune
+from scatelier.engine.shared.reference_labels import IMMUNE_MODELS, missing_models
+
+
+@pytest.fixture
+def example():
+    programs = [
+        ("KLRD1 TYROBP GNLY", "ILC", "Unknown", "NK cells"),
+        ("CD3E CD3D TRAC GNLY", "ILC", "NKT cells", "NK cells"),
+        ("LST1 TYROBP FCN1 VCAN", "Macrophages", "Classical monocytes", "Classical monocytes"),
+        ("LST1 TYROBP C1QA C1QC MSR1", "Monocytes", "Macrophages", "Interstitial Mph perivascular"),
+        ("CD1C FCER1A HLA-DRA", "DC", "DC", "DC2"),
+        ("EPCAM KRT8 KRT18", "Macrophages", "Unknown", "AT2 proliferating"),
+        ("CD79A EPCAM KRT8 KRT18", "B cells", "B cells", "AT1"),
+        ("LST1", "Mono-mac", "Unknown", "Unknown"),
+        ("PTPRC", "Unknown", "Unknown", "NK cells"),
+        ("CLEC9A XCR1 HLA-DRA", "DC", "DC1", "DC1"),
+        ("LST1 TYROBP C1QA C1QB C1QC TREM2 MRC1 APOE CD1C", "DC", "DC2", "DC2"),
+        ("LST1 TYROBP C1QA C1QB C1QC TREM2 MRC1 APOE FCN1", "Monocytes", "Monocytes", "Classical monocytes"),
+    ]
+    genes = pd.Index(sorted(set(rare_immune.GENES + transfer.GENES)))
+    matrix = csr_matrix(np.stack([genes.isin(row[0].split()) for row in programs]).astype(np.float32))
+    a = ad.AnnData(matrix, var=pd.DataFrame(index=genes))
+    a.layers["counts"] = matrix
+    a.obs["leiden"] = "0"
+    a.obs["species"] = "human"
+    models = {}
+    for i, model in enumerate(transfer.PINS, 1):
+        labels = [row[i] for row in programs]
+        models[model] = pd.DataFrame(dict(label=labels, prediction=labels, confidence=.92, max_score=.92,
+                                          runner_up="Other", score_gap=.3), index=a.obs_names)
+    models[IMMUNE_MODELS[0]].loc["7", ["confidence", "score_gap"]] = [.54, .04]
+    return a, models
+
+
+def test_evidence_alignment_order_and_rejection(example):
+    a, models = example
+    broad, fine, atlas = models.values()
+
+    def evaluate(data, block, reference):
+        return rare_immune.refine(data, data.var_names, "counts_to_log1p_cp10k", broad.loc[data.obs_names],
+                                  fine.loc[data.obs_names], block, transfer=reference)[0]
+
+    result = evaluate(a, 4, atlas)
+    assert result.cell_type.tolist() == ["NK cells", "ILC", "Monocytes", "Macrophages", "DC2",
+                                         "Unknown", "B cells", "Unknown", "Unknown", "DC1", "DC", "Monocytes"]
+    assert result.transfer_before.equals(broad.label)
+    assert result.transfer_reason.iloc[5:9].tolist() == ["outside_scope", "retained", "weak_support", "retained"]
+    changed = a[::-1, ::-1].copy()
+    changed.obs["leiden"] = changed.obs_names
+    pd.testing.assert_frame_equal(result, evaluate(changed, 1, atlas.iloc[::-1]).iloc[::-1])
+    with pytest.raises(ValueError):
+        evaluate(a, 1, atlas.iloc[::-1])
+    atlas.loc["0", "score_gap"] = .01
+    assert evaluate(a, 12, atlas).cell_type.iloc[0] == "ILC"
+    atlas.loc["0", "score_gap"] = .5
+    trimmed = a[:, ~a.var_names.isin(["CD3E", "C1QA", "CLEC9A"])]
+    assert evaluate(trimmed, 12, atlas).cell_type.iloc[[0, 2, 4]].tolist() == ["ILC", "Macrophages", "DC"]
+    with pytest.raises(ValueError):
+        evaluate(a[:, :4], 1, atlas)
+
+
+def test_pinned_reference_is_opt_in_and_reversible(example, monkeypatch, tmp_path):
+    a, models = example
+    monkeypatch.setenv("CELLTYPIST_FOLDER", str(tmp_path))
+    step = annotation.S10Annotation()
+    params = {"method": "immune_transfer"}
+    assert step.parameters()["method"].default == "score_cluster"
+    assert missing_models(params) == list(transfer.PINS)
+    assert missing_models({"method": "rare_immune"}) == list(IMMUNE_MODELS)
+    requested = []
+
+    def predict(data, name, threshold, *args, expected_sha256=None):
+        requested.append((name, expected_sha256))
+        return models[name].copy(), dict(model=name, input="counts_to_log1p_cp10k", model_sha256=transfer.PINS[name])
+
+    monkeypatch.setattr(annotation, "predict", predict)
+    for species in ["mouse", "unknown"]:
+        a.obs["species"] = species
+        assert not step.run(a, params, str(tmp_path)).success
+    assert not requested
+    a.obs["species"] = "human"
+    result = step.run(a, params, str(tmp_path))
+    assert result.success, result.errors
+    assert requested == list(transfer.PINS.items())
+    assert result.artifacts["transfer_rejected"] == 2
+    assert result.artifacts["unassigned_cells"] == 3
+    assert result.artifacts["transfer_changed"] == 5
+    assert a.obs.celltypist_subtype.iloc[3] == "Unknown"
+    assert a.obs.celltypist_subtype_prediction.iloc[3] == "Macrophages"
+    directory = tmp_path / "10-annotation"
+    detail = pd.read_csv(directory / "celltypist_evidence.csv")
+    assert detail.transfer_reason.tolist() == a.obs.transfer_reason.tolist()
+    assert len(pd.read_csv(directory / "rare_review.csv")) == 7
+    info = json.loads((directory / "reference_model.json").read_text())
+    assert info["transfer_model"]["model_sha256"] == transfer.PINS[transfer.MODEL]
+    snapshot = {"completed_steps": [step.module_id],
+                "step_results": {step.module_id: {"status": "success", "artifacts": result.artifacts}}}
+    for lang, expected in (("zh", "拒识 2"), ("en", "2 were withheld")):
+        assert expected in render_methods(snapshot, {}, lang=lang)
+    a.write_h5ad(tmp_path / "checkpoint.h5ad")
+    restored = ad.read_h5ad(tmp_path / "checkpoint.h5ad")
+    assert restored.obs.cell_type.tolist() == a.obs.cell_type.tolist()
+    assert not step.run(restored, dict(params, cluster_key="transfer_before"), str(tmp_path)).success
+    assert step.run(restored, {"method": "pbmc_reference"}, str(tmp_path / "plain")).success
+    assert set(transfer.COLUMNS).isdisjoint(restored.obs)
+    assert "transfer_model" not in restored.uns["scatelier_annotation"]
+
+
+def test_paired_audit_credits_existing_subtypes_and_keeps_denominators(tmp_path):
+    compare = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check_immune_transfer.py"))["compare"]
+    evidence = tmp_path / "evidence.csv"
+    reference = tmp_path / "target.csv"
+    pd.DataFrame(dict(cell_id=["01", "02", "03", "04"], transfer_before=["ILC", "ILC", "DC", "T cells"],
+                      transfer_reason=["nk_support", "nk_support", "retained", "weak_support"],
+                      cell_type=["NK cells", "NK cells", "DC", "Unknown"],
+                      celltypist_label=["ILC", "ILC", "DC", "T cells"],
+                      celltypist_subtype_score=[.91, .49, .8, .3],
+                      celltypist_subtype_prediction=["NK cells", "NK cells", "DC2", "T cells"])).to_csv(evidence, index=False)
+    reference.write_text("cell_id,target\n04,T cells\n02,NK cells\n01,NK cells\n03,unlabeled\n")
+    result = compare(evidence, reference)
+    assert result["labeled"] == 3 and result["withheld"] == 1
+    assert result["classes"]["NK cells"]["gained"] == 1
+    assert result["classes"]["T cells"]["lost"] == 1
+    for ids in ("01,NK cells\n01,NK cells", "1,NK cells", "01,"):
+        reference.write_text("cell_id,target\n" + ids + "\n")
+        with pytest.raises(ValueError):
+            compare(evidence, reference)

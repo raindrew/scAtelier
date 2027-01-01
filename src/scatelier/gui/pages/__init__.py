@@ -1183,11 +1183,12 @@ class AnnotationPage(AnalysisPage):
         self._param_editor.set_field_visible("cluster_mapping_json", method == "apply")
         broad = method == "score_cluster" and params.get("marker_set") == "multi_tissue"
         self._param_editor.set_field_visible("graph_reference", broad and params.get("cluster_key") == "leiden")
-        self._reference_note.setVisible(broad or method in {"pbmc_reference", "celltypist", "rare_immune"})
+        self._reference_note.setVisible(broad or method in {"pbmc_reference", "celltypist", "rare_immune", "immune_transfer"})
         note = {
             "score_cluster": "Exploratory labels. For human blood, choose Human PBMC · CellTypist under Annotation Method, or Immune markers under Marker Set.",
             "pbmc_reference": "Human immune cells only. Main labels and subtypes are scored separately, without cluster voting.",
             "rare_immune": "Human immune cells only. Experimental: checks DC, mast and plasma cells. Review changes and conflicts.",
+            "immune_transfer": "Experimental. Human immune samples only. A lung atlas checks immune predictions. Some cells may remain Unknown.",
         }.get(method, "Each cell keeps its own prediction.")
         if method == "rare_immune" and params.get("immune_tissue") == "cross_tissue":
             note = "Experimental. Human immune cells only. Prefer a matching tissue if available."
