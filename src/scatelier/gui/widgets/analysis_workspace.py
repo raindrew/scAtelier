@@ -247,7 +247,11 @@ def _analysis_notes(module, info):
         lines.append(t("Absolute score order · Top 10 by |log2 FC| per cluster." if info.get("absolute_rank")
                        else "Score order · Top 10 by |log2 FC| per cluster."))
     if module == "s10_annotation" and "unassigned_cells" in info:
-        if info.get("graph_version") == "graph-consensus-v1" and all(
+        if info.get("cell_version") == "cell-first-v1" and all(
+                type(info.get(key)) is int for key in ("cell_changes", "partition_changes", "graph_low")):
+            lines.append(t("Reviewed: {n:,} changes · {k:,} by cell markers · {low:,} low support.").format(
+                n=info["partition_changes"], k=info["cell_changes"], low=info["graph_low"]))
+        elif info.get("graph_version") == "graph-consensus-v1" and all(
                 type(info.get(key)) is int for key in ("graph_changes", "graph_low")):
             lines.append(t("Graph review: {n:,} changes · {k:,} cells with low support.").format(
                 n=info["graph_changes"], k=info["graph_low"]))

@@ -1,5 +1,10 @@
 # Cell support across graphs / 跨图逐细胞复核
 
+**Update / 更新**: [Cell-first decisions and donor-held-out checks /
+逐细胞判定和按供体留一核验](CELL_FIRST.md) now follow the graph-only
+decision. The graph-only endpoint below is now `before_cell`; `after`
+contains the final call. The replay below predates this additional step.
+
 **Annotation → Marker scoring (clusters) → Multi-tissue, Leiden**. Open
 **Partition stability**. Start with low support or a reference disagreement.
 Compare the cell markers, doublet flags and independent protein or receptor
@@ -53,7 +58,7 @@ low describe evidence, not the probability of a correct label.
   panel cannot receive high support. Missing graph review is not a negative
   label. Counts in Methods and the assistant include these changes once.
 - In `10-annotation/partition_review.csv`, compare `before_graph` to
-  `after`, inspect the three graph calls, `graph_votes`, `graph_confidence`
+  `before_cell` (or `after` on older runs), inspect the three graph calls, `graph_votes`, `graph_confidence`
   and optional reference columns. `votes` still counts the five original
   graph trials supporting the final label. See `lineage_rules.json` for
   settings and reference provenance. Keep cell IDs private.

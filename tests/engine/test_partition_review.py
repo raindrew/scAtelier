@@ -41,6 +41,13 @@ def test_compare_by_cell_includes_mixed_conflicts_and_rejects_partial_sets(tmp_p
     assert result["before_graph"]["unknown_calls"] == 3 and result["after"]["ever_unknown"] == 0
     with pytest.raises(ValueError):
         compare(paths, graph=True, neighborhood=True)
+    for i, path in enumerate(paths):
+        path.write_text("cell_id,before_cell,after\na,T," + ("NK" if i else "T") + "\nb,T,Unknown\n")
+    cell = compare(paths, cell=True)
+    assert cell["newly_variable"] == cell["newly_conflicting"] == 1
+    assert cell["assigned_to_unknown"] == 3
+    with pytest.raises(ValueError):
+        compare(paths, graph=True, cell=True)
     for rows in ["a,T,T", "a,T,T\na,NK,T", "b,T,T\na,,T"]:
         paths[-1].write_text("cell_id,before,after\n" + rows)
         with pytest.raises(ValueError):

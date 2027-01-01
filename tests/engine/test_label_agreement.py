@@ -12,6 +12,51 @@ from scatelier.engine.shared.label_agreement import agreement_note, annotation_a
 from scatelier.engine.shared import i18n
 
 compare = runpy.run_path(str(Path(__file__).parents[2] / "scripts/check_annotation_agreement.py"))["compare"]
+calibrate = runpy.run_path(str(Path(__file__).parents[2] / "scripts/check_support_calibration.py"))["evaluate"]
+
+
+def test_stratified_reference_counts_and_inconsistent_breakdowns(monkeypatch):
+    monkeypatch.setattr(i18n, "_current_language", "en")
+    obs = pd.DataFrame(dict(reference_label=["T", "T", "T", "Excluded"], cell_type=["T", "Unknown", "B", "T"]))
+    levels = pd.Series(["high", "low", "low", "moderate"])
+    comparison = annotation_audit(obs, "leiden", "score_cluster", levels=levels.iloc[::-1])
+    record = dict(label_comparison=comparison, composition={"T": 2, "B": 1, "Unknown": 1},
+                  graph_version="graph-consensus-v1", graph_high=1, graph_low=2, unassigned_cells=1)
+    assert "1/1, n/a, 0/2" in agreement_note(record, lambda en, zh: en)
+    assert not agreement_note(dict(record, graph_low=3), lambda en, zh: en)
+    comparison["by_support"]["high"]["matched"] = 0
+    assert not agreement_note(record, lambda en, zh: en)
+    with pytest.raises(ValueError):
+        annotation_audit(obs, "leiden", "score_cluster", levels=levels.iloc[1:])
+    assert not annotation_audit(obs.drop(columns="reference_label"), "leiden", "score_cluster", levels=levels)
+
+
+def test_donor_held_out_calibration_is_paired_and_excludes_unsupported_levels():
+    # Each donor has a high and a low. Only one donor has a moderate.
+    reference = pd.DataFrame({"donor": list("aabbcca"), "label": ["T"]*7})
+    calls = pd.DataFrame({"after": ["T", "Unknown"]*3 + ["T"],
+                          "graph_confidence": ["high", "low"]*3 + ["moderate"]})
+    result = calibrate(reference, calls.iloc[::-1])
+    assert result["comparable"] == 7 and result["evaluated_cells"] == 6
+    assert result["evaluated_donors"] == 3 and result["levels"]["low"]["assigned"] == 0
+    assert result["brier_by_support"] == result["mean_absolute_gap"] == 0
+    assert result["brier_constant"] > .25
+    calls.loc[0, "after"] = "B"
+    # Fold a: squared error 1 on high. Folds b and c: 0.25 each.
+    assert calibrate(reference, calls)["brier_by_support"] == pytest.approx(.25)
+    for bad in (calls.rename(index={0: 1}), calls.iloc[1:], calls.assign(graph_confidence="other")):
+        with pytest.raises(ValueError):
+            calibrate(reference, bad)
+    for donor in ("one", "Unknown", " "):
+        with pytest.raises(ValueError):
+            calibrate(reference.assign(donor=donor), calls)
+    unassigned = calls.copy()
+    unassigned.loc[0, "after"] = "Unknown"
+    with pytest.raises(ValueError):
+        calibrate(reference, unassigned)
+    rare = calls.iloc[[0, 2, 4]].assign(graph_confidence=["low", "moderate", "high"])
+    unscorable = calibrate(reference.loc[rare.index], rare)
+    assert unscorable["evaluated_cells"] == 0 and unscorable["brier_by_support"] is None
 
 
 def test_empty_strata_and_complete_loss_are_not_successes():

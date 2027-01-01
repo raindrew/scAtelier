@@ -384,8 +384,13 @@ def render_methods(snapshot, installed, *, lang):
                         "CellTypist Immune_All_Low 不作簇投票，分数至少 0.75、差值至少 0.25，需至少两图和自身标记支持。T 受体例外要求三图全票。同一份 RNA 的模型预测不是独立真值。"))
                     fingerprint("Immune_All_Low", ann.get("graph_reference_sha256"))
                 else:
-                    lines.append(tr("Changes required three concordant graphs and cell markers, without an external model.",
-                                    "仅在三图一致且自身标记支持时调整，未使用外部模型。"))
+                    lines.append(tr("Graph-only changes required three concordant graphs and cell markers, without an external model.",
+                                    "跨图共识步骤仅在三图一致且自身标记支持时调整，未使用外部模型。"))
+                if ann.get("cell_version") == "cell-first-v1":
+                    proposed, changes = nums(ann, "cell_proposals", "cell_changes")
+                    lines.append(tr(
+                        f"Cell-first v1: {proposed} cell-intrinsic RNA proposals; {changes} changes included above. Within T/NK or macrophage to monocyte, graph majority was not required. Unknown needed two votes. Prior corrections were protected. An enabled reference had to agree.",
+                        f"逐细胞判定 v1：自身 RNA 候选 {proposed} 个，调整 {changes} 个，已计入上文。T/NK 间或巨噬转单核无需多数图同意，未分配需两票。保留此前改判；启用参考时必须一致。"))
         if ann.get("stable_version") == "stable-mt-v1":
             queries, suggested, tagged, conflicts = nums(
                 ann, "stable_queries", "stable_suggested", "stable_tagged", "stable_conflicts")
