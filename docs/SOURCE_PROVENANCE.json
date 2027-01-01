@@ -50,6 +50,13 @@
       "references": ["https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE164378", "https://doi.org/10.1038/s41591-023-02327-2", "https://doi.org/10.1038/s41586-021-03852-1"]
     },
     {
+      "id": "myeloid_axis_v1",
+      "status": "documented_reference",
+      "paths": ["src/scatelier/engine/shared/myeloid_state.py", "src/scatelier/engine/shared/myeloid_axis_v1.json", "scripts/fit_myeloid_state.py", "scripts/check_myeloid_state.py", "docs/MYELOID_STATE.md"],
+      "origin": "Project-fitted pooled and cohort logistic coefficients and a scalar calibration temperature. No third-party weights, patient records or expression matrices included. Training sources and held-out comparisons in MYELOID_STATE.md.",
+      "references": ["https://doi.org/10.1038/s41591-023-02327-2", "https://doi.org/10.1038/s41586-021-03852-1", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE146771", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE140228"]
+    },
+    {
       "id": "sorted_v1",
       "status": "documented_reference",
       "paths": ["src/scatelier/engine/shared/sorted_v1.json", "scripts/fit_sorted_reference.py", "docs/CROSS_CHECKS.md"],

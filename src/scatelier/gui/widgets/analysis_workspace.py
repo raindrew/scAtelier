@@ -533,6 +533,9 @@ class AnalysisWorkspace(QWidget):
         elif info.get("transfer_version") == "immune-transfer-v1" and "transfer_changed" in info:
             lines.insert(1, t("Atlas review: {changed:,} updated. Scores refer to the original models.").format(
                 changed=info["transfer_changed"]))
+            if info.get("axis_version") == "myeloid-axis-v1" and info.get("axis_scored"):
+                lines.insert(2, t("Myeloid axis: {n:,} scored, {changed:,} revised, {kept:,} disagreements kept.").format(
+                    n=info["axis_scored"], changed=info["axis_revised"], kept=info["axis_disagreed"]))
         elif "rare_adjusted" in info:
             lines.insert(1, t("Marker review: {changed:,} reassigned, {conflicts:,} conflicts kept. Scores refer to original predictions.").format(
                 changed=info["rare_adjusted"], conflicts=info["rare_conflicts"]))

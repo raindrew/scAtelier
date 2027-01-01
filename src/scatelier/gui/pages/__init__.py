@@ -1188,7 +1188,7 @@ class AnnotationPage(AnalysisPage):
             "score_cluster": "Exploratory labels. For human blood, choose Human PBMC · CellTypist under Annotation Method, or Immune markers under Marker Set.",
             "pbmc_reference": "Human immune cells only. Main labels and subtypes are scored separately, without cluster voting.",
             "rare_immune": "Human immune cells only. Experimental: checks DC, mast and plasma cells. Review changes and conflicts.",
-            "immune_transfer": "Experimental. Human immune samples only. A lung atlas checks immune predictions. Some cells may remain Unknown.",
+            "immune_transfer": "Experimental, human immune cells only. Lung and multi-tissue references review labels. Uncertain states keep their labels; some cells remain Unknown.",
         }.get(method, "Each cell keeps its own prediction.")
         if method == "rare_immune" and params.get("immune_tissue") == "cross_tissue":
             note = "Experimental. Human immune cells only. Prefer a matching tissue if available."

@@ -12,7 +12,7 @@ from scipy.sparse import csr_matrix
 
 from scatelier.engine.methods import render_methods
 from scatelier.engine.modules import s10_annotation as annotation
-from scatelier.engine.shared import immune_transfer as transfer, rare_immune
+from scatelier.engine.shared import immune_transfer as transfer, myeloid_state, rare_immune
 from scatelier.engine.shared.reference_labels import IMMUNE_MODELS, missing_models
 
 
@@ -108,16 +108,24 @@ def test_pinned_reference_is_opt_in_and_reversible(example, monkeypatch, tmp_pat
     assert len(pd.read_csv(directory / "rare_review.csv")) == 7
     info = json.loads((directory / "reference_model.json").read_text())
     assert info["transfer_model"]["model_sha256"] == transfer.PINS[transfer.MODEL]
+    assert info["rare_review"]["axis"]["sha256"] == myeloid_state.SHA256
+    assert result.artifacts["axis_scored"] == result.artifacts["axis_revised"] == 0
+    assert result.artifacts["axis_insufficient"] > 0
     snapshot = {"completed_steps": [step.module_id],
                 "step_results": {step.module_id: {"status": "success", "artifacts": result.artifacts}}}
     for lang, expected in (("zh", "拒识 2"), ("en", "2 were withheld")):
-        assert expected in render_methods(snapshot, {}, lang=lang)
+        methods = render_methods(snapshot, {}, lang=lang)
+        assert expected in methods and "myeloid-axis-v1" in methods.lower()
+        assert ("不是拟时序" if lang == "zh" else "not pseudotime") in methods
     a.write_h5ad(tmp_path / "checkpoint.h5ad")
     restored = ad.read_h5ad(tmp_path / "checkpoint.h5ad")
     assert restored.obs.cell_type.tolist() == a.obs.cell_type.tolist()
+    assert restored.obs.axis_review.tolist() == a.obs.axis_review.tolist()
+    assert not step.run(restored, dict(params, cluster_key="axis_before"), str(tmp_path)).success
     assert not step.run(restored, dict(params, cluster_key="transfer_before"), str(tmp_path)).success
     assert step.run(restored, {"method": "pbmc_reference"}, str(tmp_path / "plain")).success
     assert set(transfer.COLUMNS).isdisjoint(restored.obs)
+    assert set(myeloid_state.COLUMNS).isdisjoint(restored.obs)
     assert "transfer_model" not in restored.uns["scatelier_annotation"]
 
 

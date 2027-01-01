@@ -627,6 +627,17 @@ def test_transfer_shows_evidence_without_extra_options(material_window, tmp_path
     model = ws.table.model()
     assert model.index(0, 3).data() == "NK 证据"
     assert model.index(0, 3).data(Qt.ToolTipRole) == "GNLY, KLRD1"
+    review.write_text("cell_type,axis_review,axis_before,axis_prediction,axis_position,axis_support\n"
+                      "Monocytes,disagreed,Monocytes,Macrophages,0.72654,0.62188\n")
+    ws.set_results(StepResult.ok(artifacts={"tables": [str(review)], "transfer_version": "immune-transfer-v1",
+                                            "transfer_changed": 0, "axis_version": "myeloid-axis-v1",
+                                            "axis_scored": 1, "axis_disagreed": 1, "axis_revised": 0}))
+    assert "分歧保留原判" in ws.result_summary.toPlainText()
+    model = ws.table.model()
+    assert model.index(0, 1).data() == "有分歧，保留原判"
+    assert model.index(0, 4).data() == "0.7265"
+    assert "分化时间" in model.index(0, 4).data(Qt.ToolTipRole)
+    assert "不是最终标签" in model.index(0, 5).data(Qt.ToolTipRole)
 
 
 def test_rare_review_keeps_evidence_and_hides_irrelevant_fields(material_window, tmp_path, monkeypatch):
