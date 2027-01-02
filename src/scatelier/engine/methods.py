@@ -457,6 +457,21 @@ def render_methods(snapshot, installed, *, lang):
                     if verify(ann):
                         audit = ann["reliability"]
                         fingerprint(audit["version"], audit["sha256"])
+                        if screen := audit.get("lineage"):
+                            limited = sum(ann["composition"].values()) - screen["supported"]
+                            lines.append(tr(
+                                f"Lineage-scope-v1 reviewed receptor, granule and competing mononuclear RNA "
+                                f"programs before transfer. {screen['granulocytes']} granulocyte assignments; "
+                                f"{screen['withheld']} immune calls withheld on structural evidence "
+                                f"(included in total withholding); {limited} cells with limited marker panels. "
+                                f"{screen['review']} granulocyte signals and {screen['sparse']} sparse myeloid "
+                                "calls were flagged for review only. Panel coverage uses the input feature list "
+                                "per library where available, not measured protein.",
+                                f"谱系复核 lineage-scope-v1 在图谱转移前比较受体、颗粒和单核吞噬细胞 RNA 标记。"
+                                f"判为粒细胞 {screen['granulocytes']} 个，因结构细胞信号暂不采用免疫标签 "
+                                f"{screen['withheld']} 个（已计入拒识总数），{limited} 个细胞的检查面板覆盖有限。"
+                                f"另有 {screen['review']} 个粒细胞信号和 {screen['sparse']} 个髓系证据稀少的标签仅提示复核。"
+                                "有分文库基因清单时分别评估覆盖，不代表蛋白实测。"))
                         if fit := audit.get("embedding"):
                             fingerprint(fit["version"], fit["sha256"])
                             matched, switched, added = nums(fit, "matched", "switch", "provisional")

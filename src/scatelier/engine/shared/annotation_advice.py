@@ -83,10 +83,21 @@ def _valid_embedding(fit, composition):
             or any(not valid(n) or n > composition.get(k, 0) for k, n in detail.items())):
         return False
     others = total - sum(composition.get(k, 0) for k in review.ENDPOINTS)
+    limited = total if fit["features"] < atlas.MIN_PANEL else 0
+    if "panels" in fit:
+        panels = fit["panels"]
+        if (not isinstance(panels, dict) or not panels
+                or any(not isinstance(p, dict) or not valid(p.get("cells")) or not p["cells"]
+                       or not valid(p.get("features")) or p["features"] > scimilarity.WIDTH
+                       for p in panels.values())
+                or sum(p["cells"] for p in panels.values()) != total
+                or min(p["features"] for p in panels.values()) != fit["features"]):
+            return False
+        limited = sum(p["cells"] for p in panels.values() if p["features"] < atlas.MIN_PANEL)
     rules = ("min_panel", "min_detected", "min_fraction", "min_similarity", "min_other", "min_gap")
     return (all(fit.get(k) == getattr(atlas, k.upper()) for k in rules)
             and fit["features"] <= scimilarity.WIDTH
-            and fit["panel"] == (total if fit["features"] < atlas.MIN_PANEL else 0)
+            and fit["panel"] == limited
             and sum(fit[k] for k in atlas.STATES) == total
             and sum(fit[k] for k in actions) == fit["matched"]
             and fit["switch"] + fit["provisional"] <= sum(detail.values()) <= fit["matched"]
@@ -109,6 +120,10 @@ def verify(record):
     if not all(map(valid, [*values, *counts, *comp.values()])):
         return False
     scored, revised, uncertain, disagreed, conflict, insufficient, unknown = values
+    if "lineage" in info:
+        from . import lineage_scope
+        if not lineage_scope.valid(info["lineage"], comp, record.get("transfer_rejected")):
+            return False
     n, paired, low, shift, gate, scope = counts
     if "comparison" in info:
         from .label_agreement import agreement_note
@@ -235,9 +250,35 @@ def advice(record, tr):
     mono, macro = (consensus.get(k, 0) for k in review.ENDPOINTS)
     recovered = consensus.get("recovered", 0)
     fit = info.get("embedding")
-    if not (flagged or missing or conflict or disagreements or small or scope or sub or note or mono or macro or recovered or fit):
+    screen = info.get("lineage")
+    limited = sum(record["composition"].values()) - screen["supported"] if screen else 0
+    signal = screen and (limited or screen["withheld"] or screen["granulocytes"] or screen["protected"]
+                         or screen["review"] or screen["sparse"])
+    if not (flagged or missing or conflict or disagreements or small or scope or sub or note or mono or macro
+            or recovered or fit or signal):
         return None
     findings, actions = [note] if note else [], []
+    if signal:
+        gran, withheld = screen["granulocytes"], screen["withheld"]
+        findings.append(tr(f"Lineage review: {gran:,} granulocyte assignments, {withheld:,} immune calls "
+                           f"withheld and {limited:,} cells with limited panels.",
+                           f"谱系复核：{gran:,} 个判为粒细胞，{withheld:,} 个暂不采用免疫标签，"
+                           f"{limited:,} 个细胞的检查面板覆盖有限。"))
+        if screen["review"] or screen["sparse"]:
+            findings.append(tr(
+                f"{screen['review']:,} granulocyte signals need review; {screen['sparse']:,} monocyte or "
+                "macrophage calls lack distinguishing RNA. Neither flag establishes identity.",
+                f"{screen['review']:,} 个粒细胞信号待核对，{screen['sparse']:,} 个单核或巨噬细胞标签缺少区分标记。"
+                "这些提示不能确定细胞身份。"))
+        if gran or screen["review"] or screen["sparse"]:
+            actions.append(tr("Compare FCGR3B/CXCR2 with CD14/CSF1R and check paired CD66b and CD14 where available.",
+                              "对照 FCGR3B、CXCR2 与 CD14、CSF1R，有配对蛋白时核对 CD66b 和 CD14。"))
+        if withheld or screen["protected"]:
+            actions.append(tr("Check structural and immune markers together; mixed signals can also reflect doublets.",
+                              "同时核对结构细胞和免疫标记，混合信号也可能来自双细胞。"))
+        if limited:
+            actions.append(tr("Compare probe lists by library. A missing target is not negative expression evidence.",
+                              "按文库对照探针清单。未测到的靶点不能作为不表达的证据。"))
     if fit:
         total = sum(record["composition"].values())
         findings.append(tr(

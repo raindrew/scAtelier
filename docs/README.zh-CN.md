@@ -94,6 +94,8 @@ scatelier studio "$HOME/scatelier-demo"
 新增[髓系状态复核](MYELOID_STATE.md)：0 偏单核，1 偏巨噬，不是分化时间。
 [跨组织联合复核](ENDPOINT_CONSENSUS.md)可能调整有分歧的单核或巨噬标签，也可能为部分未分配细胞提供暂定标签。
 可选的 [SCimilarity 复核](EMBEDDING_ATLAS.md)在本机映射到固定供体图谱，默认关闭。
+[谱系复核](LINEAGE_SCOPE.md)对照粒细胞、单核吞噬细胞和结构细胞信号。不同探针面板请分文库导入。
+标记覆盖不代表细胞身份，请查看待核对的标签。
 患病或固定组织请重点检查覆盖率、分歧与暂定标签。相似度不是准确率。
 支持度不是准确率，请按样本对照原判和独立证据。
 [标签可靠性复核](LABEL_RELIABILITY.md)使用跨癌种参考和滑膜分选 RNA 提示优先复核的细胞。

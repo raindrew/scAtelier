@@ -157,6 +157,44 @@ def test_pinned_reference_is_opt_in_and_reversible(example, monkeypatch, tmp_pat
     assert "transfer_model" not in restored.uns["scatelier_annotation"]
 
 
+def test_panel_local_atlas_after_import(example, monkeypatch, tmp_path):
+    from scatelier.engine.modules.s01_load import S01LoadData
+    from scatelier.engine.shared import annotation_advice, embedding_atlas, scimilarity
+
+    a, models = example
+    samples = []
+    for suffix, data in (("full", a[:6]), ("fixed", a[6:, a.var_names != "HLA-DRA"])):
+        path = tmp_path / (suffix + ".h5ad")
+        data.copy().write_h5ad(path)
+        samples.append({"name": suffix, "path": str(path)})
+    imported = S01LoadData().run(None, {"samples": samples}, str(tmp_path))
+    assert imported.success, imported.errors
+    data = imported.adata[::-1].copy()
+    data.obs["sample"] = "renamed"
+
+    def predict(part, name, *args, **kwargs):
+        assert ("HLA-DRA" in part.var_names) == part.obs_names.str.startswith("full_").all()
+        calls = models[name].loc[part.obs.source_barcode].copy()
+        calls.index = part.obs_names
+        return calls, dict(model=name, input="counts_to_log1p_cp10k", model_sha256=transfer.PINS[name])
+
+    monkeypatch.setattr(annotation, "predict", predict)
+    monkeypatch.setattr(scimilarity, "gene_order", lambda: a.var_names)
+    monkeypatch.setattr(scimilarity, "_layers", lambda: pytest.fail("Too few expressed genes"))
+    monkeypatch.setattr(embedding_atlas, "MIN_PANEL", a.n_vars)
+    step = annotation.S10Annotation()
+    result = step.run(data, {"method": "immune_transfer", "deep_reference": True}, str(tmp_path / "joint"))
+    assert result.success, result.errors
+    assert data.obs.deep_fit.tolist() == ["panel"] * 6 + ["shallow"] * 6
+    assert annotation_advice.verify(result.artifacts)
+    audit = result.artifacts["reliability"]
+    assert audit["embedding"]["panel"] == 6
+    assert len(data.uns["scatelier_annotation"]["rare_review"]["assays"]) == 2
+    data.write_h5ad(tmp_path / "joint.h5ad")
+    audit["embedding"]["panels"]["panel_0"]["cells"] = 7
+    assert not annotation_advice.verify(result.artifacts)
+
+
 def test_paired_audit_credits_existing_subtypes_and_keeps_denominators(tmp_path):
     compare = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check_immune_transfer.py"))["compare"]
     evidence = tmp_path / "evidence.csv"

@@ -204,11 +204,28 @@ class ResultModel(QAbstractTableModel):
             return t("0: monocyte-like. 1: macrophage-like. RNA state, not a time course.")
         if key == "axis_support" and role == Qt.ToolTipRole:
             return t("Calibrated support for the reference proposal, not accuracy of the final label.")
+        if key == "panel_status":
+            if role == Qt.ToolTipRole:
+                return t("Features listed in this library, not evidence of expression in this cell.")
+            return t({"supported": "Core panels covered", "granulocyte_gap": "Limited granulocyte panel",
+                      "structural_gap": "Limited tissue panel", "both_gaps": "Both panels limited"}.get(value, value))
+        if key == "lineage_signal":
+            if role == Qt.ToolTipRole:
+                if value == "sparse_myeloid":
+                    return t("No distinguishing RNA detected. Check panel coverage and paired protein before interpreting this label.")
+                if value == "granulocyte_review":
+                    return t("Competing signals or incomplete evidence. Not a granulocyte assignment.")
+            return t({"granulocyte_review": "Check granulocytes", "sparse_myeloid": "Sparse myeloid evidence",
+                      "granulocyte": "Granulocyte evidence", "epithelium": "Epithelial RNA", "basal": "Basal RNA",
+                      "vascular": "Vascular RNA", "matrix": "Matrix RNA", "mural": "Mural RNA",
+                      "hepatic": "Hepatic RNA", "intestinal": "Intestinal RNA", "alveolar": "Alveolar RNA"}.get(value, value))
         if key == "transfer_reason":
             markers = self.rows[index.row()].get("transfer_markers")
             if role == Qt.ToolTipRole and markers:
                 return markers.replace(";", ", ")
             return t({"outside_scope": "Outside immune scope", "weak_support": "Weak support",
+                      "granulocyte": "Granulocyte evidence", "structural_evidence": "Structural RNA: withheld",
+                      "scope_hold": "Structural RNA: kept unknown",
                       "resident_dominant": "Dominant resident signal", "resident": "Resident program",
                       "recruitment": "Monocyte support", "t_receptor": "T receptor RNA",
                       "dc_support": "DC support", "nk_support": "NK support", "retained": "Unchanged"
@@ -478,7 +495,8 @@ class ResultTable(QTableView):
             title = "Reference subtypes" if filename == "subtype_summary.csv" else "Cell Types"
             fields = [("cell_type", title), ("n_cells", "Cells"), ("pct", "Share (%)")]
         if detail:
-            fields[4:4] = [("deep_fit", "Atlas fit"), ("deep_review", "SCimilarity review"),
+            fields[4:4] = [("lineage_signal", "Lineage signal"), ("panel_status", "Marker coverage"),
+                           ("deep_fit", "Atlas fit"), ("deep_review", "SCimilarity review"),
                            ("deep_before", "Before SCimilarity"), ("deep_label", "Nearest class"),
                            ("deep_similarity", "Similarity"), ("deep_gap", "Class gap"),
                            ("deep_other", "Second donor"), ("deep_genes", "Detected in panel"),

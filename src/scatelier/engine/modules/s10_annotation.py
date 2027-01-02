@@ -31,7 +31,8 @@ from scatelier.engine.shared.markers import (
     schwannoma_primary_labels,
 )
 from scatelier.engine.shared import (
-    annotation_reliability, dc2_audit, embedding_atlas, immune_transfer, myeloid, myeloid_consensus, myeloid_state,
+    annotation_reliability, assay_panels, dc2_audit, embedding_atlas, immune_transfer, lineage_scope,
+    myeloid, myeloid_consensus, myeloid_state,
     state_mapping,
 )
 from scatelier.engine.shared.rare_immune import REVIEW_COLUMNS, refine
@@ -114,6 +115,11 @@ def run_celltypist_annotation(
         if error or not rare_immune or tissue != "general":
             raise ValueError(error or t("Choose a supported tissue reference."))
         immune_transfer.describe(set(immune_transfer.GENES).difference(_symbols(adata.var)))
+        layouts = list(assay_panels.panels(adata))
+        if not layouts:
+            raise ValueError(t("Inconsistent assay panels. Reimport the original libraries."))
+        if len(layouts) > 1 or not layouts[0][1].all():
+            return _panel_transfer(adata, layouts, cluster_key, deep_reference)
 
     def score(name, vote=False):
         if transfer:
@@ -156,6 +162,13 @@ def run_celltypist_annotation(
                 calls.loc[changed, "subtype"] = "Unknown"
     except Exception as exc:
         raise RuntimeError(t("CellTypist could not annotate this data: {reason}").format(reason=exc)) from exc
+    return _apply_reference(adata, cluster_key, calls, reviewed if rare_immune else None,
+                            info, transfer, include_subtypes)
+
+
+def _apply_reference(adata, cluster_key, calls, reviewed, info, transfer, include_subtypes):
+    rare_immune = reviewed is not None
+    final = reviewed.cell_type if rare_immune else calls.label
     mapping, agreement, _ = cluster_summary(adata.obs[cluster_key], final)
     calls["cluster_agreement"] = agreement
     adata.obs.drop(columns=[*REVIEW_COLUMNS, *myeloid.COLUMNS, *state_mapping.COLUMNS,
@@ -172,6 +185,47 @@ def run_celltypist_annotation(
         "cluster_key": cluster_key, **info,
     }
     return mapping
+
+
+def _panel_transfer(adata, layouts, cluster_key, deep):
+    """Score each assayed panel in isolation, then compute one project-wide cluster summary."""
+    calls, reviews, rules = [], [], []
+    evidence = [*REVIEW_COLUMNS, *immune_transfer.COLUMNS, *myeloid_state.COLUMNS,
+                *annotation_reliability.COLUMNS, *myeloid_consensus.COLUMNS, "cell_type"]
+    if deep:
+        evidence.extend(embedding_atlas.COLUMNS)
+    for rows, keep in layouts:
+        part = assay_panels.subset(adata, rows, keep)
+        run_celltypist_annotation(part, majority_voting=False, cluster_key=cluster_key, include_subtypes=True,
+                                  rare_immune=True, transfer=True, deep_reference=deep)
+        cols = [key for key in EVIDENCE_COLUMNS if key.startswith("celltypist_") and key in part.obs]
+        calls.append(part.obs[cols].rename(columns=lambda k: k.removeprefix("celltypist_")))
+        reviews.append(part.obs[evidence].copy())
+        record = part.uns["scatelier_annotation"]
+        if not rules:
+            info = record.copy()
+        rules.append(record["rare_review"])
+    # The summary uses the least complete axis. Keep the individual panel
+    # diagnostics so a well-covered library cannot mask a sparse one.
+    summary = min(rules, key=lambda r: r["axis"]["coverage"]).copy()
+    def union(field):
+        return " ".join(sorted({name for item in rules for name in field(item).split()}))
+
+    summary["disabled_rules"] = union(lambda r: r["disabled_rules"])
+    summary["transfer"] = dict(summary["transfer"], disabled=union(lambda r: r["transfer"]["disabled"]))
+    summary["reliability"] = dict(summary["reliability"], scope_missing=union(lambda r: r["reliability"]["scope_missing"]))
+    summary["assays"] = {f"panel_{i}": {"cells": len(rows), "features": int(keep.sum()),
+                                       "transfer": r["transfer"], "axis": r["axis"],
+                                       "disabled_rules": r["disabled_rules"]}
+                          for i, ((rows, keep), r) in enumerate(zip(layouts, rules))}
+    if deep:
+        summary["embedding"] = min((r["embedding"] for r in rules), key=lambda e: e["features"]).copy()
+        summary["embedding"]["panels"] = {
+            f"panel_{i}": {"cells": len(rows), "features": r["embedding"]["features"]}
+            for i, ((rows, _), r) in enumerate(zip(layouts, rules))}
+    info["rare_review"] = summary
+    return _apply_reference(adata, cluster_key, pd.concat(calls).loc[adata.obs_names],
+                            pd.concat(reviews).loc[adata.obs_names], info, True, True)
 
 
 # ===================================================================
@@ -430,6 +484,7 @@ class S10Annotation(BaseModule):
                     states = adata.obs.axis_review
                     changed = states.eq("consensus")
                     reliability = annotation_reliability.summarize(adata.obs)
+                    reliability["lineage"] = lineage_scope.summary(adata.obs)
                     if deep:
                         fit = embedding_atlas.summary(adata.obs, rules["embedding"])
                         reliability["embedding"] = fit
@@ -453,7 +508,10 @@ class S10Annotation(BaseModule):
                                   axis_disagreed=int(states.eq("disagreed").sum()),
                                   axis_conflict=int(states.eq("dc_conflict").sum()),
                                   axis_insufficient=int(states.eq("insufficient").sum()))
-                    if axis["coverage"] < myeloid_state.MIN_COVERAGE:
+                    if len(rules.get("assays", {})) > 1 and (
+                            axis["coverage"] < myeloid_state.MIN_COVERAGE or rules["reliability"]["scope_missing"]):
+                        warnings.append(t("At least one library lacked markers for full cross-tissue review."))
+                    elif axis["coverage"] < myeloid_state.MIN_COVERAGE:
                         warnings.append(t("Myeloid axis skipped: fewer than 90% of reference genes matched."))
                     elif rules["reliability"]["scope_missing"]:
                         warnings.append(t("Cross-tissue changes skipped: incomplete immune or structural panels."))
@@ -733,6 +791,7 @@ class S10Annotation(BaseModule):
                 flagged = evidence.rare_rule.ne("")
                 if transfer:
                     flagged |= evidence.label_check.ne("")
+                    flagged |= evidence.lineage_signal.isin(["granulocyte_review", "sparse_myeloid"])
                     if deep:
                         flagged |= evidence.deep_review.isin(["conflict", "switch", "provisional"])
                     flagged |= evidence.transfer_reason.ne("retained") | evidence.axis_review.isin(

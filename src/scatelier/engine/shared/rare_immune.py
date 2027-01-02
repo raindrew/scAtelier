@@ -138,6 +138,7 @@ def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="gener
             myeloid_consensus.review(frame, result, fine.iloc[sl], broad.iloc[sl], coverage)
             if deep_reference:
                 embedding_atlas.review(frame, result, broad.iloc[sl], deep.iloc[sl], absent_genes)
+            immune_transfer.flag_sparse(frame, result)
         if tissue != "general":
             myeloid.apply_review(frame, result, fine.iloc[sl], tissue, missing=absent_genes,
                                   allow_cross="cDC2" not in disabled)

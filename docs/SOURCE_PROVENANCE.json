@@ -71,6 +71,13 @@
       "references": ["https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE234918", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE154763", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE131907", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE303868"]
     },
     {
+      "id": "lineage_scope_v1",
+      "status": "documented_reference",
+      "paths": ["src/scatelier/engine/shared/lineage_scope.py", "src/scatelier/engine/shared/assay_panels.py", "docs/LINEAGE_SCOPE.md"],
+      "origin": "Project-defined conservative RNA checks and feature availability tracking. No external weights, matrices, protein counts or cell IDs included. Evaluation sources and limitations in LINEAGE_SCOPE.md.",
+      "references": ["https://pubmed.ncbi.nlm.nih.gov/35858733/", "https://doi.org/10.1038/s41591-020-0944-y", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE335494", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE252331"]
+    },
+    {
       "id": "embedding_atlas_v1",
       "status": "documented_reference",
       "paths": ["src/scatelier/engine/shared/embedding_atlas.py", "src/scatelier/engine/shared/embedding_atlas_v1.json", "src/scatelier/engine/shared/scimilarity.py", "scripts/build_embedding_atlas.py", "docs/EMBEDDING_ATLAS.md"],

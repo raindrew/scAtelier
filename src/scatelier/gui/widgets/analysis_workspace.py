@@ -541,6 +541,12 @@ class AnalysisWorkspace(QWidget):
                 info = merge_annotation({"artifacts": artifacts, "metrics": metrics})
                 if verify(info):
                     audit = info["reliability"]
+                    if screen := audit.get("lineage"):
+                        limited = sum(info["composition"].values()) - screen["supported"]
+                        pending = screen["review"] + screen["sparse"]
+                        if screen["granulocytes"] or screen["withheld"] or limited or pending:
+                            lines.insert(1, t("Lineage: {g:,} granulocyte updates, {w:,} labels withheld, {r:,} to review, {n:,} with limited panels.").format(
+                                g=screen["granulocytes"], w=screen["withheld"], r=pending, n=limited))
                     if fit := audit.get("embedding"):
                         from scatelier.engine.shared.embedding_atlas import limited_labels
                         for name, matched, size in limited_labels(fit, info["composition"]):
