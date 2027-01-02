@@ -204,6 +204,8 @@ class ResultModel(QAbstractTableModel):
             return t("0: monocyte-like. 1: macrophage-like. RNA state, not a time course.")
         if key == "axis_support" and role == Qt.ToolTipRole:
             return t("Calibrated support for the reference proposal, not accuracy of the final label.")
+        if key == "granulocyte_support" and role == Qt.ToolTipRole:
+            return t("RNA support, not accuracy. Lower bound for missing features. Blank if coverage is too low.")
         if key == "panel_status":
             if role == Qt.ToolTipRole:
                 return t("Features listed in this library, not evidence of expression in this cell.")
@@ -216,6 +218,8 @@ class ResultModel(QAbstractTableModel):
                 if value == "granulocyte_review":
                     return t("Competing signals or incomplete evidence. Not a granulocyte assignment.")
             return t({"granulocyte_review": "Check granulocytes", "sparse_myeloid": "Sparse myeloid evidence",
+                      "granulocyte_reference": "Low-RNA reference", "neuronal": "Neuronal RNA",
+                      "glial": "Glial RNA", "contractile": "Contractile RNA", "erythroid": "Erythroid RNA",
                       "granulocyte": "Granulocyte evidence", "epithelium": "Epithelial RNA", "basal": "Basal RNA",
                       "vascular": "Vascular RNA", "matrix": "Matrix RNA", "mural": "Mural RNA",
                       "hepatic": "Hepatic RNA", "intestinal": "Intestinal RNA", "alveolar": "Alveolar RNA"}.get(value, value))
@@ -254,6 +258,7 @@ class ResultModel(QAbstractTableModel):
         if role == Qt.DisplayRole and key in {"logfoldchanges", "pvals_adj", "scores", "best_score", "margin", "pass_pct",
                                                "celltypist_confidence", "celltypist_subtype_score", "myeloid_score",
                                                "transfer_score", "transfer_gap", "axis_position", "axis_support",
+                                               "granulocyte_support",
                                                "endpoint_mean", "endpoint_min", "deep_similarity", "deep_gap",
                                                "deep_other", "deep_fraction",
                                                "pooled_support", "cohort_spread", "gate_contrast",
@@ -266,7 +271,8 @@ class ResultModel(QAbstractTableModel):
                 rounded = f"{number:.4g}"
                 if key == "pvals_adj" and number == 0:
                     return t("Underflow")
-                if (key.startswith(("celltypist_", "axis_")) or key in {"myeloid_score", "transfer_score", "pooled_support"}) and number < 1 and rounded == "1":
+                support = key in {"myeloid_score", "transfer_score", "pooled_support", "granulocyte_support"}
+                if (key.startswith(("celltypist_", "axis_")) or support) and number < 1 and rounded == "1":
                     return ">0.9999"
                 return rounded
             except ValueError:
@@ -496,6 +502,7 @@ class ResultTable(QTableView):
             fields = [("cell_type", title), ("n_cells", "Cells"), ("pct", "Share (%)")]
         if detail:
             fields[4:4] = [("lineage_signal", "Lineage signal"), ("panel_status", "Marker coverage"),
+                           ("granulocyte_support", "Granulocyte support"),
                            ("deep_fit", "Atlas fit"), ("deep_review", "SCimilarity review"),
                            ("deep_before", "Before SCimilarity"), ("deep_label", "Nearest class"),
                            ("deep_similarity", "Similarity"), ("deep_gap", "Class gap"),

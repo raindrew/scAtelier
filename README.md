@@ -159,6 +159,9 @@ calls, especially for diseased or fixed tissue. Similarity is not a probability.
 [Lineage checks](docs/LINEAGE_SCOPE.md) compare granulocyte, mononuclear and
 structural RNA. Import libraries separately to preserve different probe lists.
 Check flagged calls: coverage does not establish identity.
+The experimental [low-RNA granulocyte reference](docs/LOW_RNA.md) adds
+per-cell support, vetoes conflicting calls and can leave unfamiliar tissue
+unassigned. Support is not accuracy. See the separate sort and tissue results.
 [Label review](docs/LABEL_RELIABILITY.md) prioritizes retained calls for inspection
 using cohort sensitivity and sorted synovial RNA. The local assistant explains
 what to check. It does not measure protein or change these labels.

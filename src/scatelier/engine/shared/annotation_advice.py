@@ -120,9 +120,22 @@ def verify(record):
     if not all(map(valid, [*values, *counts, *comp.values()])):
         return False
     scored, revised, uncertain, disagreed, conflict, insufficient, unknown = values
+    limited = 0
+    if "granulocyte_reference" in info:
+        from . import granulocyte_reference as ref
+        model = info["granulocyte_reference"]
+        screen = info.get("lineage")
+        if (not isinstance(screen, dict) or not isinstance(model, dict) or model.get("version") != ref.VERSION
+                or model.get("sha256") != ref.SHA256
+                or not all(valid(model.get(k)) for k in ("scored", "revised", "withheld", "limited"))
+                or not all(valid(screen.get(k)) for k in ("granulocytes", "withheld"))
+                or not model["limited"] <= model["revised"] <= model["scored"] <= sum(comp.values())
+                or model["revised"] > screen["granulocytes"] or model["withheld"] > screen["withheld"]):
+            return False
+        limited = model["limited"]
     if "lineage" in info:
         from . import lineage_scope
-        if not lineage_scope.valid(info["lineage"], comp, record.get("transfer_rejected")):
+        if not lineage_scope.valid(info["lineage"], comp, record.get("transfer_rejected"), limited):
             return False
     n, paired, low, shift, gate, scope = counts
     if "comparison" in info:
@@ -251,13 +264,24 @@ def advice(record, tr):
     recovered = consensus.get("recovered", 0)
     fit = info.get("embedding")
     screen = info.get("lineage")
+    model = info.get("granulocyte_reference")
+    unscored = sum(record["composition"].values()) - model["scored"] if model else 0
     limited = sum(record["composition"].values()) - screen["supported"] if screen else 0
     signal = screen and (limited or screen["withheld"] or screen["granulocytes"] or screen["protected"]
                          or screen["review"] or screen["sparse"])
     if not (flagged or missing or conflict or disagreements or small or scope or sub or note or mono or macro
-            or recovered or fit or signal):
+            or recovered or fit or signal or unscored):
         return None
     findings, actions = [note] if note else [], []
+    if model and (model["revised"] or unscored):
+        findings.append(tr(
+            f"Low-RNA reference: {model['revised']:,} of the granulocyte updates; {unscored:,} cells lacked "
+            "sufficient coverage to score. RNA support is not accuracy.",
+            f"粒细胞改判中 {model['revised']:,} 个来自低 RNA 参考；{unscored:,} 个细胞面板不足，未评分。"
+            "RNA 支持度不是准确率。"))
+        if unscored and not limited:
+            actions.append(tr("Check the reference gene list by library before comparing calls.",
+                              "比较标签前，先按文库核对参考基因清单。"))
     if signal:
         gran, withheld = screen["granulocytes"], screen["withheld"]
         findings.append(tr(f"Lineage review: {gran:,} granulocyte assignments, {withheld:,} immune calls "
