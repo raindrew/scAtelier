@@ -94,6 +94,7 @@ def test_pinned_reference_is_opt_in_and_reversible(example, monkeypatch, tmp_pat
         assert not step.run(a, params, str(tmp_path)).success
     assert not requested
     a.obs["species"] = "human"
+    a.obs["sample"] = ["A", "B"] * 6
     result = step.run(a, params, str(tmp_path))
     assert result.success, result.errors
     assert requested == list(transfer.PINS.items())
@@ -112,6 +113,8 @@ def test_pinned_reference_is_opt_in_and_reversible(example, monkeypatch, tmp_pat
     assert result.artifacts["axis_scored"] == result.artifacts["axis_revised"] == 0
     assert result.artifacts["axis_insufficient"] > 0
     assert result.artifacts["reliability"]["assessed"] == 0
+    assert result.artifacts["reliability"]["sample_review"]["samples"] == 2
+    assert pd.read_csv(directory / "sample_review.csv").cells.tolist() == [6, 6]
     assert "comparison" not in result.artifacts["reliability"]
     snapshot = {"completed_steps": [step.module_id],
                 "step_results": {step.module_id: {"status": "success", "artifacts": result.artifacts}}}
@@ -130,6 +133,7 @@ def test_pinned_reference_is_opt_in_and_reversible(example, monkeypatch, tmp_pat
     assert set(transfer.COLUMNS).isdisjoint(restored.obs)
     assert set(myeloid_state.COLUMNS).isdisjoint(restored.obs)
     assert "label_check" not in restored.obs and "pooled_support" not in restored.obs
+    assert "structural_signal" not in restored.obs
     assert "transfer_model" not in restored.uns["scatelier_annotation"]
 
 

@@ -59,9 +59,9 @@
     {
       "id": "label_reliability_v1",
       "status": "documented_reference",
-      "paths": ["src/scatelier/engine/shared/annotation_reliability.py", "src/scatelier/engine/shared/label_reliability_v1.json", "scripts/fit_label_reliability.py", "scripts/check_label_reliability.py", "docs/LABEL_RELIABILITY.md"],
-      "origin": "Project-fitted six-cohort label agreement models and paired sorted synovial RNA contrast. No cell, donor, antibody or individual expression records included. See LABEL_RELIABILITY.md for scope and validation.",
-      "references": ["https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE246421", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE154763"]
+      "paths": ["src/scatelier/engine/shared/annotation_reliability.py", "src/scatelier/engine/shared/sample_reliability.py", "src/scatelier/engine/shared/label_reliability_v1.json", "scripts/fit_label_reliability.py", "scripts/check_label_reliability.py", "docs/LABEL_RELIABILITY.md", "docs/SAMPLE_REVIEW.md"],
+      "origin": "Project-fitted six-cohort label agreement models and paired sorted synovial RNA contrast. Post-call sample review and donor holdout diagnostics are project code; the additional validation inputs are not shipped or used to fit the bundled models. See LABEL_RELIABILITY.md and SAMPLE_REVIEW.md.",
+      "references": ["https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE246421", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE154763", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE234918", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE192935", "https://doi.org/10.1126/science.abl4896"]
     },
     {
       "id": "sorted_v1",

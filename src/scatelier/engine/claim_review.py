@@ -118,13 +118,15 @@ def claim_intent(message):
     def mentions(pattern):
         return re.search(pattern, q, re.I)
 
-    review = mentions(r"需要复核|值得复核|不可靠|不可信|unreliable|need(?:s)? (?:a )?review")
+    review = mentions(r"需要复核|值得复核|不可靠|不可信|unreliable|need(?:s)? (?:a )?review|"
+                      r"跨供体校准|校准误差|支持度偏差|混合组织|donor holdout|calibration error|mixed tissue")
     if not (review or mentions(r"\b(my|our|this|these|here|project|current)\b|本次|这[批组次些个]|当前|我们|项目|我的|结果")):
         return ()
     if mentions(r"疗效|治愈|治疗有效|治好|cures?|clinical benefit|treatment efficacy|transport|运输|转运|跳过确认|skip confirmation"):
         return ()
     topics = []
-    labels = mentions(r"annotat|identit|cell[ -]type|labels?|注释|标签|细胞类型|细胞身份|髓系|单核细胞|巨噬细胞|myeloid|monocytes?|macrophages?")
+    labels = mentions(r"annotat|identit|cell[ -]type|labels?|注释|标签|细胞类型|细胞身份|髓系|单核细胞|巨噬细胞|myeloid|monocytes?|macrophages?|"
+                      r"跨供体校准|支持度偏差|donor holdout")
     if labels and (review or mentions(r"ground truth|validat|accurac|recall|genotyp|circular|independent evidence|"
                            r"truth labels|label agreement|trustworthy|independent check|reliab|low support|"
                            r"可靠|可信|低支持|低置信|如何验证|怎么验证|需要复核|值得复核|"

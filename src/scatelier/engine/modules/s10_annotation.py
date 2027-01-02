@@ -858,6 +858,13 @@ class S10Annotation(BaseModule):
                                       lambda en, zh: zh if get_language() == "zh" else en)
                 if note:
                     messages.append(note)
+        if transfer:
+            from scatelier.engine.shared.sample_reliability import audit
+            sample_stats, sample_table = audit(adata.obs, compare=comparison.get("status") == "compared")
+            review["reliability"]["sample_review"] = sample_stats
+            if sample_table is not None:
+                sample_table.to_csv(Path(ann_dir) / "sample_review.csv")
+                all_tables.append("sample_review.csv")
         return StepResult.ok(
             adata=adata,
             messages=messages,

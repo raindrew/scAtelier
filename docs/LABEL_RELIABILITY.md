@@ -21,7 +21,9 @@ Previously saved projects without this audit are not rescored automatically.
   phenotype, sample ID or reference metadata is a predictor.
 - `scope`: withhold support if **both** leukocyte and myeloid panels in
   [immune_transfer.py](../src/scatelier/engine/shared/immune_transfer.py) have
-  fewer than two detected genes. Weak or missing signals may reflect depth.
+  fewer than two detected genes, or if a complete structural panel dominates
+  (see [sample review](SAMPLE_REVIEW.md) for the rule and updated stress tests).
+  Weak or missing signals may reflect depth.
   Do not assume that passing this check confirms immune identity.
 - `label_support`: estimated agreement with development cohort labels.
   Predictors: oriented clipped logit of axis position, oriented vote fraction,

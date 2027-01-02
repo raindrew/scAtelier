@@ -463,13 +463,13 @@ def render_methods(snapshot, installed, *, lang):
                             f"six cancer cohorts and leave-one-cohort-out sensitivity. Of these, {paired} could "
                             f"be compared with CD163/CD206-sorted synovial RNA (GSE246421). Review priorities: "
                             f"{gate} sorted contrasts, {low} low support, {shift} tissue-sensitive. "
-                            f"Support withheld for {audit['scope']:,} weak immune profiles. "
+                            f"Support withheld for {audit['scope']:,} weak or conflicting immune profiles. "
                             "For matching broad calls, pooled support averaged the two logits. "
                             "No labels were changed. These are not matched protein measurements or measured accuracy.",
                             f"对 {count} 个保留的单核或巨噬标签估计参考一致性，逐一留出六个癌种评估敏感度。"
                             f"其中 {paired} 个可对照 CD163/CD206 分选的滑膜 RNA（GSE246421）。优先复核："
                             f"分选对照分歧 {gate} 个、低支持 {low} 个、对组织敏感 {shift} 个。"
-                            f"另有 {audit['scope']:,} 个免疫证据弱的细胞暂不评分。"
+                            f"另有 {audit['scope']:,} 个免疫证据弱或有冲突的细胞暂不评分。"
                             "大类标签相同时在对数几率尺度上取平均。本项未改变标签，不是配对蛋白测量或实测准确率。"))
                         if (sub := audit.get("comparison")) and sub["n"]:
                             size = sub["n"]
@@ -478,6 +478,21 @@ def render_methods(snapshot, installed, *, lang):
                                 f"{sub['expected']/size:.1%} versus {sub['matches']/size:.1%} exact label agreement.",
                                 f"{size:,} 个有参考标签和综合支持度的细胞中，平均综合支持度为 "
                                 f"{sub['expected']/size:.1%}，同名一致率为 {sub['matches']/size:.1%}。"))
+                        if audit.get("sample_review"):
+                            lines.append(tr(
+                                "Sample review v1 flagged samples with at least 20 cells and at least 10% of "
+                                "cells showing dominant epithelial, stromal or vascular RNA (at least two hits).",
+                                "分样本复核 v1：上皮、间质或血管标记至少检出两个且强于免疫标记的细胞"
+                                "达到 20 个并占样本至少 10% 时提示核对。"))
+                            if test := audit["sample_review"].get("holdout"):
+                                lines.append(tr(
+                                    f"Leaving each of {test['donors']:,} donors out ({test['cells']:,} paired cells), "
+                                    "other donors informed score selection and a capped bias offset. "
+                                    f"Donor-mean Brier loss: pooled {test['original']:.4f}, candidate "
+                                    f"{test['candidate']:.4f}. Diagnostic only, no predictions replaced.",
+                                    f"逐一留出 {test['donors']:,} 名供体（{test['cells']:,} 个可比细胞），"
+                                    f"用其他供体选择分数并限制偏差修正幅度。供体等权 Brier 误差：原综合分 "
+                                    f"{test['original']:.4f}，候选分 {test['candidate']:.4f}。仅作核对，不替换预测。"))
         elif method == "rare_immune":
             changed, conflicts = nums(ann, "rare_adjusted", "rare_conflicts")
             rule = _choice(ann.get("rare_ruleset"), ("immune-review-v1",))

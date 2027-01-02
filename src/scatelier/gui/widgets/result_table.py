@@ -22,6 +22,7 @@ ANNOTATION_TABLES = {
     "stable_review.csv": "Excluded cells",
     "dc2_review.csv": "DC2 review",
     "rare_review.csv": "Rare cell review",
+    "sample_review.csv": "Sample review",
     "subtype_summary.csv": "Reference subtypes",
     "celltypist_evidence.csv": "Individual cells",
     "atypical_pairs.csv": "Unusual pairs",
@@ -161,8 +162,23 @@ class ResultModel(QAbstractTableModel):
                 return t("Joint + co-expression")
             return t({"recovered": "Joint call", "candidate": "Review candidate", "watch": "Watch only"}.get(value, value))
         if key == "label_check":
+            if value == "scope" and self.rows[index.row()].get("structural_signal") == "True":
+                return t("Structural RNA")
             return t({"low": "Weak reference support", "shift": "Tissue-sensitive",
                       "gate": "Sorted contrast", "scope": "Check immune subset"}.get(value, value))
+        if key == "mixed" and self.path.name == "sample_review.csv":
+            reasons = []
+            if value == "True":
+                reasons.append(t("Mixed tissue?"))
+            if self.rows[index.row()].get("gap") == "True":
+                reasons.append(t("Support gap"))
+            return " / ".join(reasons)
+        if key in {"original_error", "candidate_error", "tested"} and role == Qt.ToolTipRole:
+            return t("Held-out donor comparisons only. Lower Brier error is better. Predictions unchanged.")
+        if key == "structural_pct" and role == Qt.ToolTipRole:
+            return t("Dominant epithelial, stromal or vascular RNA. Does not prove cell identity.")
+        if key == "outside" and role == Qt.ToolTipRole:
+            return t("Reference names outside Monocytes and Macrophages. Check synonyms before interpreting mismatches.")
         if key == "pooled_support" and role == Qt.ToolTipRole:
             return t("Combines broad and reference scores for matching labels only. Not accuracy in this tissue.")
         if key == "cohort_spread" and role == Qt.ToolTipRole:
@@ -354,7 +370,14 @@ class ResultTable(QTableView):
             return False
         path = self.sources[filename]
         detail = filename in {"celltypist_evidence.csv", "atypical_pairs.csv", "rare_review.csv", "dc2_review.csv"}
-        if filename == "qc_lineage_retention.csv":
+        if filename == "sample_review.csv":
+            fields = [("sample", "Sample"), ("mixed", "Review priority"), ("cells", "Cells"),
+                      ("structural_pct", "Structural (%)"), ("assessed", "Assessed"), ("withheld", "Not scored"),
+                      ("comparable", "Comparable"), ("monocytes", "Ref. monocytes"),
+                      ("macrophages", "Ref. macrophages"), ("outside", "Other labels"), ("support", "Support (%)"),
+                      ("agreement", "Agreement (%)"),
+                      ("tested", "Held out"), ("original_error", "Original Brier"), ("candidate_error", "Candidate Brier")]
+        elif filename == "qc_lineage_retention.csv":
             fields = [("sample", "Sample"), ("rna_proxy", "RNA signal"), ("cells", "Cells"),
                       ("mt_loss_pct", "MT-only loss (%)"), ("library_mt_loss_pct", "Library loss (%)"),
                       ("adaptive_mt_only", "MT-only exclusions"), ("peer_limit", "Review limit (%)")]
@@ -464,7 +487,7 @@ class ResultTable(QTableView):
         self.available.emit(True)
         self.empty.setText(t("No cells in this score range."))
         self.empty.setVisible(not model.rows)
-        fit = detail or filename in {"subtype_pairs.csv", "qc_reference_retention.csv", "doublet_candidates.csv",
+        fit = detail or filename in {"sample_review.csv", "subtype_pairs.csv", "qc_reference_retention.csv", "doublet_candidates.csv",
                                      "cell_filter_decisions.csv", "stable_review.csv", "stable_composition.csv",
                                      "partition_review.csv", "qc_lineage_retention.csv"}
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents if fit else QHeaderView.Stretch)
