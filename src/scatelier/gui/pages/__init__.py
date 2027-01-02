@@ -132,7 +132,7 @@ class HomePage(BasePage):
         self._new_project_btn = QPushButton(t("Create Project"))
         self._new_project_btn.setIcon(icon("FolderPlus", "#ffffff"))
         self._new_project_btn.setObjectName("run_button")
-        self._new_project_btn.setToolTip(t("Select an existing folder or create one in the folder picker."))
+        self._new_project_btn.setToolTip(t("Choose where to create the project folder"))
         self._new_project_btn.setMinimumHeight(34)
         self._new_project_btn.clicked.connect(self._create_project)
         self._open_project_btn = QPushButton(t("Open Project"))
@@ -1285,6 +1285,7 @@ class BatchPage(BasePage):
         fields["batch_enabled"].toggled.connect(self._update_skip)
 
     def _update_skip(self):
+        self._sync_batch_options()
         window = self.window()
         if hasattr(window, "_get_current_page_key") and window._get_current_page_key() == "s07_batch":
             window._restore_progress_state()
@@ -1398,7 +1399,20 @@ class BatchPage(BasePage):
             selector.setProperty("qualityConnected", True)
         self._refresh_quality_fields()
 
+    def _sync_batch_options(self):
+        from scatelier.engine.shared.samples import missing_labels
+        editor = self._views[0]._param_editor
+        values = editor.get_values()
+        key = values.get("batch_key")
+        data = getattr(self.context, "adata", None)
+        single = (data is not None and not getattr(data, "isbacked", False) and key in data.obs
+                  and data.obs[key].nunique() == 1 and not missing_labels(data.obs[key]).any())
+        for field in editor._defs:
+            if field != "batch_key":
+                editor.set_field_visible(field, not single and (field == "batch_enabled" or values["batch_enabled"]))
+
     def _refresh_quality_fields(self, *_args):
+        self._sync_batch_options()
         editor = self._views[1]._param_editor
         graph = editor.get_values().get("after_rep") == "neighbors"
         editor.set_field_visible("before_graph", graph)

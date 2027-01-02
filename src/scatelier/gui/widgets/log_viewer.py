@@ -3,6 +3,7 @@
 from PySide6.QtWidgets import QTextEdit
 from PySide6.QtGui import QFontDatabase
 from datetime import datetime
+from html import escape
 
 
 class LogViewer(QTextEdit):
@@ -27,6 +28,6 @@ class LogViewer(QTextEdit):
     def append(self, message: str):
         """Append a timestamped message."""
         ts = datetime.now().strftime("%H:%M:%S")
-        super().append(f"[{ts}] {message}")
+        super().append(f"<span>[{ts}] {escape(message)}</span>".replace("\n", "<br>"))
         scrollbar = self.verticalScrollBar()
         scrollbar.setValue(scrollbar.maximum())

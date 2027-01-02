@@ -83,6 +83,19 @@ def assess(data, matrix):
     return pd.DataFrame(rows)
 
 
+def loss_signal(table):
+    """Largest descriptive within-library excess; never use this to admit cells."""
+    if table.empty:
+        return {}
+    excess = table.mt_loss_pct - table.library_mt_loss_pct
+    eligible = (table.cells >= 20) & (table.adaptive_mt_only >= 5) & (excess >= 5)
+    if not eligible.any():
+        return {}
+    row = table.loc[excess[eligible].idxmax()]
+    return dict(proxy=str(row.rna_proxy), cells=int(row.cells), flagged=int(row.adaptive_mt_only),
+                library_pct=round(float(row.library_mt_loss_pct), 2))
+
+
 def lineage_mask(data, key):
     from .stable_review import review_mask
     info = data.uns.get("scatelier_qc", {})

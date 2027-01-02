@@ -42,6 +42,32 @@ def sample():
     return a, b, f
 
 
+def test_granulocyte_review_needs_species_panel_and_unopposed_named_calls():
+    from scatelier.engine.shared import immune_transfer
+    genes = list(dict.fromkeys((*GENES, *immune_transfer.GENES)))
+    x = pd.DataFrame(0., index=list("abcde"), columns=genes)
+    x.loc[:, ["FCGR3B", "CSF3R", "S100A8", "S100A9"]] = 2.
+    x.loc["e", ["HLA-DRA", "CD74"]] = 2.
+    data = ad.AnnData(x)
+    calls = pd.DataFrame(dict(label=["Monocytes", "Unknown", "T cells", "Monocytes", "Monocytes"],
+                              prediction="Monocytes", runner_up="Unknown", score_gap=.3, confidence=.85), index=x.index)
+    fine = calls.assign(label=["Unknown", "Unknown", "Unknown", "DC2", "Unknown"])
+
+    def run():
+        return refine(data, data.var_names, "lognorm", calls, fine, block_size=2)
+
+    unchanged, info = run()
+    assert info["granulocyte_scope"] == "unconfirmed_species" and unchanged.cell_type.equals(calls.label)
+    data.obs["species"] = "human"
+    rows, info = run()
+    assert info["granulocyte_scope"] == "supported" and info["granulocyte_sha256"]
+    assert rows.cell_type.tolist() == ["Granulocytes", "Unknown", "T cells", "Monocytes", "Monocytes"]
+    assert rows.rare_rule.iloc[0] == "granulocyte_reference" and "FCGR3B" in rows.rare_markers.iloc[0]
+    data.var["feature_is_filtered"] = data.var_names == "FCGR3B"
+    unchanged, info = run()
+    assert info["granulocyte_scope"] == "limited_panel" and unchanged.cell_type.equals(calls.label)
+
+
 def test_review_is_cell_local_and_panel_specific(sample):
     a, b, f = sample
     calls, info = refine(a, a.var_names, "counts_to_log1p_cp10k", b, f, block_size=3)
@@ -79,10 +105,14 @@ def test_review_is_opt_in_auditable_and_reversible(sample, tmp_path, monkeypatch
         return (b if name == IMMUNE_MODELS[0] else f).copy(), {"model": name, "input": "counts_to_log1p_cp10k"}
 
     monkeypatch.setattr(annotation, "predict", predict)
+    from scatelier.engine.progress import ProgressTracker
+    updates = []
+    progress = ProgressTracker("s10_annotation", callback=updates.append)
     step = annotation.S10Annotation()
     assert not step.run(a, dict(params, min_confidence=.1), str(tmp_path)).success
     assert "cell_type" not in a.obs
-    result = step.run(a, params, str(tmp_path))
+    result = step.run(a, params, str(tmp_path), progress)
+    assert any("Downloading reference models" in event.message for event in updates)
     assert result.success, result.errors
     info = result.artifacts
     assert info["rare_adjusted"] == 5 and info["rare_conflicts"] == 1

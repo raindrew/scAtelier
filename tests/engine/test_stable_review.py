@@ -194,8 +194,12 @@ def test_held_out_is_not_a_negative_or_a_training_cell(monkeypatch, tmp_path, mo
     obs["qc_adaptive_only"] = ~obs.qc_pass
     obs["qc_reason"] = np.where(obs.qc_pass, "", "pct_counts_mt")
     params = {"score_threshold": .15} if mode == "manual" else {}
+    monkeypatch.setattr("scatelier.engine.shared.lineage_qc.lineage_mask",
+                        lambda a, batch: ~a.obs.qc_pass.to_numpy())
     result = s03_doublets.S03DoubletDetection().run(data, params, str(tmp_path))
     assert result.success and result.artifacts["tested_cells"] == 500
+    assert pd.isna(obs.doublet_coex_call.iloc[-1])
+    assert result.artifacts["coex_recovered"] == obs.doublet_coex_call.sum() == 0
     assert obs.doublet_status.iloc[-1] == "qc_excluded" and pd.isna(obs.predicted_doublet.iloc[-1])
     assert result.artifacts["stable_pair_scored"] == int(mode == "automatic")
     assert obs.qc_pair_max.isna().sum() == (500 if mode == "automatic" else 501)

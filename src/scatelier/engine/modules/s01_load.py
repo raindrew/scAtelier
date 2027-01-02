@@ -1,6 +1,7 @@
 """S01: Load multi-sample 10x Genomics data."""
 
 import os
+from pathlib import Path
 from typing import Any
 
 import anndata
@@ -10,6 +11,7 @@ from scatelier.engine.base import BaseModule, StepResult
 from scatelier.engine.params import ParamDefinition
 from scatelier.engine.progress import ProgressTracker
 from scatelier.engine.registry import register
+from scatelier.engine.shared.i18n import t
 from scatelier.engine.shared.qc import gene_symbols
 from scatelier.engine.shared.samples import apply_sample_defaults
 from scatelier.engine.shared.scanpy_inputs import io
@@ -121,6 +123,8 @@ class S01LoadData(BaseModule):
             data_path = sample.get("data_path", sample.get("path", ""))
             data_type = sample.get("data_type", "10X")
 
+            if data_path == "[local path omitted]":
+                return StepResult.fail([t("This report omits local paths. Select the original data again.")])
             if not data_path or not os.path.exists(data_path):
                 return StepResult.fail([f"Sample '{name}': data path not found: {data_path}"])
 
@@ -145,6 +149,16 @@ class S01LoadData(BaseModule):
                         data_path, var_names="gene_symbols", cache=False
                     )
             except Exception as e:
+                if os.path.isdir(data_path):
+                    folder = Path(data_path)
+                    missing = ["/".join(group) for group in (("matrix.mtx",), ("barcodes.tsv",),
+                                                            ("features.tsv", "genes.tsv"))
+                               if not any((folder / (file + ext)).is_file() for file in group for ext in ("", ".gz"))]
+                    if missing:
+                        return StepResult.fail([t("Incomplete 10x folder for {name}. Missing (plain or .gz): {files}.").format(
+                            name=name, files=", ".join(missing))])
+                if data_path.lower().endswith((".h5", ".h5ad")) and "truncated file" in str(e).lower():
+                    return StepResult.fail([t("Incomplete HDF5 file for {name}. Check the file size or download it again.").format(name=name)])
                 return StepResult.fail([f"Failed to load {name}: {e}"])
 
             # Preserve sample/group metadata in already assembled h5ad files.

@@ -510,7 +510,7 @@ class S02QC(BaseModule):
                 for i, sample in enumerate(samples or [])
             }
             summary, warnings = recommend_qc(ad, qc_params)
-            from scatelier.engine.shared.lineage_qc import assess
+            from scatelier.engine.shared.lineage_qc import assess, loss_signal
             proxies = assess(ad, ad.layers[layer] if layer else ad.X)
             ad.uns["scatelier_qc"]["parameters"] = {
                 key: value for key, value in params.items() if key != "samples" and isinstance(value, (str, int, float, bool))
@@ -625,6 +625,7 @@ class S02QC(BaseModule):
                 "qc_mt_kept": int(ad.obs["qc_mt_kept"].sum()),
                 "qc_mt_candidates": int(ad.obs["qc_mt_candidate"].sum()),
                 "qc_lineage_candidates": int(ad.obs.qc_lineage_candidate.sum()) if not proxies.empty else 0,
+                "qc_loss_signal": loss_signal(proxies),
                 "qc_mad_scale": ad.uns["scatelier_qc"]["mad_scale"],
                 "cap_high_rna": ad.uns["scatelier_qc"]["cap_high_rna"],
                 "qc_n_mads": ad.uns["scatelier_qc"]["n_mads"],

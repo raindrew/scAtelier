@@ -11,7 +11,7 @@ from typing import Any
 import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.image import imread
-from PySide6.QtCore import Qt, QSize, QUrl
+from PySide6.QtCore import Qt, QSize, QUrl, QFile
 from PySide6.QtGui import QImage, QDesktopServices
 from PySide6.QtWidgets import QLabel, QTextBrowser, QVBoxLayout, QWidget, QGroupBox, QToolButton, QScrollArea, QFrame, QHBoxLayout, QSizePolicy
 
@@ -149,7 +149,8 @@ def _qc_preview(info):
 
 
 def _analysis_notes(module, info):
-    lines = []
+    from scatelier.engine.shared.decision_review import selection_notes
+    lines = selection_notes(info) if module in ("s02_qc", "s04_filter") else []
     if module == "s02_qc" and (info.get("qc_reason_counts") or info.get("qc_mt_available") is False):
         counts = info.get("qc_reason_counts") or {}
         limit = info.get("qc_mt_upper")
@@ -193,6 +194,8 @@ def _analysis_notes(module, info):
         if bounds:
             lines.append(t("Applied limits by library") + ": " + " · ".join(bounds))
         if mt := mt_limits(info):
+            if info.get("qc_method") in {"adaptive", "strict_adaptive", "adaptive_raw", "adaptive_mt", "low_rna"} and info.get("qc_mt_available") is not False:
+                mt += " " + t("Max MT% is a ceiling. Adaptive QC can set a lower limit per library.")
             lines.append(mt)
     if module == "s03_doublets" and isinstance(info.get("sample_stats"), dict):
         cutoffs = [row.get("threshold") for row in info["sample_stats"].values()
@@ -268,8 +271,11 @@ def _analysis_notes(module, info):
             if info.get("stable_conflicts"):
                 lines.append(t("{n:,} suggestions with doublet tags excluded from both counts.").format(
                     n=info["stable_conflicts"]))
+        if info.get("granulocyte_updates"):
+            lines.append(t("Granulocyte review: {n:,} revised. Check markers and original model calls.").format(
+                n=info["granulocyte_updates"]))
         if info.get("lineage_revised") or info.get("lineage_conflict") or info.get("lineage_isolated"):
-            lines.append(t("Lineage review: {n:,} revised · {k:,} uncertain, original kept.").format(
+            lines.append(t("Review: {n:,} revised · {k:,} kept their original label. Unassigned counts only Unknown.").format(
                 n=info.get("lineage_revised", 0), k=info.get("lineage_conflict", 0) + info.get("lineage_isolated", 0)))
             lines.append(t("Conflicts: {n:,} · isolated signals: {k:,}.").format(
                 n=info.get("lineage_conflict", 0), k=info.get("lineage_isolated", 0)))
@@ -681,8 +687,10 @@ class AnalysisWorkspace(QWidget):
         if self.module_id == "s19_export" and archive and Path(str(archive)).is_file():
             self._export_folder = Path(archive).resolve().parent
             url = QUrl.fromLocalFile(str(self._export_folder)).toString()
+            save = (f' · <a href="scatelier:save-copy">{escape(t("Save a copy"))}</a>'
+                    if Path(archive).name == "analysis_bundle.zip" and not Path(archive).is_symlink() else "")
             self.result_summary.append(f'<p><a href="{escape(url, quote=True)}">{escape(t("Open Export Folder"))}</a>'
-                                       f'<br>{escape(str(Path(archive).resolve()))}</p>')
+                                       f'{save}<br>{escape(str(Path(archive).resolve()))}</p>')
             self.result_summary.verticalScrollBar().setValue(0)
         self._summary_height = self.result_summary.maximumHeight()
         self.result_summary.show()
@@ -714,6 +722,14 @@ class AnalysisWorkspace(QWidget):
         self.status_label.hide()
 
     def _open_export_folder(self, url):
+        if self._export_folder is not None and url == QUrl("scatelier:save-copy"):
+            from PySide6.QtWidgets import QFileDialog, QMessageBox
+            archive = self._export_folder / "analysis_bundle.zip"
+            target, _ = QFileDialog.getSaveFileName(self, t("Save a copy"), archive.name, "ZIP (*.zip)",
+                                                     options=QFileDialog.DontConfirmOverwrite)
+            if target and (not archive.is_file() or archive.resolve() != archive or not QFile.copy(str(archive), target)):
+                QMessageBox.warning(self, t("Save a copy"), t("Cannot save the archive. Choose a new file name and check permissions."))
+            return
         if (self._export_folder is not None and url.isLocalFile()
                 and Path(url.toLocalFile()).resolve() == self._export_folder and self._export_folder.is_dir()):
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._export_folder)))

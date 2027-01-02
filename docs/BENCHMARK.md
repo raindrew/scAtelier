@@ -1,5 +1,9 @@
 # scAtelier benchmarks · 真实数据基准
 
+[Three-way v0.3.0-beta comparison and limitations / 三方逐细胞核对与局限](ACCEPTANCE_030.md).
+The redacted `validation.json` records a run; it is not a reusable project configuration.
+脱敏的 `validation.json` 是运行记录，不能直接当作项目配置使用。
+
 ## Reading the results · 如何解读
 
 | Question / 问题 | Evidence / 证据 | What not to infer / 不能推断 |

@@ -28,6 +28,17 @@ and evidence are separate from the original subtype.
 
 ## Rule boundaries
 
+On the general human immune path only, with sufficient gene coverage and no
+restricted panel, review also checks [granulocyte evidence](LOW_RNA.md) for
+Monocytes, Macrophages, Mono-mac or MNP without a prior rare rule or a DC
+subtype veto. This check never resolves Unknown. It uses RNA evidence, not
+an independent protein label. The atlas transfer path has its own guards.
+See the [sorted-cell comparison](ACCEPTANCE_030.md) for new conflicts.
+
+仅在人免疫通用复核、物种和覆盖符合要求时，新增粒细胞证据检查。
+限已有单核或巨噬类标签且没有其他稀有规则或 DC 亚型冲突的细胞，
+不改判未知类型，不把 RNA 复核称为独立真值。图谱迁移另有约束。
+
 [immune-review-v1](../src/scatelier/engine/shared/rare_immune.py) uses
 log1p counts per 10,000 from counts or the validated reference input.
 Gene hits are nonzero values; strength is their sum. These thresholds are

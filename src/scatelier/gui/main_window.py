@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QTreeWidget, QTreeWidgetItem, QStackedWidget,
     QStatusBar, QLabel, QSizePolicy, QMessageBox, QFileDialog,
-    QLineEdit, QToolButton,
+    QLineEdit, QToolButton, QInputDialog,
 )
 
 from scatelier.engine.context import AnalysisContext
@@ -676,31 +676,30 @@ class MainWindow(QMainWindow):
         if self._branch_busy():
             return
         directory = QFileDialog.getExistingDirectory(
-            self, t("Select an existing folder or create one in the folder picker."), self._project_dialog_directory())
+            self, t("Choose where to create the project folder"), self._project_dialog_directory())
         if not directory:
             return
         try:
-            project_file = Path(directory) / "project.scatelier"
-            if project_file.exists():
-                ctx = AnalysisContext.load_project_file(directory)
-                action = t("Loaded project")
-            else:
-                name = Path(directory).name or "scAtelier Project"
-                if QMessageBox.question(
-                    self, t("Create Project"), t("Create the project in this folder?\n{path}").format(path=directory),
-                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
-                ) != QMessageBox.Yes:
+            parent = Path(directory)
+            while True:
+                name, ok = QInputDialog.getText(
+                    self, t("Create Project"),
+                    t("New project folder name\nLeave blank to use the selected empty folder."))
+                if not ok:
                     return
-                output_dir = Path(directory) / "outputs"
-                output_dir.mkdir(parents=True, exist_ok=True)
-                ctx = AnalysisContext(
-                    project_dir=directory,
-                    project_name=name,
-                    output_dir=str(output_dir),
-                )
-                ctx.save_project_file()
-                action = t("Created project")
-            self._set_context(ctx, action)
+                if name and (not name.strip() or name.strip().startswith(".") or any(c in name for c in "/\\:\0")):
+                    QMessageBox.warning(self, t("Create Project"), t("Enter a folder name, not a path."))
+                    continue
+                folder = parent / name.strip()
+                if folder.is_symlink() or (folder.exists() and (not folder.is_dir() or any(folder.iterdir()))):
+                    QMessageBox.warning(self, t("Create Project"), t("Folder is not empty. Choose a new name or open the existing project."))
+                    continue
+                break
+            output_dir = folder / "outputs"
+            output_dir.mkdir(parents=True)
+            ctx = AnalysisContext(project_dir=str(folder), project_name=folder.name, output_dir=str(output_dir))
+            ctx.save_project_file()
+            self._set_context(ctx, t("Created project"))
         except Exception as exc:
             QMessageBox.warning(self, t("Error"), str(exc))
 
@@ -1054,14 +1053,14 @@ class MainWindow(QMainWindow):
                for p in settings) and scimilarity.missing():
             return QMessageBox.question(
                 self, t("Download reference models?"),
-                t("Download SCimilarity from SAIL on Hugging Face (up to 125 MB) and any listed CellTypist models? Your data stays on this Mac.")
+                t("Download SCimilarity from SAIL on Hugging Face (up to 125 MB) and any listed CellTypist models? Your data stays on this device.")
                 + ("\n\n" + "\n".join(needed) if needed else ""), QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
             ) == QMessageBox.Yes
         if not needed:
             return True
         return QMessageBox.question(
             self, t("Download CellTypist models?"),
-            t("Download the following models from CellTypist? Your data stays on this Mac.")
+            t("Download the following models from CellTypist? Your data stays on this device.")
             + "\n\n" + "\n".join(needed), QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
         ) == QMessageBox.Yes
 
@@ -1128,7 +1127,8 @@ class MainWindow(QMainWindow):
 
         if module_id == "s10_annotation" and not self._confirm_reference_models([params]):
             return
-        self._log(f"Starting {module_id}: {module.name}")
+        self._log_viewer.clear()
+        self._log(f"{t('Running')} {module_id}: {t(module.name)}")
 
         # Start worker
         self._worker = PipelineWorker(module, self._context, params)
@@ -1148,15 +1148,13 @@ class MainWindow(QMainWindow):
         self._status_label.setText(f"{t('Running')}: {t(module.name)}")
 
     def _on_stop(self):
-        if self._worker and self._worker.isRunning():
-            self._worker.request_stop()
-            self._progress_panel._stop_btn.setEnabled(False)
-            self._status_label.setText(t("Saving project..." if getattr(self._worker, "saving", False)
-                                         else "Stopping at the next checkpoint..."))
-        if self._agent_plan_worker and self._agent_plan_worker.isRunning():
-            self._agent_plan_worker.request_stop()
-            self._progress_panel._stop_btn.setEnabled(False)
-            self._status_label.setText(t("Stopping at the next checkpoint..."))
+        for worker in (self._worker, self._agent_plan_worker):
+            if worker and worker.isRunning():
+                worker.request_stop()
+                message = t("Saving project..." if getattr(worker, "saving", False)
+                            else "Stopping at the next checkpoint...")
+                self._progress_panel.set_stopping(message)
+                self._status_label.setText(message)
 
     def _on_about(self):
         from scatelier import __version__

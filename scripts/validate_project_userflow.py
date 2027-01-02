@@ -13,7 +13,7 @@ from unittest.mock import patch
 import numpy as np
 from PySide6.QtCore import QEventLoop, QTimer, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QFileDialog, QMessageBox
+from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
 from scatelier.engine.context import AnalysisContext
 from scatelier.engine.export_archive import portable_snapshot, redact
@@ -124,7 +124,6 @@ def main():
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=False)
     project = output / "project"
-    project.mkdir()
     i18n._current_language = args.language
     app = create_app()
     window = MainWindow()
@@ -168,16 +167,14 @@ def main():
     def dialog(_parent, title, text, *args, **kwargs):
         dialogs.append({"title": title, "text": text})
 
-    def confirm_folder(_parent, title, message, *args):
-        if title == i18n.t("Create Project") and str(project) in message:
-            return QMessageBox.Yes
-        dialog(_parent, title, message)
-        return QMessageBox.No
+    def choose_folder(_parent, title, *args):
+        return str(output if title == i18n.t("Choose where to create the project folder") else project)
 
     report()
     try:
-        with patch.object(QFileDialog, "getExistingDirectory", lambda *args: str(project)), \
-                patch.object(QMessageBox, "question", confirm_folder), \
+        with patch.object(QFileDialog, "getExistingDirectory", choose_folder), \
+                patch.object(QInputDialog, "getText", return_value=(project.name, True)), \
+                patch.object(QMessageBox, "question", return_value=QMessageBox.No), \
                 patch.object(QMessageBox, "warning", dialog), patch.object(QMessageBox, "critical", dialog):
             QTest.mouseClick(window._pages["home"]._new_project_btn, Qt.LeftButton)
             app.processEvents()

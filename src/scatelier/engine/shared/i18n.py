@@ -59,6 +59,27 @@ def t(key: str, lang: Optional[str] = None) -> str:
 
 
 TRANSLATIONS: dict[str, dict[str, str]] = {
+    "New project folder name\nLeave blank to use the selected empty folder.": {
+        "zh": "新项目文件夹名称\n留空则直接使用所选的空文件夹。"},
+    "Enter a folder name, not a path.": {"zh": "请输入文件夹名称，不要输入路径。"},
+    "Folder is not empty. Choose a new name or open the existing project.": {"zh": "文件夹不可用，请换一个名称或打开已有项目。"},
+    "Save a copy": {"zh": "另存副本"},
+    "Cannot save the archive. Choose a new file name and check permissions.": {"zh": "未能保存结果包。请选择新文件名并检查写入权限。"},
+    "This report omits local paths. Select the original data again.": {"zh": "报告已隐藏本机路径，请重新选择原始数据。"},
+    "Incomplete 10x folder for {name}. Missing (plain or .gz): {files}.": {"zh": "{name} 的 10x 文件夹不完整，缺少以下文件（可为 .gz 格式）：{files}。"},
+    "Incomplete HDF5 file for {name}. Check the file size or download it again.": {"zh": "{name} 的 HDF5 文件不完整，请核对文件大小或重新下载。"},
+    "QC metrics are incomplete. Run Quality Control before filtering cells.": {"zh": "质控指标不完整，请先运行质控再过滤细胞。"},
+    "QC decisions are incomplete. Run Quality Control again before filtering.": {"zh": "质控判定不完整，请重新运行质控后再过滤。"},
+    "No eligible boundary pair for these data and settings. Turn off boundary retesting to apply the standard filter.": {
+        "zh": "当前数据和设置下没有符合条件的边界配对。请关闭边界复测，使用标准过滤。"},
+    "Granulocyte review skipped. Confirm human species and check assay coverage before interpreting monocytes.": {
+        "zh": "未执行粒细胞复核。解读单核细胞前请确认人源信息与检测面板覆盖。"},
+    "Granulocyte review: {n:,} revised. Check markers and original model calls.": {"zh": "粒细胞复核调整 {n:,} 个，请核对标记基因和原模型判定。"},
+    "Max MT% is a ceiling. Adaptive QC can set a lower limit per library.": {
+        "zh": "设置值是硬上限，自适应质控可按文库收紧。"},
+    "Downloading reference models. The first run may take several minutes.": {"zh": "正在下载参考模型，首次运行可能需要几分钟。"},
+    "Checking reference models and scoring cells...": {"zh": "正在检查参考模型并逐细胞评分…"},
+    "Applying labels...": {"zh": "正在应用注释…"},
     "RNA upper limits": {"zh": "总计数与基因数上限"},
     "Counts": {"zh": "总计数"},
     "Genes": {"zh": "基因数"},
@@ -150,7 +171,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Cluster only": {"zh": "仅依据簇"},
     "Not reviewed": {"zh": "不在复核范围"},
     "Majority": {"zh": "复核后多数"},
-    "Lineage review: {n:,} revised · {k:,} uncertain, original kept.": {"zh": "逐细胞复核：调整 {n:,} 个 · {k:,} 个证据不确定，保留原判。"},
+    "Review: {n:,} revised · {k:,} kept their original label. Unassigned counts only Unknown.": {
+        "zh": "复核调整 {n:,} 个，另有 {k:,} 个证据不足，保留原判。未确定数只统计 Unknown。"},
     "Insufficient marker coverage for {n:,} cells. Cluster labels kept.": {"zh": "{n:,} 个细胞标记覆盖不足，沿用簇标签。"},
     "Top candidate": {"zh": "首选"},
     "Alternative": {"zh": "备选"},
@@ -231,7 +253,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Scientific backends retain their original authorship and licenses. See Open-Source Acknowledgements.": {"zh": "分析方法保留原作者与各自许可，详见“开源致谢与许可”。"},
     "score_cluster": {"en": "Marker scoring (clusters)", "zh": "按群进行标记基因评分"},
     "score_cell": {"en": "Marker scoring (cells)", "zh": "逐细胞标记基因评分"},
-    "Select an existing folder or create one in the folder picker.": {"zh": "选择已有文件夹，或在此窗口中新建文件夹。"},
+    "Choose where to create the project folder": {"zh": "选择新建项目文件夹的位置"},
     "The assistant conversation will be cleared on restart.": {"zh": "重启会清空助手对话。"},
     "10x import reads RNA only, not ADT. Review species in QC.": {"zh": "10x 导入只读取 RNA，不含 ADT 蛋白。请在质控页核对物种。"},
     "Exploratory labels. For human blood, choose Human PBMC · CellTypist under Annotation Method, or Immune markers under Marker Set.": {"zh": "当前为探索性注释。人外周血可在“注释方法”选“人外周血（PBMC）· CellTypist”，或在“标记集”选“免疫细胞标记集”。"},
@@ -241,6 +263,17 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Conflicts: {n:,} · isolated signals: {k:,}.": {"zh": "冲突 {n:,} 个 · 孤立信号 {k:,} 个。"},
     "Skip correction": {"zh": "跳过校正"},
     "Filter decisions": {"zh": "逐细胞过滤记录"},
+    "HTO cross-check": {"zh": "HTO 标签核对"},
+    "Tested": {"zh": "已检测"},
+    "Untested": {"zh": "未检测"},
+    "RNA calls": {"zh": "RNA 判为双细胞"},
+    "Tested, no call": {"zh": "检测未命中"},
+    "QC exclusions": {"zh": "质控排除"},
+    "Doublet exclusions": {"zh": "双细胞过滤排除"},
+    "Called, retained": {"zh": "命中仍保留"},
+    "No call, retained": {"zh": "未命中且保留"},
+    "Of these, priority": {"zh": "其中优先复核"},
+    "Untested, retained": {"zh": "未检测且保留"},
     "Retained": {"zh": "保留"},
     "Reason": {"zh": "原因"},
     "Doublet status": {"zh": "双细胞检测状态"},
@@ -255,7 +288,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "SCimilarity model verification failed. Check the local model cache.": {"zh": "SCimilarity 文件校验失败，请检查本机模型缓存。"},
     "SCimilarity download failed. Check your connection or use the local cache.": {"zh": "SCimilarity 下载失败，请检查网络或使用本机缓存。"},
     "Download reference models?": {"zh": "下载参考模型？"},
-    "Download SCimilarity from SAIL on Hugging Face (up to 125 MB) and any listed CellTypist models? Your data stays on this Mac.": {
+    "Download SCimilarity from SAIL on Hugging Face (up to 125 MB) and any listed CellTypist models? Your data stays on this device.": {
         "zh": "从 Hugging Face 的 SAIL 主页下载 SCimilarity（最多 125 MB），并下载下方列出的 CellTypist 模型？分析数据保留在本机。"},
     "Limited atlas fit. Check tissue, assay and gene coverage before using labels.": {"zh": "图谱适用性有限。采用标签前请检查组织、测序平台和基因覆盖。"},
     "SCimilarity: {n:,} matched, {other:,} not used. {k:,} revised, {r:,} provisional.": {
@@ -458,7 +491,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "{n} broad types · Unassigned: {unknown} broad, {fine} subtype": {"zh": "{n} 个大类 · 大类未确定 {unknown} 个细胞，亚型未确定 {fine} 个细胞"},
     "Reference subtypes": {"zh": "参考亚型"},
     "Download CellTypist models?": {"zh": "下载 CellTypist 模型？"},
-    "Download the following models from CellTypist? Your data stays on this Mac.": {"zh": "需要从 CellTypist 下载以下模型。分析数据保留在本机。是否继续？"},
+    "Download the following models from CellTypist? Your data stays on this device.": {"zh": "需要从 CellTypist 下载以下模型。分析数据保留在本机。是否继续？"},
     "Use a nonempty list of gene names for each cell type.": {"zh": "请为每种细胞类型填写非空的基因名称列表。"},
     "Choose a supported marker set.": {"zh": "请选择有效的标记基因集。"},
     "Cell type labels must be nonempty text.": {"zh": "细胞类型名称必须为非空文本。"},

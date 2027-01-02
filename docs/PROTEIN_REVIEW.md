@@ -67,10 +67,25 @@ Other policies can still exclude a cell, e.g. QC.
 
 ## Reference construction
 
+With `HTO_classification.global` in aligned metadata, filtering writes
+`01-qc/doublet_tag_audit.csv` by library and tag. Compare `not_called` to
+`tested` within Doublet, and `excluded_doublets` to tested Singlet under
+the default policy. For custom policies inspect the actual retention and
+both exclusion columns separately. `retained_priority` is a subset of
+`retained_not_called`, not another group to add. Untested is not negative.
+These labels never train the detector or decide exclusions. Always record
+the CLR margin; the [two margins give different references](ACCEPTANCE_030.md).
+
+按细胞编号提供上述标签后，过滤步骤会按文库和标签生成交叉表。
+先看实际检测分母，再区分未检出、未检测、质控排除和双细胞排除；
+优先复核是未命中且保留的子集。标签不参与过滤，不能把单标签冲突当作确认误删。
+
 1. Separate antibody counts from RNA. Use HTO features (Hashtag in TALL)
    and only mapped tags for each myeloma pool. Drop zero-total tag rows
    from demultiplexing and restore as Unassigned. HTO-only assay, Seurat
-   5.5.0 CLR normalization and [HTODemux](https://satijalab.org/seurat/reference/htodemux)
+   5.5.0 `NormalizeData(..., normalization.method = "CLR", margin = 1)`
+   (mapped tags in the pool metadata order for the myeloma comparison)
+   and [HTODemux](https://satijalab.org/seurat/reference/htodemux)
    per capture with seed 42 and positive.quantile 0.99. Score Doublet vs
    Singlet; exclude Negative and Unassigned. Same-tag multiplets can look
    like singlets; ambient signal can produce spurious multiple tags.

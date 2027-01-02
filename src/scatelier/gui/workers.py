@@ -149,7 +149,7 @@ class PipelineWorker(QThread):
         def progress_callback(event):
             if event.phase == "start":
                 self.progress_updated.emit(0, event.message)
-                self.log_message.emit(f"[{event.module_id}] Starting...")
+                self.log_message.emit(f"[{event.module_id}] {t('Running')}")
             elif event.phase == "progress":
                 self.progress_updated.emit(event.percent, event.message)
             elif event.phase == "complete":
