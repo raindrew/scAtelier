@@ -3,11 +3,12 @@
 **细胞类型 > 人免疫细胞 · 跨组织图谱复核**。在逐细胞表看髓系复核前标签、
 参考倾向、单核至巨噬位置和支持度。位置接近 0 偏单核、接近 1 偏巨噬，
 不是时间、分化方向或细胞来源。支持度属于参考倾向，不能解释为最终标签正确率。
-只细化此前的 MNP 和 Mono-mac。明确的单核或巨噬标签即使分歧也不翻转；
+状态轴本身只细化此前的 MNP 和 Mono-mac。其后的[跨组织联合复核](ENDPOINT_CONSENSUS.md)
+可能改判有分歧的单核或巨噬标签，或为部分未分配细胞提供暂定标签。
 证据不足或树突证据占优时不报位置。按组织和供体查看分歧，优先对照独立蛋白。
 不适合全组织普查、自动删细胞或临床判断。默认注释方法不变。
 
-**Cell Types > Human immune · Atlas review**. This last step supplements
+**Cell Types > Human immune · Atlas review**. This axis supplements
 [the existing review](IMMUNE_TRANSFER.md); it does not replace the three
 CellTypist references. No new controls, downloads or uploads. Use confirmed
 human immune subsets. A whole-tumor input is a stress test, not intended use.
@@ -17,7 +18,9 @@ human immune subsets. A whole-tumor input is a stress test, not intended use.
 - In `celltypist_evidence.csv`, compare `axis_before` (after earlier review)
   to `cell_type`. `transfer_before` is an earlier baseline. The axis may
   refine **only** MNP and Mono-mac, not flip Monocytes or Macrophages.
-  No cells are filtered. Explicit rare decisions and Unknown are untouched.
+  No cells are filtered. The axis itself leaves rare decisions and Unknown untouched.
+  The subsequent [endpoint review](ENDPOINT_CONSENSUS.md) can change labels:
+  distinguish `consensus` and `recovered` from the axis-only `revised` below.
 - `axis_position`: 0 monocyte-like to 1 macrophage-like, from the relative
   endpoint logits. This is RNA similarity, **not** pseudotime, an ontogeny
   claim or a posterior probability. `axis_program` is the leading unmerged

@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 from scipy.sparse import issparse
 
-from scatelier.engine.shared import annotation_reliability, immune_transfer, myeloid_state, state_mapping
+from scatelier.engine.shared import annotation_reliability, immune_transfer, myeloid_consensus, myeloid_state, state_mapping
 from scatelier.engine.shared.i18n import t
 from scatelier.engine.shared.myeloid import COLUMNS as MYELOID_COLUMNS
 from scatelier.engine.shared.rare_immune import REVIEW_COLUMNS
@@ -23,7 +23,7 @@ EVIDENCE_COLUMNS = ("celltypist_prediction", "celltypist_max_score", "celltypist
                     "celltypist_subtype_score", "celltypist_subtype_prediction",
                     "celltypist_runner_up", "celltypist_score_gap", *REVIEW_COLUMNS, *MYELOID_COLUMNS,
                     *state_mapping.COLUMNS, *immune_transfer.COLUMNS, *myeloid_state.COLUMNS,
-                    *annotation_reliability.COLUMNS)
+                    *annotation_reliability.COLUMNS, *myeloid_consensus.COLUMNS)
 
 
 def missing_models(params):

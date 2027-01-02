@@ -11,7 +11,8 @@ confidence issues without revising calls. Review scores are not accuracy.
 **细胞类型 > 人免疫细胞 · 跨组织图谱复核**：仅用于已确认物种的人免疫细胞。
 不会删除细胞，也不需要另选组织。逐细胞表保留原判、图谱预测及复核理由。
 未知不等于低质量或发现新细胞。[髓系状态复核](MYELOID_STATE.md)新增连续评分，
-只细化混合类。请按样本核对分歧和蛋白证据，不要只用分数决定最终标签。
+只细化混合类。其后的[跨组织联合复核](ENDPOINT_CONSENSUS.md)可能改判单核与巨噬细胞或暂定补注。
+请按样本核对分歧和蛋白证据，不要只用分数决定最终标签。
 在[标签可靠性复核](LABEL_RELIABILITY.md)中查看原因及范围限制，或问助手“哪些注释需要复核？”。
 
 ## Interpretation
@@ -47,9 +48,10 @@ confidence issues without revising calls. Review scores are not accuracy.
   close, weak broad call without accepted fine or strong atlas support.
   These are selective heuristics, not a general novelty detector.
 
-The final [myeloid state review](MYELOID_STATE.md) adds project-fitted
+The [myeloid state review](MYELOID_STATE.md) adds project-fitted
 coefficients, a continuous coordinate and calibrated reference support.
-Compare `axis_before` to `cell_type` to isolate this step. Earlier
+Compare `axis_before` to `cell_type` and inspect `axis_review` to distinguish
+axis refinements from [endpoint switches and provisional calls](ENDPOINT_CONSENSUS.md). Earlier
 `transfer_reason` describes only the preceding lung/marker decision.
 
 ## Historical paired Mac checks (before myeloid state review)

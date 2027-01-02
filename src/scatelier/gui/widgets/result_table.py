@@ -186,9 +186,12 @@ class ResultModel(QAbstractTableModel):
         if key == "gate_contrast" and role == Qt.ToolTipRole:
             return t("Positive: closer to CD163+ CD206+ sorted synovial RNA. Not a protein measurement.")
         if key == "axis_review":
-            return t({"disagreed": "Disagreement: kept", "revised": "Revised",
+            return t({"disagreed": "Disagreement: kept", "revised": "Revised", "consensus": "Cross-tissue revision",
+                      "recovered": "Provisional assignment",
                       "supported": "Supported", "insufficient": "Insufficient evidence",
                       "uncertain": "Inconclusive", "dc_conflict": "DC conflict: kept"}.get(value, value))
+        if key in {"endpoint_mean", "endpoint_min"} and role == Qt.ToolTipRole:
+            return t("Four RNA scores for the proposed change, not accuracy. Compare with the original label.")
         if key == "axis_position" and role == Qt.ToolTipRole:
             return t("0: monocyte-like. 1: macrophage-like. RNA state, not a time course.")
         if key == "axis_support" and role == Qt.ToolTipRole:
@@ -226,6 +229,7 @@ class ResultModel(QAbstractTableModel):
         if role == Qt.DisplayRole and key in {"logfoldchanges", "pvals_adj", "scores", "best_score", "margin", "pass_pct",
                                                "celltypist_confidence", "celltypist_subtype_score", "myeloid_score",
                                                "transfer_score", "transfer_gap", "axis_position", "axis_support",
+                                               "endpoint_mean", "endpoint_min",
                                                "pooled_support", "cohort_spread", "gate_contrast",
                                                "sorted_margin", "atlas_margin", "state_margin", "doublet_coex_pct",
                                                "doublet_refit_min", "doublet_mix_pct", "mt_loss_pct",
@@ -469,7 +473,8 @@ class ResultTable(QTableView):
                            ("cohort_spread", "Tissue sensitivity"), ("gate_contrast", "Sorted RNA contrast"),
                            ("axis_review", "Axis review"), ("axis_before", "Before axis"),
                            ("axis_prediction", "Axis proposal"), ("axis_position", "Mono to macro"),
-                           ("axis_support", "Reference support")]
+                           ("axis_support", "Reference support"), ("endpoint_mean", "Mean support"),
+                           ("endpoint_min", "Lowest support")]
         self._close_model()
         self.empty.setText(t("Cannot read the result table."))
         self.empty.show()

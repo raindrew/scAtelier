@@ -150,7 +150,9 @@ compares DC, mast and plasma cell calls with markers. It can add false positives
 [Atlas review](docs/IMMUNE_TRANSFER.md) is an alternative for confirmed human
 immune samples. It can withhold calls. The experimental [myeloid axis](docs/MYELOID_STATE.md)
 shows monocyte-like to macrophage-like RNA states and flags disagreements.
-It only refines unresolved calls. Support is not final label accuracy.
+The [cross-tissue review](docs/ENDPOINT_CONSENSUS.md) can switch conflicting
+monocyte/macrophage calls or assign provisional labels to some Unknown cells.
+Check both against independent evidence. Support is not final label accuracy.
 [Label review](docs/LABEL_RELIABILITY.md) prioritizes retained calls for inspection
 using cohort sensitivity and sorted synovial RNA. The local assistant explains
 what to check. It does not measure protein or change these labels.

@@ -107,6 +107,18 @@ def verify(record):
                 return False
     endpoints = sum(comp.get(k, 0) for k in review.ENDPOINTS)
     unresolved = sum(comp.get(k, 0) for k in axis.AMBIGUOUS)
+    if "consensus" in info:
+        from . import myeloid_consensus as model
+        check = info["consensus"]
+        if (not isinstance(check, dict) or check.get("version") != model.VERSION
+                or check.get("sha256") != model.SHA256
+                or not all(valid(check.get(k)) for k in (*review.ENDPOINTS, "evaluated", "recovered"))):
+            return False
+        flips = sum(check[k] for k in review.ENDPOINTS)
+        changes = flips + check["recovered"]
+        if (any(check[k] > comp.get(k, 0) for k in review.ENDPOINTS)
+                or changes > revised or not changes <= check["evaluated"] <= changes + min(disagreed, n)):
+            return False
     return (unknown == comp.get("Unknown", 0) and sum(comp.values()) > 0
             and ("sample_review" not in info or _valid_samples(info, sum(comp.values())))
             and gate <= min(paired, disagreed, comp.get("Monocytes", 0))
@@ -186,9 +198,21 @@ def advice(record, tr):
     scope = info["scope"]
     sub = info.get("comparison")
     note = sample_note(info, tr)
-    if not (flagged or missing or conflict or disagreements or small or scope or sub or note):
+    consensus = info.get("consensus", {})
+    mono, macro = (consensus.get(k, 0) for k in review.ENDPOINTS)
+    recovered = consensus.get("recovered", 0)
+    if not (flagged or missing or conflict or disagreements or small or scope or sub or note or mono or macro or recovered):
         return None
     findings, actions = [note] if note else [], []
+    if mono or macro or recovered:
+        findings.append(tr(f"Cross-tissue review changed {mono:,} calls to monocytes and {macro:,} to macrophages.",
+                           f"跨组织复核改判为单核细胞 {mono:,} 个、巨噬细胞 {macro:,} 个。"))
+        if recovered:
+            findings.append(tr(f"Separately, {recovered:,} previously unassigned cells received provisional labels.",
+                               f"另有 {recovered:,} 个原未分配细胞获得暂定标签，请单独复核。"))
+        actions.append(tr("Compare the original calls with matched protein evidence. The RNA models share input; "
+                          "old support scores do not apply to changed calls.",
+                          "请在逐细胞表对照原判和配对蛋白。多个模型共用同一份 RNA，原支持度不适用于改判后的标签。"))
     if note and info["sample_review"]["samples"]:
         actions.append(tr("Compare coverage and RNA depth in Sample review.", "在分样本复核表对照覆盖情况，并检查测序深度。"))
     if sub:

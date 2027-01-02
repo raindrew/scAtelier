@@ -647,6 +647,14 @@ def test_transfer_shows_evidence_without_extra_options(material_window, tmp_path
     assert "实测准确率" in model.index(0, 2).data(Qt.ToolTipRole)
     assert "置信区间" in model.index(0, 3).data(Qt.ToolTipRole)
     assert "蛋白测量" in model.index(0, 4).data(Qt.ToolTipRole)
+    review.write_text("cell_type,axis_review,axis_before,endpoint_mean,endpoint_min\n"
+                      "Monocytes,consensus,Macrophages,0.8,0.61\n"
+                      "Macrophages,recovered,Unknown,0.76,0.42\n")
+    ws.set_results(StepResult.ok(artifacts={"tables": [str(review)]}))
+    model = ws.table.model()
+    assert model.index(0, 1).data() == "跨组织改判"
+    assert model.index(1, 1).data() == "暂定补注"
+    assert "不是准确率" in model.index(1, 4).data(Qt.ToolTipRole)
     samples = review.with_name("sample_review.csv")
     samples.write_text("sample,mixed,gap,cells,structural_pct,monocytes,macrophages,original_error,candidate_error\n"
                        "A,True,True,72,38,8,17,0.13,0.12\n")

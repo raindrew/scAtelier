@@ -26,6 +26,21 @@ def example():
                 composition={"Monocytes": 8, "Macrophages": 6, "MNP": 2, "private": 1, "Unknown": 1})
 
 
+def test_consensus_counts_reconcile_before_advice():
+    from scatelier.engine.shared import myeloid_consensus as model
+
+    record = example()
+    stats = dict(version=model.VERSION, sha256=model.SHA256, evaluated=2, Monocytes=1, Macrophages=0, recovered=0)
+    record["reliability"]["consensus"] = stats
+    assert annotation_advice.verify(record)
+    text = annotation_advice.advice(record, lambda en, zh: zh)
+    assert "跨组织复核改判" in text[0] and "原支持度" in text[2]
+    for key, value in (("evaluated", 0), ("evaluated", 4), ("Monocytes", True),
+                       ("Macrophages", 1), ("sha256", "wrong")):
+        record["reliability"]["consensus"] = {**stats, key: value}
+        assert not annotation_advice.verify(record)
+
+
 def test_paired_reference_pool_only_for_unchanged_matches():
     _, contrast = review.reference()
     panel = pd.DataFrame(np.tile(contrast.clip(min=0), (4, 1)), columns=review.GENES)
