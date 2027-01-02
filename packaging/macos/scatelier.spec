@@ -27,6 +27,7 @@ app_data = [
     (str(SRC / 'scatelier/engine/shared/myeloid_axis_v1.json'), 'scatelier/engine/shared'),
     (str(SRC / 'scatelier/engine/shared/label_reliability_v1.json'), 'scatelier/engine/shared'),
     (str(SRC / 'scatelier/engine/shared/endpoint_consensus_v1.json'), 'scatelier/engine/shared'),
+    (str(SRC / 'scatelier/engine/shared/embedding_atlas_v1.json'), 'scatelier/engine/shared'),
     (str(SRC / 'scatelier/engine/shared/sorted_v1.json'), 'scatelier/engine/shared'),
     (str(ROOT / 'LICENSE'), '.'),
     (str(ROOT / 'THIRD_PARTY_NOTICES.md'), '.'),

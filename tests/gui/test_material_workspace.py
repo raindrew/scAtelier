@@ -632,12 +632,20 @@ def test_transfer_shows_evidence_without_extra_options(material_window, tmp_path
     ws.set_results(StepResult.ok(artifacts={"tables": [str(review)], "transfer_version": "immune-transfer-v1",
                                             "transfer_changed": 0, "axis_version": "myeloid-axis-v1",
                                             "axis_scored": 1, "axis_disagreed": 1, "axis_revised": 0}))
-    assert "分歧保留原判" in ws.result_summary.toPlainText()
+    assert "本步改判 0 个，另有 1 个分歧" in ws.result_summary.toPlainText()
     model = ws.table.model()
     assert model.index(0, 1).data() == "有分歧，保留原判"
     assert model.index(0, 4).data() == "0.7265"
     assert "分化时间" in model.index(0, 4).data(Qt.ToolTipRole)
     assert "不是最终标签" in model.index(0, 5).data(Qt.ToolTipRole)
+    review.write_text("cell_type,deep_fit,deep_review,deep_before,deep_label,deep_similarity\n"
+                      "Monocytes,matched,switch,Macrophages,Monocytes,0.9534\n")
+    ws.set_results(StepResult.ok(artifacts={"tables": [str(review)]}))
+    model = ws.table.model()
+    assert model.headerData(1, Qt.Horizontal, Qt.DisplayRole) == "图谱适用性"
+    assert model.index(0, 2).data() == "跨组织改判"
+    assert model.index(0, 3).data() == "Macrophages"
+    assert "不是准确率" in model.index(0, 5).data(Qt.ToolTipRole)
     review.write_text("cell_type,label_check,pooled_support,cohort_spread,gate_contrast\n"
                       "Monocytes,gate,0.99999,0.18,0.19\n")
     ws.set_results(StepResult.ok(artifacts={"tables": [str(review)]}))
@@ -1071,6 +1079,13 @@ def test_reference_fields_and_download_consent(material_window, monkeypatch, tmp
     assert "Immune_All_High.pkl" in dialogs[0] and "Immune_All_Low.pkl" in dialogs[0]
     assert window._confirm_reference_models([{"method": "score_cluster"}])
     assert len(dialogs) == 1
+    monkeypatch.setenv("SCATELIER_MODELS", str(tmp_path))
+    editor.set_values({"method": "immune_transfer", "deep_reference": True})
+    assert page.get_params()["deep_reference"] is True
+    assert not window._confirm_reference_models(iter([page.get_params()]))
+    assert "SCimilarity" in dialogs[-1] and "125 MB" in dialogs[-1]
+    editor.set_values(params)
+    assert "deep_reference" not in page.get_params()
 
 
 def test_embedding_caption_has_the_measured_denominator(material_window):

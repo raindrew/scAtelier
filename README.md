@@ -153,6 +153,9 @@ shows monocyte-like to macrophage-like RNA states and flags disagreements.
 The [cross-tissue review](docs/ENDPOINT_CONSENSUS.md) can switch conflicting
 monocyte/macrophage calls or assign provisional labels to some Unknown cells.
 Check both against independent evidence. Support is not final label accuracy.
+Optional [SCimilarity review](docs/EMBEDDING_ATLAS.md) maps to a frozen donor
+atlas locally. It is off by default. Inspect coverage, conflicts and provisional
+calls, especially for diseased or fixed tissue. Similarity is not a probability.
 [Label review](docs/LABEL_RELIABILITY.md) prioritizes retained calls for inspection
 using cohort sensitivity and sorted synovial RNA. The local assistant explains
 what to check. It does not measure protein or change these labels.

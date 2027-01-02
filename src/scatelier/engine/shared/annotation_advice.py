@@ -69,6 +69,31 @@ def merge_annotation(record):
     return data
 
 
+def _valid_embedding(fit, composition):
+    from . import embedding_atlas as atlas, scimilarity
+    if (not isinstance(fit, dict) or fit.get("version") != atlas.VERSION or fit.get("sha256") != atlas.SHA256
+            or fit.get("encoder") != scimilarity.ENCODER or fit.get("revision") != scimilarity.REVISION):
+        return False
+    actions = ("agree", "conflict", "switch", "provisional")
+    if not all(valid(fit.get(k)) for k in (*atlas.STATES, *actions, "features", "structural")):
+        return False
+    total = sum(composition.values())
+    detail = fit.get("by_label")
+    if (not isinstance(detail, dict) or set(detail) != set(review.ENDPOINTS)
+            or any(not valid(n) or n > composition.get(k, 0) for k, n in detail.items())):
+        return False
+    others = total - sum(composition.get(k, 0) for k in review.ENDPOINTS)
+    rules = ("min_panel", "min_detected", "min_fraction", "min_similarity", "min_other", "min_gap")
+    return (all(fit.get(k) == getattr(atlas, k.upper()) for k in rules)
+            and fit["features"] <= scimilarity.WIDTH
+            and fit["panel"] == (total if fit["features"] < atlas.MIN_PANEL else 0)
+            and sum(fit[k] for k in atlas.STATES) == total
+            and sum(fit[k] for k in actions) == fit["matched"]
+            and fit["switch"] + fit["provisional"] <= sum(detail.values()) <= fit["matched"]
+            and fit["matched"] - sum(detail.values()) <= others
+            and fit["structural"] <= fit["conflict"])
+
+
 def verify(record):
     info = record.get("reliability")
     comp = record.get("composition")
@@ -107,6 +132,14 @@ def verify(record):
                 return False
     endpoints = sum(comp.get(k, 0) for k in review.ENDPOINTS)
     unresolved = sum(comp.get(k, 0) for k in axis.AMBIGUOUS)
+    switches = provisional = 0
+    if "embedding" in info:
+        if not _valid_embedding(info["embedding"], comp):
+            return False
+        switches = info["embedding"]["switch"]
+        provisional = info["embedding"]["provisional"]
+        if switches + provisional > endpoints:
+            return False
     if "consensus" in info:
         from . import myeloid_consensus as model
         check = info["consensus"]
@@ -117,14 +150,14 @@ def verify(record):
         flips = sum(check[k] for k in review.ENDPOINTS)
         changes = flips + check["recovered"]
         if (any(check[k] > comp.get(k, 0) for k in review.ENDPOINTS)
-                or changes > revised or not changes <= check["evaluated"] <= changes + min(disagreed, n)):
+                or changes > revised or not changes <= check["evaluated"] <= changes + min(disagreed, n + switches)):
             return False
     return (unknown == comp.get("Unknown", 0) and sum(comp.values()) > 0
             and ("sample_review" not in info or _valid_samples(info, sum(comp.values())))
             and gate <= min(paired, disagreed, comp.get("Monocytes", 0))
             and paired <= n and low + shift + gate <= n
-            and n + scope + revised <= min(endpoints, scored)
-            and scored - n - scope - revised <= unresolved
+            and n + scope + revised + switches <= min(endpoints - provisional, scored)
+            and scored - n - scope - revised - switches <= unresolved
             and uncertain + disagreed + revised <= scored
             and scored + conflict + insufficient <= endpoints + unresolved)
 
@@ -201,9 +234,35 @@ def advice(record, tr):
     consensus = info.get("consensus", {})
     mono, macro = (consensus.get(k, 0) for k in review.ENDPOINTS)
     recovered = consensus.get("recovered", 0)
-    if not (flagged or missing or conflict or disagreements or small or scope or sub or note or mono or macro or recovered):
+    fit = info.get("embedding")
+    if not (flagged or missing or conflict or disagreements or small or scope or sub or note or mono or macro or recovered or fit):
         return None
     findings, actions = [note] if note else [], []
+    if fit:
+        total = sum(record["composition"].values())
+        findings.append(tr(
+            f"SCimilarity: {fit['matched']:,}/{total:,} atlas matches; {fit['conflict']:,} conflicts kept, "
+            f"{fit['switch']:,} switches and {fit['provisional']:,} provisional labels.",
+            f"SCimilarity：图谱匹配 {fit['matched']:,}/{total:,}，{fit['conflict']:,} 个分歧保留原判，"
+            f"改判 {fit['switch']:,} 个，暂定补注 {fit['provisional']:,} 个。"))
+        if fit["matched"] * 2 < total:
+            findings.append(tr("Limited fit. Do not generalize from the matched subset.",
+                               "图谱适用性有限，不能从匹配子集推断整体。"))
+        from .embedding_atlas import limited_labels
+        limited = list(limited_labels(fit, record["composition"]))
+        for label, matched, size in limited:
+            zh = "单核细胞" if label == "Monocytes" else "巨噬细胞"
+            findings.append(tr(f"Low atlas coverage among predicted {label}: {matched:,}/{size:,}.",
+                               f"预测为{zh}的细胞中，仅 {matched:,}/{size:,} 个通过图谱适用性检查。"))
+        if limited:
+            actions.append(tr("Check unmatched myeloid calls for granulocyte markers and compare by library. "
+                              "Low coverage alone is not a reason to discard cells.",
+                              "在未匹配的髓系细胞中检查粒细胞标记，分文库对比。不要仅凭图谱覆盖低删除细胞。"))
+        if fit["panel"] or fit["shallow"]:
+            actions.append(tr("Check gene symbols, probe coverage and RNA depth, especially in fixed samples.",
+                              "请核对基因符号、探针覆盖和 RNA 深度，尤其是固定组织。"))
+        actions.append(tr("Inspect competing atlas classes and verify changed calls by sample with matched protein.",
+                          "对照图谱候选与原判，分样本用配对蛋白验证调整后的标签。"))
     if mono or macro or recovered:
         findings.append(tr(f"Cross-tissue review changed {mono:,} calls to monocytes and {macro:,} to macrophages.",
                            f"跨组织复核改判为单核细胞 {mono:,} 个、巨噬细胞 {macro:,} 个。"))

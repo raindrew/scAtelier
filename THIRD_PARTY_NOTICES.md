@@ -72,6 +72,15 @@ coefficients fitted by scAtelier using the [human lung cell atlas](https://doi.o
 It includes neither individual profiles nor pretrained third-party weights.
 Follow the original studies' attribution and data-use terms.
 
+The optional [embedding atlas](docs/EMBEDDING_ATLAS.md) uses the
+[SCimilarity architecture](https://doi.org/10.1038/s41586-024-08411-y)
+and the separately obtained [SAIL expanded model](https://huggingface.co/sail-mskcc/scimilarity_expanded_model)
+(Hussen Mohammed Ibrahim, SAIL, MSKCC; model card: Apache-2.0). This is
+not the original Genentech checkpoint. scAtelier implements inference and
+mapping independently. The repository includes only aggregate reference
+centers computed by scAtelier from the four studies credited in the guide.
+Original model and dataset terms apply separately.
+
 The [retained-label audit](docs/LABEL_RELIABILITY.md) uses aggregate
 coefficients fitted by scAtelier against [Cheng et al., GSE154763](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE154763)
 and a paired RNA contrast from [sorted synovial macrophages, GSE246421](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE246421)

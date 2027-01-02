@@ -117,3 +117,23 @@ def test_audit_uses_all_references_but_only_scored_positions_for_auc(tmp_path):
             check["compare"](file, truth)
     metrics = check["calibration"](np.zeros((3, 2)), np.array([1, 1, 0]), pd.Series(["a", "a", "b"]), 1)
     assert metrics == {"ece": 0., "brier": .5}
+
+
+def test_audit_distinguishes_axis_from_atlas_and_rejects_unmatched_revisions(tmp_path):
+    check = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check_myeloid_state.py"))
+    file, truth = tmp_path / "deep.csv", tmp_path / "target.csv"
+    evidence = ("cell_id,axis_before,axis_position,axis_review,cell_type,deep_before,deep_label,"
+                "deep_fit,deep_review,deep_similarity,deep_other,deep_gap,deep_genes,deep_fraction\n"
+                "01,Unknown,,,Monocytes,Unknown,Monocytes,matched,provisional,.97,.94,.04,500,.89\n"
+                "02,Macrophages,.17,disagreed,Monocytes,Macrophages,Monocytes,matched,switch,.98,.95,.05,700,.99\n"
+                "03,MNP,.92,revised,Macrophages,Macrophages,,shallow,,,,,97,.77\n")
+    truth.write_text("cell_id,target\n01,Monocytes\n02,Macrophages\n03,Macrophages\n")
+    file.write_text(evidence)
+    report = check["compare"](file, truth)
+    assert report["revised"] == report["atlas_gained"] == report["atlas_lost"] == 1
+    assert report["classes"]["Monocytes"]["after"] == 1
+    for old, new in [("matched", "distant"), (".94", ".92"), ("500", "399"), ("switch", "conflict"),
+                     ("deep_label", "missing"), (".89", ".62"), ("shallow", "matched")]:
+        file.write_text(evidence.replace(old, new))
+        with pytest.raises(ValueError):
+            check["compare"](file, truth)

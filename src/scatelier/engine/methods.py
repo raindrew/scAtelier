@@ -457,6 +457,27 @@ def render_methods(snapshot, installed, *, lang):
                     if verify(ann):
                         audit = ann["reliability"]
                         fingerprint(audit["version"], audit["sha256"])
+                        if fit := audit.get("embedding"):
+                            fingerprint(fit["version"], fit["sha256"])
+                            matched, switched, added = nums(fit, "matched", "switch", "provisional")
+                            if fit["matched"] + fit["distant"] + fit["ambiguous"]:
+                                fingerprint("SCimilarity SAIL", fit["encoder"])
+                                lines.append(tr(
+                                    "SAIL extended SCimilarity (Heimberg et al., doi:10.1038/s41586-024-08411-y) "
+                                    "mapped log1p CP10K profiles to donor centroids (>=10,000 panel genes, >=400 "
+                                    "detected, >=70% RNA retained, cosine >=0.93, class gap >=0.015, second donor "
+                                    f">=0.90 above competing classes). {matched} matched; after the axis step, "
+                                    f"{switched} myeloid switches and {added} provisional assignments with RNA support. "
+                                    "Conflicting marker programs and incomplete panels can prevent revisions. "
+                                    "Similarity does not estimate label accuracy.",
+                                    "使用 SAIL 扩展版 SCimilarity（Heimberg 等，doi:10.1038/s41586-024-08411-y），"
+                                    "将 log1p CP10K 映射到供体参考中心（面板至少 10000 个基因，检出至少 400 个，"
+                                    "保留至少 70% RNA，余弦相似度至少 0.93，类别差至少 0.015，另一供体至少 0.90 且高于竞争类别）。"
+                                    f"匹配 {matched} 个，状态轴复核后，结合 RNA 证据改判髓系 {switched} 个，暂定补注 {added} 个。"
+                                    "标记冲突或探针覆盖不足时可能保留原判，相似度不代表准确率。"))
+                            else:
+                                lines.append(tr("SCimilarity skipped: insufficient coverage.",
+                                                "覆盖不足，未执行 SCimilarity 推理。"))
                         if check := audit.get("consensus"):
                             fingerprint(check["version"], check["sha256"])
                             mono, macro, recovered = nums(check, "Monocytes", "Macrophages", "recovered")

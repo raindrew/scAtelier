@@ -534,13 +534,21 @@ class AnalysisWorkspace(QWidget):
             lines.insert(1, t("Atlas review: {changed:,} updated. Scores refer to the original models.").format(
                 changed=info["transfer_changed"]))
             if info.get("axis_version") == "myeloid-axis-v1" and info.get("axis_scored"):
-                lines.insert(2, t("Myeloid axis: {n:,} scored, {changed:,} revised, {kept:,} disagreements kept.").format(
+                lines.insert(2, t("Myeloid axis: {n:,} scored, {changed:,} revised, {kept:,} disagreements at this step.").format(
                     n=info["axis_scored"], changed=info["axis_revised"], kept=info["axis_disagreed"]))
             if "reliability" in info:
                 from scatelier.engine.shared.annotation_advice import merge_annotation, verify
                 info = merge_annotation({"artifacts": artifacts, "metrics": metrics})
                 if verify(info):
                     audit = info["reliability"]
+                    if fit := audit.get("embedding"):
+                        from scatelier.engine.shared.embedding_atlas import limited_labels
+                        for name, matched, size in limited_labels(fit, info["composition"]):
+                            lines.insert(1, t("Low atlas coverage: {label} {n:,}/{total:,}.").format(
+                                label=t(name), n=matched, total=size))
+                        lines.insert(1, t("SCimilarity: {n:,} matched, {other:,} not used. {k:,} revised, {r:,} provisional.").format(
+                            n=fit["matched"], other=sum(fit[key] for key in ("panel", "shallow", "distant", "ambiguous")),
+                            k=fit["switch"], r=fit["provisional"]))
                     flagged = sum(audit[k] for k in ("gate", "shift", "low"))
                     samples = audit.get("sample_review", {})
                     if samples.get("mixed") or samples.get("gaps"):

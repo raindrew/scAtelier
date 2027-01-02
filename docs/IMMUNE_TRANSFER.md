@@ -12,6 +12,7 @@ confidence issues without revising calls. Review scores are not accuracy.
 不会删除细胞，也不需要另选组织。逐细胞表保留原判、图谱预测及复核理由。
 未知不等于低质量或发现新细胞。[髓系状态复核](MYELOID_STATE.md)新增连续评分，
 只细化混合类。其后的[跨组织联合复核](ENDPOINT_CONSENSUS.md)可能改判单核与巨噬细胞或暂定补注。
+还可选用 [SCimilarity](EMBEDDING_ATLAS.md) 在本机独立核对图谱适用性。默认关闭。
 请按样本核对分歧和蛋白证据，不要只用分数决定最终标签。
 在[标签可靠性复核](LABEL_RELIABILITY.md)中查看原因及范围限制，或问助手“哪些注释需要复核？”。
 
@@ -53,6 +54,10 @@ coefficients, a continuous coordinate and calibrated reference support.
 Compare `axis_before` to `cell_type` and inspect `axis_review` to distinguish
 axis refinements from [endpoint switches and provisional calls](ENDPOINT_CONSENSUS.md). Earlier
 `transfer_reason` describes only the preceding lung/marker decision.
+
+The optional [SCimilarity step](EMBEDDING_ATLAS.md) runs last. Its fit
+assessment is independent of the current annotation, but uses the same RNA.
+Inspect `deep_before`, `deep_fit` and `deep_review` separately from the axis.
 
 ## Historical paired Mac checks (before myeloid state review)
 

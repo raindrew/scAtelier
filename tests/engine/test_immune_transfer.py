@@ -129,7 +129,26 @@ def test_pinned_reference_is_opt_in_and_reversible(example, monkeypatch, tmp_pat
     assert restored.obs.axis_review.tolist() == a.obs.axis_review.tolist()
     assert not step.run(restored, dict(params, cluster_key="axis_before"), str(tmp_path)).success
     assert not step.run(restored, dict(params, cluster_key="transfer_before"), str(tmp_path)).success
+    from scatelier.engine.shared import annotation_advice, embedding_atlas, scimilarity
+    monkeypatch.setattr(scimilarity, "gene_order", lambda: a.var_names)
+    monkeypatch.setattr(scimilarity, "_layers", lambda: pytest.fail("Panel cannot support inference"))
+    fit = step.run(restored, dict(params, deep_reference=True), str(tmp_path / "deep"))
+    assert fit.success and annotation_advice.verify(fit.artifacts)
+    summary = fit.artifacts["reliability"]["embedding"]
+    assert summary["panel"] == a.n_obs and summary["matched"] == 0
+    assert restored.obs.cell_type.tolist() == a.obs.cell_type.tolist()
+    assert restored.obs.deep_fit.eq("panel").all()
+    snapshot["step_results"][step.module_id]["artifacts"] = fit.artifacts
+    assert "未执行 SCimilarity" in render_methods(snapshot, {}, lang="zh")
+    assert not step.run(restored, dict(params, cluster_key="deep_label"), str(tmp_path)).success
+    summary["matched"] = 1
+    assert not annotation_advice.verify(fit.artifacts)
+    summary["matched"] = 0
+    summary["by_label"]["Monocytes"] = 1
+    assert not annotation_advice.verify(fit.artifacts)
+    summary["by_label"]["Monocytes"] = 0
     assert step.run(restored, {"method": "pbmc_reference"}, str(tmp_path / "plain")).success
+    assert set(embedding_atlas.COLUMNS).isdisjoint(restored.obs)
     assert set(transfer.COLUMNS).isdisjoint(restored.obs)
     assert set(myeloid_state.COLUMNS).isdisjoint(restored.obs)
     assert "label_check" not in restored.obs and "pooled_support" not in restored.obs
