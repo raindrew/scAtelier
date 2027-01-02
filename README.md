@@ -1,61 +1,31 @@
 # scAtelier
 
-[简体中文](docs/README.zh-CN.md) · [Quick start](#try-it-on-your-mac) · [Benchmarks](docs/BENCHMARK.md) · [Methods](docs/FEATURES.md) · [Contribute](CONTRIBUTING.md)
+[简体中文](docs/README.zh-CN.md) · [Download v0.3.0-beta](https://github.com/raindrew/scAtelier/archive/refs/tags/v0.3.0-beta.zip) · [Installation](docs/INSTALL.md) · [Benchmarks](docs/BENCHMARK.md) · [Release notes](docs/RELEASE_NOTES.md)
 
-Explore single-cell RNA-seq data on your Mac. Start with a 10x matrix or H5AD,
-check which cells were filtered out, search for a gene on the UMAP and compare
-candidate cell types with their markers. Save a branch to try different settings
-without losing your original analysis.
+**Single-cell RNA-seq on your Mac, from a count matrix to a cell-by-cell review.**
+Open a 10x matrix or H5AD, see which cells QC would remove, search for a gene
+on the UMAP, and compare proposed labels with marker expression. Save a project
+branch before trying a different analysis.
 
-**Apple Silicon · English and 简体中文 · research beta from source.**
-Built with PySide6, Scanpy and AnnData. No account needed for local analysis.
-Not for clinical use. See [Pillow guidance for earlier tags and privacy notes](SECURITY.md).
+Apple Silicon · Native Python 3.13 · English and 简体中文 · Source-only research beta.
+Local analysis needs no account or API key. Not for clinical use.
 
-![The scAtelier desktop showing MS4A1 expression in a synthetic UMAP](docs/workspace-demo.png)
+![MS4A1 search in the English desktop: one highlighted cluster and two grey clusters](docs/workspace-demo.png)
 
-*The demo uses simulated counts with planted marker patterns. It illustrates
-the interface, not biological accuracy.*
+*The built-in demo highlights 240 of 720 simulated cells. The pattern is planted, not a measure of accuracy.*
+
+**New in [v0.3.0-beta](docs/RELEASE_NOTES.md):** review which populations may be lost
+during filtering, check conflicting immune labels across cells and samples,
+and see when the experimental atlas review leaves a cell unassigned.
+[Methods and limitations](docs/FEATURES.md) · [Privacy and older installations](SECURITY.md)
 
 ## Try it on your Mac
 
-1. Install native [Python 3.13 for macOS](https://www.python.org/downloads/macos/) on an Apple Silicon Mac. Allow 4 GB free space and about 660 MB of downloads.
-2. Choose **Code → Download ZIP**, extract the trusted source and move it to a folder you plan to keep. Double-click **`scatelier.command`**.
-3. In Terminal, type **y** to confirm installation. You can then opt into a desktop shortcut and a local demo. Press Return to decline any prompt.
+1. Install [Python 3.13 for Apple Silicon](https://www.python.org/downloads/macos/). Allow 4 GB free space and about 660 MB of downloads.
+2. Extract the [versioned source ZIP](https://github.com/raindrew/scAtelier/archive/refs/tags/v0.3.0-beta.zip) into a folder you will keep. Verify the source, then double-click **`scatelier.command`**.
+3. Type **y** and press Return to install. The desktop shortcut and the local demo are optional. Use the new folder, not a shortcut to an older release.
 
-The helper builds a separate environment under `~/Library/Application Support/scAtelier`.
-It does not replace system Python. An interrupted setup can be retried by double-clicking
-again; the previous working environment is kept. The shortcut needs the original folder.
-This is a script, not a signed Mac app. If macOS blocks it, verify the source and review
-the steps below. Do not disable system protections.
-
-<details>
-<summary>Manual setup or troubleshooting</summary>
-
-Open Terminal in the folder containing `pyproject.toml`. This alternative uses a separate `.venv`:
-
-```bash
-python3.13 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade "pip>=26.2"
-python -m pip install -c packaging/macos/requirements.txt ".[full]"
-python -m pip check
-scatelier demo "$HOME/scatelier-demo"
-scatelier studio "$HOME/scatelier-demo"
-```
-
-Installation needs internet access and may compile dependencies. If a compiler
-is missing, install Apple's Command Line Tools with `xcode-select --install`,
-then repeat the install step. The constraints are for the tested Mac and Python
-combination. Intel Macs and other macOS versions are not certified.
-
-Allow about 660 MB of downloads on a fresh Mac. If a download times out,
-keep the virtual environment and retry the install with
-`python -m pip install --timeout 120 --retries 5 -c packaging/macos/requirements.txt ".[full]"`.
-Run `python -m pip check` before continuing. See [known dependency risks](SECURITY.md).
-
-For subsequent manual launches use `.venv/bin/scatelier studio`.
-
-</details>
+This is a script, not a signed app. [Manual installation, upgrades and troubleshooting](docs/INSTALL.md).
 
 ## Explore the demo
 
@@ -75,6 +45,9 @@ shows the recorded counts. Expand **Analysis history** for steps and output path
 **AI Assistant is experimental.** A model can select the wrong records or
 misinterpret them. [Local calculation checks and model evaluations](docs/RESEARCH_EVIDENCE.md)
 are separate. Neither tested model met both quality targets.
+
+<details>
+<summary>Local explanations, external models and data sharing</summary>
 
 Open **AI Assistant → Explain result** on an analysis page, or ask “Explain the QC results”.
 This reads the recorded outcome locally, without an API key or a new analysis.
@@ -104,6 +77,8 @@ reference coverage and exact matches, not validated accuracy.
 Review any proposed steps and settings before confirming.
 [Assistant workflow](docs/ASSISTANT_RELIABILITY.md) · [Privacy](SECURITY.md)
 
+</details>
+
 ## What we tested
 
 The desktop uses `adaptive` QC. Use `strict_adaptive` only to replay the older
@@ -120,7 +95,7 @@ MS4A1 positivity is not a B-cell label. In a separate eight-donor
 comparison, adaptive QC improved accuracy among retained labeled cells but reduced
 correct calls per original labeled cell. [Reproduce the workflow and see the trade-offs](docs/BENCHMARK.md).
 
-On `main`, each new step saves its analysis environment alongside its parameters.
+Each new step saves its analysis environment alongside its parameters.
 The results ZIP includes these records in `parameters.json` when parameters are
 enabled. Old projects cannot recover missing versions retroactively.
 

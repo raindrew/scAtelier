@@ -18,6 +18,24 @@ The underlying data are not relicensed under the software license.
 and [scds/cxds](https://github.com/kostkalab/scds) inform the rank-comparison
 and co-expression ideas. Neither package is bundled or executed here.
 
+### Fitted references in the source
+
+- The [cross-tissue endpoint comparison](docs/ENDPOINT_CONSENSUS.md#fitting)
+  fits separate coefficients to GEO studies GSE234918, GSE154763,
+  GSE131907 and GSE303868. The linked record identifies the source labels,
+  protein proxies, sample IDs and transformations. These are development
+  inputs, not independent tests of the resulting fit.
+- The [granulocyte supplement](docs/LOW_RNA.md#development--训练数据)
+  fits detection coefficients from the [colorectal](https://doi.org/10.1186/s12943-025-02430-7),
+  [blood](https://doi.org/10.1038/s41591-020-0944-y) and
+  [liver](https://doi.org/10.1038/s41467-026-71537-2) studies via CELLxGENE,
+  plus [GSM5676979](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSM5676979)
+  as an enrichment proxy. See the linked record for dataset versions,
+  selection, weighting and thinning. No raw donor-level records are included.
+- Cite the originating studies, resources and algorithms used in your run.
+  These project fits are distinct from separately downloaded weights.
+  Study-specific terms still apply to the underlying data.
+
 ## Installed Backends
 
 | Component | Actual use | Official source |
@@ -109,7 +127,7 @@ references remain in `docs/OPEN_SOURCE_BENCHMARK.md`.
 The repository's LICENSE does not relicense installed dependencies. Preserve
 their original notices and comply with their individual licenses when packaging
 or redistributing them, including Qt/WebEngine/Plotly and downloaded models.
-No signed app or public release is produced in this pass.
+The v0.3.0-beta prerelease distributes source only, not a bundled application.
 
 `docs/THIRD_PARTY_INVENTORY.json` records the installed runtime dependency closure,
 including optional `full` dependencies and a separate inventory of external R

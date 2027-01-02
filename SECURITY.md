@@ -88,7 +88,9 @@ Current source requires Pillow >=13.1.0. The Apple Silicon installer pins
 [13.1.0](https://pypi.org/project/pillow/13.1.0/), identified by the
 [Pillow maintainers](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9)
 as the fix for [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9).
-The temporary source-beta exception has been removed. All current checks use
+At the v0.3.0-beta review, the GitHub database listed versions through 13.0.0
+as affected but left the patched field empty. The fix version above comes
+from the upstream maintainer advisory. The temporary source-beta exception has been removed. All current checks use
 the strict dependency audit, with no separate GitHub credential.
 
 The published v0.1.0-beta and v0.2.0-beta sources and existing installations
@@ -99,7 +101,7 @@ install the updated source in a fresh directory and check the environment with
 `python -c "import PIL; print(PIL.__version__)"` using the application Python.
 Rerunning an old installer can restore its vulnerable pin.
 
-**中文：** 当前源码将 Pillow 升至 13.1.0，移除限时豁免。已发布的两个测试版及旧环境
+**中文：** 当前源码将 Pillow 升至 13.1.0，移除限时豁免。修复版依据维护者公告，复查时 GitHub 汇总页的修复字段仍为空。v0.1 与 v0.2 测试版及旧环境
 不会自动修复，旧安装脚本仍可能装回受影响的 13.0.0。请在新目录安装更新后的源码，
 并用应用环境中的 Python 核对版本。只使用可信的图片、插件、模型和项目。
 请勿在公开反馈中附上密钥、原始数据、项目目录或未脱敏的日志。

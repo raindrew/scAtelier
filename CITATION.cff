@@ -2,7 +2,9 @@ cff-version: 1.2.0
 message: "Please cite scAtelier, identify the commit or tag, and cite the methods and reference resources used in your analysis."
 title: scAtelier
 type: software
-version: 0.2.0b1
+version: 0.3.0b1
+repository-code: https://github.com/raindrew/scAtelier
+url: https://github.com/raindrew/scAtelier/releases/tag/v0.3.0-beta
 authors:
   - name: scAtelier Contributors
 license: MIT

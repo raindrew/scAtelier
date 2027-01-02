@@ -1,39 +1,26 @@
 # scAtelier 中文入门
 
-[English](../README.md) · [真实数据基准](BENCHMARK.md) · [功能与验证范围](FEATURES.md) · [已知限制](../CHANGELOG.md) · [参与开发](../CONTRIBUTING.md)
+[English](../README.md) · [下载 v0.3.0-beta](https://github.com/raindrew/scAtelier/archive/refs/tags/v0.3.0-beta.zip) · [安装指南](INSTALL.md#中文) · [真实数据基准](BENCHMARK.md) · [版本说明](RELEASE_NOTES.md)
 
-scAtelier 是面向 Mac 的单细胞 RNA 测序分析桌面软件。你可以从 10x 或 H5AD 数据开始做质控、聚类、标记基因分析和细胞注释，也可以在同一张图上搜索基因，复核自动注释。界面和页内指南支持简体中文和英语。
+**在 Mac 上分析单细胞 RNA 测序数据，从导入矩阵到逐个细胞核对注释。**
+导入 10x 矩阵或 H5AD，查看质控会排除哪些细胞，在 UMAP 上搜索基因，对照标记基因检查候选标签。
+尝试不同参数前，可以先创建分析分支，保留原有结果。
 
-**Apple Silicon Mac 科研源码测试版。** 本地分析无需账号，不用于临床决策。请先阅读[旧版本的 Pillow 风险和隐私说明](../SECURITY.md)。
+Apple Silicon · 原生 Python 3.13 · 中英双语 · 仅提供科研测试版源码。本地分析无需账号或 API 密钥，不用于临床决策。
 
-![在模拟项目中搜索 MS4A1，表达细胞高亮，其他细胞显示为灰色](workspace-demo.png)
+![中文界面搜索 MS4A1：一个细胞群高亮，其余两群为灰色](workspace-demo.zh-CN.png)
+
+*内置演示中，720 个模拟细胞有 240 个高亮。表达模式为预设，不能用来衡量注释准确率。*
+
+**[v0.3.0-beta 更新](RELEASE_NOTES.md)：** 复核过滤可能损失的细胞群，按细胞和样本检查免疫细胞注释冲突，并了解实验性图谱复核为何暂缓判定某些细胞。[方法和适用范围](FEATURES.md) · [隐私与旧版升级](../SECURITY.md)
 
 ## 安装与第一次运行
 
-1. 在 M 系列 Mac 上安装[原生 Python 3.13](https://www.python.org/downloads/macos/)，预留至少 4 GB 空间，首次约下载 660 MB。
-2. 选择 **Code → Download ZIP**，核实来源后解压，移到准备长期保留的位置，双击 **`scatelier.command`**。
-3. 在终端输入 **y** 并回车确认安装。之后可选择创建桌面入口、打开模拟项目。直接回车表示拒绝当前选项。
+1. 在 M 系列 Mac 安装[原生 Python 3.13](https://www.python.org/downloads/macos/)，预留至少 4 GB 空间，首次约下载 660 MB。
+2. 下载[这个版本的源码 ZIP](https://github.com/raindrew/scAtelier/archive/refs/tags/v0.3.0-beta.zip)，核实来源后解压到准备长期保留的位置。双击 **`scatelier.command`**。
+3. 在终端输入 **y** 并回车确认安装。可选择创建桌面入口、打开模拟项目。升级后请从新文件夹启动，旧快捷方式不会自动更新。
 
-助手只在当前用户的 `~/Library/Application Support/scAtelier` 下创建分析环境，不改系统 Python。失败后重新双击即可重试，旧环境会保留。桌面入口依赖原源码目录，请勿移动或删除它。此入口是脚本，不是签名应用；若被 macOS 拦截，先核实来源并查看下方手动步骤，不要关闭系统保护。
-
-<details>
-<summary>手动安装（使用独立的 .venv 环境）</summary>
-
-下载并解压源码，或克隆仓库。在“终端”输入 `cd` 和一个空格，把含有 `pyproject.toml` 的文件夹拖入终端并回车。逐行运行：
-
-```bash
-python3.13 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade "pip>=26.2"
-python -m pip install -c packaging/macos/requirements.txt ".[full]"
-python -m pip check
-scatelier demo "$HOME/scatelier-demo"
-scatelier studio "$HOME/scatelier-demo"
-```
-
-手动安装后，下次在源码目录运行 `.venv/bin/scatelier studio` 即可。依赖检查通过不代表没有安全风险。
-
-</details>
+这是启动脚本，不是签名应用。[手动安装、升级和常见问题](INSTALL.md#中文)。
 
 ## 试用演示项目
 
@@ -41,12 +28,15 @@ scatelier studio "$HOME/scatelier-demo"
 2. 进入 **聚类与降维**（Cluster & Embed），在顶部搜索 `MS4A1`，再试 `CD3D` 和 `LYZ`。切换基因时，应看到高亮的细胞群随之变化。
 3. 打开 **寻找标记基因** 和 **细胞注释**，对照多个标记基因检查候选标签。单个基因表达不能独立证明细胞类型。
 
-演示从 720 个模拟细胞开始，表达模式是预设的。演示不执行双细胞去除和批次校正。它只用来熟悉操作，不能衡量真实数据的注释准确率。
+演示不执行双细胞去除和批次校正。
 
 分析自己的数据时，**下一步** 只切换页面，不自动执行分析。质控和双细胞检测只做标记，**细胞过滤** 才会排除细胞。首页显示实际保留和排除数量，展开 **分析记录** 可查看步骤和输出位置。
 
 **AI 助手是实验性功能。** 模型可能选错记录或误读结果。
 [本地计算与模型质量分别验收](RESEARCH_EVIDENCE.md)，两家受测模型均未同时达到两项质量目标。
+
+<details>
+<summary>本地解读、外部模型和数据分享</summary>
 
 在分析页打开 **AI 助手 → 解读结果**，或直接问“如何解读质控结果？”。
 解读在本机读取运行记录，无需 API 密钥，也不重新运行分析。
@@ -68,6 +58,8 @@ scatelier studio "$HOME/scatelier-demo"
 - **需要执行**：例如“运行质控，固定最少 180 个基因”。先核对计划和参数，确认后才会运行。取消不会修改项目。
 - **查看能力**：输入“你能做什么”。连接测试不验证科研判断，还需核对原始结果。详见[助手工作方式](ASSISTANT_RELIABILITY.md)和[隐私说明](../SECURITY.md)。
 
+</details>
+
 ## 真实数据表现
 
 桌面默认使用自适应质控（`adaptive`）。复现历史结果时，才选择严格自适应（`strict_adaptive`）。
@@ -81,9 +73,12 @@ scatelier studio "$HOME/scatelier-demo"
 
 这些 M 系列 Mac 对照验证的是可复现性，不是注释准确率。MS4A1 阳性不等于 B 细胞。另一次 8 位供体对照发现，自适应质控提高了留存细胞的注释准确率，但也会过滤掉更多原本可正确注释的细胞。详见[基准、复现步骤和适用边界](BENCHMARK.md)。
 
-`main` 分支会在新步骤中记录执行环境和分析参数。勾选参数导出后，可在结果 ZIP 的 `parameters.json` 中查阅。旧项目未记录的环境不会用当前版本倒填。
+每个新步骤会记录执行环境和分析参数。勾选参数导出后，可在结果 ZIP 的 `parameters.json` 中查阅。旧项目未记录的环境不会用当前版本倒填。
 
 ## 项目与参考注释
+
+<details>
+<summary>项目检查点、参考图谱及复核方法</summary>
 
 也可将一个项目文件夹或其中的 `project.scatelier` 拖入窗口。在系统目录对话框中输入路径后，先按回车进入目录，再选择。内存分析的每个分支通常保留最新和过滤前的检查点；旧运行记录中的中间检查点可能已清理。比较不同参数前，先创建分支以保留当前状态。
 
@@ -104,6 +99,8 @@ scatelier studio "$HOME/scatelier-demo"
 本地助手会说明分歧和验证建议，不自动改判。分选参考不等于当前样本的蛋白实测值。
 [分样本复核](SAMPLE_REVIEW.md)提示可能混入的非免疫细胞；有参考标签时按样本核对支持度与一致率，
 供体充足时比较不同评分方法的误差。只复核，不替换预测。
+
+</details>
 
 <details>
 <summary>Linux 测试环境</summary>
