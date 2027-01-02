@@ -249,12 +249,20 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "pbmc_reference": {"en": "Human PBMC · CellTypist", "zh": "人外周血（PBMC）· CellTypist"},
     "rare_immune": {"en": "Human immune · Rare review", "zh": "人免疫细胞 · 稀有类型复核"},
     "immune_transfer": {"en": "Human immune · Atlas review", "zh": "人免疫细胞 · 跨组织图谱复核"},
-    "Experimental, human immune cells only. Lung and multi-tissue references review labels. Uncertain states keep their labels; some cells remain Unknown.": {
-        "zh": "实验性，仅适用于人免疫细胞。结合肺图谱和多组织参考复核。状态不明确时保留原判，部分细胞可能未分配。"},
+    "Experimental, human immune cells only. Lung atlas and cross-tissue review can revise labels or provisionally label some Unknown cells.": {
+        "zh": "实验性，仅适用于人免疫细胞。肺图谱与跨组织参考可复核并调整标签，或为部分未分配细胞提供暂定标签。"},
     "Myeloid axis skipped: fewer than 90% of reference genes matched.": {"zh": "参考基因匹配不足 90%，已跳过髓系状态评估。"},
     "Myeloid axis: {n:,} scored, {changed:,} revised, {kept:,} disagreements kept.": {
         "zh": "髓系状态：评估 {n:,} 个，改判 {changed:,} 个，另有 {kept:,} 个分歧保留原判。"},
     "Axis review": {"zh": "髓系复核"},
+    "Cross-tissue revision": {"zh": "跨组织改判"},
+    "Provisional assignment": {"zh": "暂定补注"},
+    "Cross-tissue changes skipped: incomplete immune or structural panels.": {
+        "zh": "免疫或结构标记覆盖不全，已跳过跨组织改判与补注。"},
+    "Mean support": {"zh": "跨组织平均支持度"},
+    "Lowest support": {"zh": "跨组织最低支持度"},
+    "Four RNA scores for the proposed change, not accuracy. Compare with the original label.": {
+        "zh": "四组 RNA 参考对改判建议的支持度，不是准确率。请对照原判。"},
     "Review priority": {"zh": "优先复核原因"},
     "Tissue-sensitive": {"zh": "对参考组织敏感"},
     "Sorted contrast": {"zh": "分选对照分歧"},

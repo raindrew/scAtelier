@@ -134,6 +134,7 @@ def test_pinned_reference_is_opt_in_and_reversible(example, monkeypatch, tmp_pat
     assert set(myeloid_state.COLUMNS).isdisjoint(restored.obs)
     assert "label_check" not in restored.obs and "pooled_support" not in restored.obs
     assert "structural_signal" not in restored.obs
+    assert "endpoint_mean" not in restored.obs and "endpoint_min" not in restored.obs
     assert "transfer_model" not in restored.uns["scatelier_annotation"]
 
 

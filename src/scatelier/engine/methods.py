@@ -457,6 +457,20 @@ def render_methods(snapshot, installed, *, lang):
                     if verify(ann):
                         audit = ann["reliability"]
                         fingerprint(audit["version"], audit["sha256"])
+                        if check := audit.get("consensus"):
+                            fingerprint(check["version"], check["sha256"])
+                            mono, macro, recovered = nums(check, "Monocytes", "Macrophages", "recovered")
+                            lines.append(tr(
+                                "Endpoint-consensus-v1 checked conflicts and unassigned candidates using four "
+                                "separate RNA fits (at least 15 genes detected, mean support >=0.65, minimum "
+                                ">=0.40, corroborating subtype or atlas prediction). Revisions above include "
+                                f"{mono} to monocytes and {macro} to macrophages, plus {recovered} provisional "
+                                "assignments from Unknown (broad score >=0.10 and <0.50, axis support >=0.60 "
+                                "and >=3 votes). Old support was cleared.",
+                                "跨组织模型 endpoint-consensus-v1 用四组独立拟合的 RNA 参考核对分歧和未分配候选"
+                                "（至少检出 15 个基因，平均支持度至少 0.65，最低至少 0.40，且亚型或图谱预测支持）。"
+                                f"上述调整含改判为单核细胞 {mono} 个、巨噬细胞 {macro} 个，另补注 {recovered} 个"
+                                "未分配细胞（大类分数至少 0.10 且低于 0.50，状态支持度至少 0.60 且至少 3 票）。原支持度不再沿用。"))
                         count, paired, gate, low, shift = nums(audit, "assessed", "paired", "gate", "low", "shift")
                         lines.append(tr(
                             f"Label agreement was estimated for {count} retained monocyte/macrophage calls using "
@@ -465,7 +479,7 @@ def render_methods(snapshot, installed, *, lang):
                             f"{gate} sorted contrasts, {low} low support, {shift} tissue-sensitive. "
                             f"Support withheld for {audit['scope']:,} weak or conflicting immune profiles. "
                             "For matching broad calls, pooled support averaged the two logits. "
-                            "No labels were changed. These are not matched protein measurements or measured accuracy.",
+                            "This support audit did not change labels. It does not measure protein or accuracy.",
                             f"对 {count} 个保留的单核或巨噬标签估计参考一致性，逐一留出六个癌种评估敏感度。"
                             f"其中 {paired} 个可对照 CD163/CD206 分选的滑膜 RNA（GSE246421）。优先复核："
                             f"分选对照分歧 {gate} 个、低支持 {low} 个、对组织敏感 {shift} 个。"

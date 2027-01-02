@@ -64,6 +64,13 @@
       "references": ["https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE246421", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE154763", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE234918", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE192935", "https://doi.org/10.1126/science.abl4896"]
     },
     {
+      "id": "endpoint_consensus_v1",
+      "status": "documented_reference",
+      "paths": ["src/scatelier/engine/shared/myeloid_consensus.py", "src/scatelier/engine/shared/endpoint_consensus_v1.json", "scripts/fit_myeloid_consensus.py", "docs/ENDPOINT_CONSENSUS.md"],
+      "origin": "Four project-fitted logistic coefficient vectors and aggregate class counts from public development panels. No expression matrices or cell identifiers. Source labels and cohort overlap are described in ENDPOINT_CONSENSUS.md.",
+      "references": ["https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE234918", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE154763", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE131907", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE303868"]
+    },
+    {
       "id": "sorted_v1",
       "status": "documented_reference",
       "paths": ["src/scatelier/engine/shared/sorted_v1.json", "scripts/fit_sorted_reference.py", "docs/CROSS_CHECKS.md"],

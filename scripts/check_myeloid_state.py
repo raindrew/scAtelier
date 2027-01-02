@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
+from scatelier.engine.shared.myeloid_consensus import MIN_MEAN, MIN_SINGLE
 from scatelier.engine.shared.myeloid_state import AMBIGUOUS
 
 ENDPOINTS = ("Monocytes", "Macrophages")
@@ -29,12 +30,24 @@ def compare(evidence, reference):
         raise ValueError("Expected reference endpoints, other or unlabeled.")
     before, after = rows.axis_before, rows.cell_type
     changed = before.ne(after)
+    consensus = rows.axis_review.eq("consensus")
+    recovered = rows.axis_review.eq("recovered")
+    refinement = rows.axis_review.eq("revised")
     if (before.str.strip().eq("").any() or after.str.strip().eq("").any()
-            or not changed.equals(rows.axis_review.eq("revised"))
-            or not before[changed].isin(AMBIGUOUS).all() or not after[changed].isin(ENDPOINTS).all()):
+            or not changed.equals(refinement | consensus | recovered) or not before[consensus].isin(ENDPOINTS).all()
+            or not before[recovered].eq("Unknown").all()
+            or not before[refinement].isin(AMBIGUOUS).all() or not after[changed].isin(ENDPOINTS).all()):
         raise ValueError("Unexpected label transition.")
+    adjudicated = consensus | recovered
+    if adjudicated.any():
+        details = load(evidence, ["endpoint_mean", "endpoint_min", "axis_prediction"]).loc[adjudicated]
+        mean = pd.to_numeric(details.endpoint_mean)
+        weakest = pd.to_numeric(details.endpoint_min)
+        if (not details.axis_prediction.equals(after[adjudicated]) or not mean.between(MIN_MEAN, 1).all()
+                or not weakest.between(MIN_SINGLE, mean).all()):
+            raise ValueError("Invalid endpoint change evidence.")
     pos = pd.to_numeric(rows.axis_position, errors="raise")
-    scored = rows.axis_review.isin(["supported", "revised", "uncertain", "disagreed"])
+    scored = rows.axis_review.isin(["supported", "revised", "uncertain", "disagreed", "consensus", "recovered"])
     if (not scored.equals(pos.notna()) or not pos[scored].between(0, 1).all()
             or not rows.axis_review[~scored].isin(["", "insufficient", "dc_conflict"]).all()):
         raise ValueError("Invalid or missing position.")
@@ -43,6 +56,12 @@ def compare(evidence, reference):
     if y[eligible].nunique() == 2:
         auc = float(roc_auc_score(y[eligible].eq("Macrophages"), pos[eligible]))
     report = {"cells": len(y), "revised": int(changed.sum()), "scored": int(scored.sum()),
+              "consensus": int(consensus.sum()),
+              "recovered": int(recovered.sum()),
+              "recovered_matches": int((recovered & after.eq(y)).sum()),
+              "recovered_mismatches": int((recovered & y.ne("unlabeled") & after.ne(y)).sum()),
+              "corrected": int((consensus & after.eq(y)).sum()),
+              "lost": int((consensus & before.eq(y)).sum()),
               "disagreed": int(rows.axis_review.eq("disagreed").sum()),
               "auc_cells": int(eligible.sum()), "conditional_auc": auc, "classes": {}}
     for label in ENDPOINTS:
