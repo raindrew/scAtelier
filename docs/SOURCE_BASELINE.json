@@ -341,7 +341,7 @@
     "tests/engine/test_label_agreement.py": "7920c7cbd2352556a72e6c7bab2870feb4ad5be5c787eea7b7e88779cd0b89e7",
     "tests/engine/test_lineage_context.py": "1053f67d52e867774e347edbaeaa2519fed4ce0e5e177f8fc35823cb704adfed",
     "tests/engine/test_lineage_qc.py": "ad11ce01d9b5b537d87b6082d509c0632811e049c363e3a66b0cfdd67e4efb18",
-    "tests/engine/test_lineage_scope.py": "9c81edc4afbd79926648c38345079331a05b4a38cec919fe1379c197a2854ce9",
+    "tests/engine/test_lineage_scope.py": "041577481ef87c1509535fd372d72c019c62c39d9ceb466a7ecb4f3767b20ce8",
     "tests/engine/test_mac_setup.py": "faf6bde910deb58a5b6cdbb664225d456ef5319b2bd438a221be967fa4eacd07",
     "tests/engine/test_marker_provenance.py": "1af65061035ba91d2b5c1028b235291dcbec3aae0d824f4edcaebfa56a24a046",
     "tests/engine/test_module_smoke.py": "3e29d7997ffb8dc77eddd88d251ba19fece79755227054e4e7bec646ffd1737d",

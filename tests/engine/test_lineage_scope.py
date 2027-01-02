@@ -4,7 +4,7 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.sparse import csr_matrix
+from scipy.sparse import csr_matrix, issparse
 
 from scatelier.engine.shared import assay_panels as assay, immune_transfer as transfer, lineage_scope as scope
 
@@ -104,9 +104,15 @@ def test_original_feature_sets_survive_outer_join_subset_and_reload(tmp_path, sp
         assert set(part.var_names) == ({"X", "Y"} if original is a else {"X", "Y", "W"})
         # Dense outer joins can promote float32 in AnnData. Extraction must
         # preserve the joined dtype and recover the exact original values.
-        expected = original[part.obs_names, part.var_names].to_df()
-        assert part.X.dtype == data.X.dtype and np.can_cast(expected.values.dtype, data.X.dtype, casting="safe")
-        pd.testing.assert_frame_equal(part.to_df(), expected.astype(data.X.dtype), check_exact=True)
+        assert part.obs_names.equals(data.obs_names[rows])
+        assert part.var_names.equals(data.var_names[panel])
+        expected = original[part.obs_names, part.var_names].X
+        assert part.X.dtype == data.X.dtype and np.can_cast(expected.dtype, data.X.dtype, casting="safe")
+        assert issparse(part.X) == issparse(expected) == sparse
+        if sparse:
+            assert (part.X != expected).nnz == 0
+        else:
+            np.testing.assert_array_equal(part.X, expected.astype(data.X.dtype), strict=True)
     bad = data.copy()
     bad.obs[assay.KEY] = -1
     with pytest.raises(ValueError):
