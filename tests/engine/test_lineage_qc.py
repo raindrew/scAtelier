@@ -42,6 +42,14 @@ def capture():
     return data
 
 
+def test_mt_signal_uses_within_library_and_excludes_tiny_groups():
+    table = pd.DataFrame(dict(rna_proxy=["A", "B", "C"], cells=[100, 100, 6],
+                              adaptive_mt_only=[25, 18, 5], mt_loss_pct=[25., 18., 83.3],
+                              library_mt_loss_pct=[23., 4., 4.]))
+    assert qc.loss_signal(table) == dict(proxy="B", cells=100, flagged=18, library_pct=4.)
+    assert not qc.loss_signal(table.drop(index=1))
+
+
 def test_same_capture_loss_and_quality_gates_do_not_rescue_at_qc(capture):
     o = capture.obs
     before = o.copy()

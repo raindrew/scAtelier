@@ -352,6 +352,13 @@ class S10Annotation(BaseModule):
 
         if progress:
             progress.step_start(100, f"Annotating via {method}...")
+            if reference or params.get("graph_reference"):
+                from scatelier.engine.shared import scimilarity
+                from scatelier.engine.shared.reference_labels import missing_models
+                if missing_models(params) or (deep and scimilarity.missing()):
+                    progress.step_progress(0, t("Downloading reference models. The first run may take several minutes."))
+                elif reference:
+                    progress.step_progress(5, t("Checking reference models and scoring cells..."))
 
         # ---- Select marker dictionary ----
         if marker_set == "custom":
@@ -462,7 +469,7 @@ class S10Annotation(BaseModule):
             }
 
         if progress:
-            progress.step_progress(60, "Applying labels...")
+            progress.step_progress(60, t("Applying labels..."))
 
         review = {}
         if adata.uns.get("scatelier_filter", {}).get("boundary_retained"):
@@ -477,6 +484,11 @@ class S10Annotation(BaseModule):
             if rare:
                 conflicts = int(adata.obs["rare_rule"].eq("monocyte").sum())
                 rules = adata.uns["scatelier_annotation"]["rare_review"]
+                if rules.get("granulocyte_scope"):
+                    review["granulocyte_scope"] = rules["granulocyte_scope"]
+                    review["granulocyte_updates"] = int(adata.obs.rare_rule.str.startswith("granulocyte").sum())
+                    if rules["granulocyte_scope"] != "supported":
+                        warnings.append(t("Granulocyte review skipped. Confirm human species and check assay coverage before interpreting monocytes."))
                 if transfer:
                     reasons = adata.obs.transfer_reason
                     rejected = int(reasons.isin(immune_transfer.REJECT).sum())

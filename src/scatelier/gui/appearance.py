@@ -231,10 +231,11 @@ QTabWidget::pane { border: none; border-top: 1px solid #e2e6ec; background: whit
 QTabBar::tab { background: #f1f4f7; color: #41566d; padding: 7px 12px; border-radius: 14px; margin-left: 3px; }
 QTabBar#map_modes::tab { padding: 6px 9px; min-height: 18px; font-weight: 600; }
 QTabBar::tab:selected { background: #e3efff; color: #084d9c; font-weight: 600; }
-QScrollBar:vertical { background: transparent; width: 7px; border: none; }
+QScrollBar:vertical { background: transparent; width: 10px; border: none; }
 QScrollBar::handle:vertical { background: #acbbcc; border-radius: 3px; min-height: 28px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-QScrollBar:horizontal { background: transparent; height: 7px; border: none; }
+QScrollBar:horizontal { background: transparent; height: 10px; border: none; }
+QScrollBar::handle:hover { background: #77889d; }
 QScrollBar::handle:horizontal { background: #c1c8d2; border-radius: 3px; min-width: 28px; }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 QToolTip { color: #20242b; background: #ffffff; border: 1px solid #ccd3dc; padding: 5px; }

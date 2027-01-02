@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QStandardPaths, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox
 
 from scatelier.engine.context import AnalysisContext
 from scatelier.gui.main_window import MainWindow
@@ -168,21 +168,27 @@ def test_create_and_open_home_actions_restore_project(tmp_path, monkeypatch):
     app = QApplication.instance() or QApplication([])
     window = MainWindow()
     folder = tmp_path / "PBMC"
-    folder.mkdir()
-    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *args: str(folder))
-    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.No)
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *args: str(tmp_path))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args: ("", False))
     window._on_new_project()
-    assert not list(folder.iterdir()) and window.context is None
-    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.Yes)
+    assert not folder.exists() and window.context is None
+    (tmp_path / "occupied").mkdir()
+    (tmp_path / "occupied" / "project.scatelier").write_text("untouched")
+    names = iter(["../escape", "occupied", "PBMC"])
+    messages = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: messages.append(args[-1]))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args: (next(names), True))
     window.show()
     QTest.mouseClick(window._pages["home"]._new_project_btn, Qt.LeftButton)
     app.processEvents()
     assert window._context.project_name == "PBMC"
+    assert len(messages) == 2 and (tmp_path / "occupied" / "project.scatelier").read_text() == "untouched"
     assert (folder / "project.scatelier").is_file()
     assert (folder / "outputs").is_dir()
     window._context.plugin_data["test_note"] = "saved"
     window._on_save_project()
     window._context = None
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *args: str(folder))
     QTest.mouseClick(window._pages["home"]._open_project_btn, Qt.LeftButton)
     app.processEvents()
     assert window._context.plugin_data["test_note"] == "saved"

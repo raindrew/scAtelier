@@ -77,7 +77,7 @@ class S03DoubletDetection(BaseModule):
         confirmed = np.zeros(adata.n_obs, dtype=bool)
         mix_rank = np.full(adata.n_obs, np.nan)
         mixed = np.zeros(adata.n_obs, dtype=bool)
-        additional = np.zeros(adata.n_obs, dtype=bool)
+        coex_calls = np.zeros(adata.n_obs, dtype=bool)
         candidates = np.zeros(adata.n_obs, dtype=bool)
         priority = np.zeros(adata.n_obs, dtype=bool)
         rescued = np.zeros(adata.n_obs, dtype=bool)
@@ -86,11 +86,13 @@ class S03DoubletDetection(BaseModule):
         cross_tested = np.zeros(adata.n_obs, dtype=bool)
         predictions = np.zeros(adata.n_obs, dtype=bool)
         statuses = np.full(adata.n_obs, "not_tested", dtype=object)
-        qc_candidates = adata.obs["qc_pass"].fillna(False).to_numpy(dtype=bool) if "qc_pass" in adata.obs else np.ones(adata.n_obs, dtype=bool)
+        if "qc_pass" in adata.obs and not adata.obs.qc_pass.isin([True, False]).all():
+            return StepResult.fail([t("QC decisions are incomplete. Run Quality Control again before filtering.")])
+        qc_candidates = adata.obs["qc_pass"].to_numpy(dtype=bool) if "qc_pass" in adata.obs else np.ones(adata.n_obs, dtype=bool)
         from scatelier.engine.shared.stable_review import review_mask, MAX_QUERIES
         from scatelier.engine.shared.lineage_qc import lineage_mask
         review = review_mask(adata, batch_key)
-        additional = lineage_mask(adata, batch_key)
+        lineage_queries = lineage_mask(adata, batch_key)
         pair_max = np.full(adata.n_obs, np.nan)
         statuses[~qc_candidates] = "qc_excluded"
         warnings, rows = [], []
@@ -100,7 +102,7 @@ class S03DoubletDetection(BaseModule):
             progress.step_start(len(samples), "Detecting doublets per capture library...")
         for i, sample in enumerate(samples):
             indices = np.flatnonzero((batches == sample) & qc_candidates)
-            query = np.flatnonzero((batches == sample) & (review | additional))
+            query = np.flatnonzero((batches == sample) & (review | lineage_queries))
             if query.size > MAX_QUERIES:
                 query = np.flatnonzero((batches == sample) & review)
             n_cells = len(indices)
@@ -211,7 +213,7 @@ class S03DoubletDetection(BaseModule):
                                         extra, flagged = coexpression.corroborate(
                                             pct, dscores, simulated, cross, simulated_rank[indices],
                                             predictions[indices], recovery, joint, fraction, auc)
-                                        coex[indices], additional[indices] = pct, extra
+                                        coex[indices], coex_calls[indices] = pct, extra
                                         recovery |= extra
                                         joint &= ~extra
                                         weak |= flagged
@@ -318,11 +320,11 @@ class S03DoubletDetection(BaseModule):
         calls[statuses != "tested"] = pd.NA
         adata.obs["doublet_score"] = scores
         adata.obs.drop(columns=["qc_pair_max"], errors="ignore", inplace=True)
-        if review.any() or additional.any():
+        if review.any() or lineage_queries.any():
             adata.obs["qc_pair_max"] = pair_max
         adata.obs["doublet_sim_pct"] = simulated_rank
         adata.obs["doublet_coex_pct"] = coex
-        adata.obs["doublet_coex_call"] = pd.array(additional, dtype="boolean", copy=True)
+        adata.obs["doublet_coex_call"] = pd.array(coex_calls, dtype="boolean", copy=True)
         adata.obs.loc[~np.isfinite(coex), "doublet_coex_call"] = pd.NA
         adata.obs["doublet_refit_min"] = refit
         adata.obs["doublet_refit_call"] = pd.array(confirmed, dtype="boolean", copy=True)
@@ -383,7 +385,7 @@ class S03DoubletDetection(BaseModule):
                       "stable_pair_scored": int(np.isfinite(pair_max).sum()),
                       "priority_candidates": int(priority.sum()), "low_coverage_libraries": low_coverage,
                       "coex_version": coexpression.VERSION, "coex_cells": int(np.isfinite(coex).sum()),
-                      "coex_recovered": int(additional.sum()),
+                      "coex_recovered": int(adata.obs["doublet_coex_call"].sum()),
                       "refit_version": "refit-v1", "refit_cells": int(np.isfinite(refit).sum()),
                       "refit_recovered": int(confirmed.sum()),
                       "mix_version": profile_mixture.VERSION, "mix_cells": int(np.isfinite(mix_rank).sum()),

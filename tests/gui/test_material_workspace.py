@@ -187,7 +187,9 @@ def test_project_controls_reflect_actual_input_and_batch(material_window):
     button = window._progress_panel._run_btn
     assert button.text() == i18n.t("Skip correction")
     fields = window._pages["s07_batch"]._param_editor._widgets
+    assert fields["batch_enabled"].parentWidget().isHidden()
     fields["batch_key"].setCurrentIndex(fields["batch_key"].findData("library"))
+    assert not fields["batch_enabled"].parentWidget().isHidden()
     assert button.text() == i18n.t("Run Analysis")
     fields["batch_enabled"].setChecked(False)
     assert button.text() == i18n.t("Skip correction")
@@ -223,6 +225,35 @@ def test_thresholds_and_filter_decisions_are_readable(material_window):
                                             "untested_qc": 1113}))
     assert "1,113" in ws.result_summary.toPlainText()
     assert ws.table.model().index(0, 3).data() == "qc_excluded"
+
+
+def test_tag_audit_and_stop_state_are_visible(material_window, monkeypatch):
+    from pathlib import Path
+    from scatelier.gui.widgets.analysis_workspace import _analysis_notes
+    monkeypatch.setattr(i18n, "_current_language", "zh")
+    path = Path(material_window.context.output_dir) / "doublet_tag_audit.csv"
+    path.write_text("sample,tag,cells,tested,excluded_qc,excluded_doublets,retained\nA,doublet,15,13,2,3,10\n")
+    ws = material_window._pages["s04_filter"]._workspace
+    ws.set_results(StepResult.ok(artifacts={
+        "tables": [str(path)], "doublet_tag_counts": {"doublet": {"cells": 15, "retained": 10}}}))
+    assert "10/15" in ws.result_summary.toPlainText()
+    assert ws.table.model().index(0, 1).data() == "双细胞标签"
+    assert ws.table.model().index(0, 3).data(Qt.ToolTipRole) == "13"
+    notes = _analysis_notes("s02_qc", {"qc_method": "adaptive", "qc_mt_upper": 6.03,
+                            "qc_loss_signal": dict(proxy="NK Cells", cells=120, flagged=15, library_pct=3.)})
+    assert "硬上限" in " ".join(notes) and "15/120" in notes[0]
+    panel = material_window._progress_panel
+    panel.set_running(True)
+    panel.set_progress(0, i18n.t("Downloading reference models. The first run may take several minutes."))
+    assert panel._progress_bar.maximum() == 0
+    panel.set_stopping("stopping")
+    panel.set_progress(75, "late update")
+    assert panel._status_label.text() == "stopping" and not panel._stop_btn.isEnabled()
+    panel.set_cancelled()
+    assert panel._progress_bar.maximum() == 100
+    panel.set_running(True)
+    panel.set_progress(25, "new run")
+    assert panel._status_label.text() == "new run"
 
 
 def test_graph_review_reopens_with_applied_counts_only(material_window, monkeypatch):

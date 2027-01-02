@@ -83,8 +83,8 @@ class ResultModel(QAbstractTableModel):
             return t({"supported": "Tag + RNA", "rna_only": "RNA only", "tag_conflict": "Doublet tag",
                       "discordant": "No consensus", "limited": "Insufficient evidence",
                       "not_scored": "Not scored", "pair_risk": "Pair score high"}.get(value, value))
-        if key == "hash_tag":
-            return t({"unavailable": "Not available", "negative": "Negative tag",
+        if key in {"hash_tag", "tag"}:
+            return t({"unavailable": "Not available", "unassigned": "Not available", "negative": "Negative tag",
                       "singlet": "Singlet tag", "doublet": "Doublet tag"}.get(value, value))
         if key == "pair_max" and role == Qt.ToolTipRole:
             return t("Highest of three pair scores. Not a probability or a Scrublet call.")
@@ -173,7 +173,7 @@ class ResultModel(QAbstractTableModel):
             if self.rows[index.row()].get("gap") == "True":
                 reasons.append(t("Support gap"))
             return " / ".join(reasons)
-        if key in {"original_error", "candidate_error", "tested"} and role == Qt.ToolTipRole:
+        if key in {"original_error", "candidate_error", "tested"} and role == Qt.ToolTipRole and "tag" not in self.rows[index.row()]:
             return t("Held-out donor comparisons only. Lower Brier error is better. Predictions unchanged.")
         if key == "structural_pct" and role == Qt.ToolTipRole:
             return t("Dominant epithelial, stromal or vascular RNA. Does not prove cell identity.")
@@ -247,6 +247,8 @@ class ResultModel(QAbstractTableModel):
             return t("Blood state mapping")
         if key == "rare_rule" and value == "sorted:DC2":
             return t("Sorted reference")
+        if key == "rare_rule" and value in ("granulocyte", "granulocyte_reference"):
+            return t("Low-RNA reference" if value == "granulocyte_reference" else "Granulocyte evidence")
         if key == "rare_rule" and value == "monocyte":
             return t("DC / monocyte conflict")
         if key == "rare_rule" and value.startswith("tissue:"):
@@ -367,7 +369,7 @@ class ResultTable(QTableView):
             allowed = {"doublet_candidates.csv": "Review candidates"}
         elif module == "s04_filter":
             files = artifacts.get("tables") or []
-            allowed = {"cell_filter_decisions.csv": "Filter decisions"}
+            allowed = {"cell_filter_decisions.csv": "Filter decisions", "doublet_tag_audit.csv": "HTO cross-check"}
         elif module == "s09_markers":
             files = [artifacts.get("marker_csv")]
             allowed = {"all_markers.csv": "Markers"}
@@ -424,6 +426,13 @@ class ResultTable(QTableView):
                       ("boundary_retained", "Borderline kept"),
                       ("low_rna_kept", "Low RNA kept"), ("mt_candidates", "MT candidates"),
                       ("mt_kept", "MT review kept"), ("above_mt_limit", "Above MT cap")]
+        elif filename == "doublet_tag_audit.csv":
+            fields = [("sample", "Sample"), ("tag", "Hash tag"), ("cells", "Cells"), ("tested", "Tested"),
+                      ("untested", "Untested"), ("predicted", "RNA calls"), ("not_called", "Tested, no call"),
+                      ("excluded_qc", "QC exclusions"), ("excluded_doublets", "Doublet exclusions"),
+                      ("retained", "Retained"), ("retained_predicted", "Called, retained"),
+                      ("retained_not_called", "No call, retained"), ("retained_priority", "Of these, priority"),
+                      ("retained_untested", "Untested, retained")]
         elif filename == "cell_filter_decisions.csv":
             fields = [("cell_id", "Cell ID"), ("retained", "Retained"), ("reason", "Reason"),
                       ("doublet_status", "Doublet status"), ("boundary_score", "Retest score"),
@@ -532,7 +541,7 @@ class ResultTable(QTableView):
         self.empty.setText(t("No cells in this score range."))
         self.empty.setVisible(not model.rows)
         fit = detail or filename in {"sample_review.csv", "subtype_pairs.csv", "qc_reference_retention.csv", "doublet_candidates.csv",
-                                     "cell_filter_decisions.csv", "stable_review.csv", "stable_composition.csv",
+                                     "cell_filter_decisions.csv", "doublet_tag_audit.csv", "stable_review.csv", "stable_composition.csv",
                                      "partition_review.csv", "qc_lineage_retention.csv"}
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents if fit else QHeaderView.Stretch)
         if not detail:

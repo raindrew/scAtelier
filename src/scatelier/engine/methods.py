@@ -272,6 +272,10 @@ def render_methods(snapshot, installed, *, lang):
             extra = _number(filt.get("excluded_candidates"))
             lines.append(tr(f"The doublet exclusion total includes {extra} additional review candidates removed by choice.",
                             f"双细胞排除数中包含按用户选择移除的 {extra} 个额外复核候选。"))
+        if _record(filt.get("doublet_tag_counts")):
+            lines.append(tr(
+                "HTO classifications were compared with RNA calls and actual exclusions by library after filtering, not used for selection. Check tag demultiplexing and CLR margin separately.",
+                "过滤后按文库对照 HTO 标签、RNA 判定与实际排除记录，标签不参与筛选。请另行核对解复用方法及 CLR 归一化方向。"))
         if filt.get("remove_mt_genes") is True:
             lines.append(tr("Mitochondrial genes were excluded.", "去除了线粒体基因。"))
         lines.append(tr(f"After excluding {low} cells by QC and {doublets} additional predicted doublets, {n} cells and {g} genes remained (minimum cells per gene: {minimum}).",
@@ -286,7 +290,11 @@ def render_methods(snapshot, installed, *, lang):
     cycle = result("s06_cell_cycle")
     if cycle:
         if "Unknown" not in _record(cycle.get("phase_counts")) and cycle.get("phase_counts"):
-            lines.append(tr("S and G2/M scores were computed.", "计算了 S 期和 G2/M 期评分。"))
+            if cycle.get("scoring_dtype") == "float64":
+                lines.append(tr("Scanpy scored S and G2/M on a double-precision expression matrix (seed 0).",
+                                "Scanpy 在双精度表达矩阵上计算 S 期和 G2/M 期评分（种子 0）。"))
+            else:
+                lines.append(tr("S and G2/M scores were computed.", "计算了 S 期和 G2/M 期评分。"))
         keys = cycle.get("regressed")
         if isinstance(keys, list) and keys:
             terms = ", ".join(_choice(k, ("pct_counts_mt", "S_score", "G2M_score")) for k in keys)
@@ -563,6 +571,14 @@ def render_methods(snapshot, installed, *, lang):
             lines.append(tr(
                 f"After independent broad and fine predictions, per-cell marker rules ({rule}, log1p CP10K) reassigned {changed} cells. Labels were retained for {conflicts} DC/monocyte conflicts. Subtypes were withheld on changed calls. Scores describe original predictions only. See reference_model.json for gene panels and disabled rules.",
                 f"两套模型分别预测大类与亚型后，用逐细胞标记规则（{rule}，log1p CP10K）调整 {changed} 个细胞。另有 {conflicts} 个 DC 与单核证据冲突，保留原标签。变更后不沿用原亚型，分数仅代表原始预测。标记集和未启用的规则见 reference_model.json。"))
+            if ann.get("granulocyte_scope") == "supported":
+                revised = _number(ann.get("granulocyte_updates"))
+                lines.append(tr(
+                    f"Granulocyte review (receptor programs and granulocyte-reference-v1 where covered) revised {revised} named phagocyte calls. These checks reuse the same RNA.",
+                    f"粒细胞复核（受体表达及检测覆盖允许时的 granulocyte-reference-v1）调整 {revised} 个已有吞噬细胞标签。各项复核使用同一份 RNA。"))
+            elif ann.get("granulocyte_scope") in ("unconfirmed_species", "limited_panel"):
+                lines.append(tr("Granulocyte review was skipped due to species or panel limitations.",
+                                "受物种信息或检测面板限制，未执行粒细胞复核。"))
             if ann.get("state_version") == "state-map-v1":
                 added = _number(ann.get("state_updates"))
                 counts = _record(ann.get("state_counts"))

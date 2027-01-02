@@ -71,9 +71,18 @@ class S06CellCycle(BaseModule):
             progress.step_start(100, "Cell cycle scoring...")
 
         if cc_ok:
-            sc.tl.score_genes_cell_cycle(
-                adata, s_genes=s_present, g2m_genes=g2m_present, use_raw=False, random_state=0
+            # Float32 reductions can change control-gene bins across Scanpy
+            # versions. Score in isolation without promoting the stored layers.
+            scoring = anndata.AnnData(
+                X=adata.X.astype("float64", copy=False),
+                obs=adata.obs.iloc[:, :0].copy(), var=adata.var.iloc[:, :0].copy(),
             )
+            sc.tl.score_genes_cell_cycle(
+                scoring, s_genes=s_present, g2m_genes=g2m_present, random_state=0
+            )
+            for key in ("S_score", "G2M_score", "phase"):
+                adata.obs[key] = scoring.obs[key]
+            del scoring
             phase_counts = {str(k): int(v) for k, v in adata.obs["phase"].value_counts().items()}
         else:
             phase_counts = {"Unknown": adata.n_obs}
@@ -128,6 +137,7 @@ class S06CellCycle(BaseModule):
             messages=[summary] if cc_ok else [],
             artifacts={
                 "phase_counts": phase_counts,
+                "scoring_dtype": "float64" if cc_ok else None,
                 "figures": figures,
                 "regressed": regress_keys,
                 "s_genes_found": len(s_present),

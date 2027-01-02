@@ -107,6 +107,44 @@ def plan_warnings(data, module, params):
     return issues
 
 
+def selection_notes(info):
+    """Use the saved pre-filter denominators, never infer them from survivors."""
+    from .i18n import t
+
+    notes = []
+    loss = info.get("qc_loss_signal")
+    if (isinstance(loss, dict) and isinstance(loss.get("proxy"), str)
+            and type(loss.get("flagged")) is int and type(loss.get("cells")) is int
+            and 0 <= loss["flagged"] <= loss["cells"] and loss["cells"]
+            and type(loss.get("library_pct")) in (int, float) and 0 <= loss["library_pct"] <= 100):
+        proxy = t(loss["proxy"])
+        n, total, rate = loss["flagged"], loss["cells"], loss["library_pct"]
+        notes.append(_tr(
+            f"Adaptive MT% alone flagged {n:,}/{total:,} with the {proxy} RNA signal vs {rate:.1f}% in that library. "
+            "Not cell labels. Compare fixed limits on a branch.",
+            f"仅自适应 MT% 额外标记了 {n:,}/{total:,} 个带有{proxy}信号的细胞，同文库为 {rate:.1f}%。"
+            "RNA 信号不等于类型真值，建议在分支中对照固定阈值。"))
+    counts = info.get("doublet_tag_counts")
+    if not isinstance(counts, dict):
+        return notes
+    for tag, metric in (("doublet", "retained"), ("singlet", "excluded_doublets")):
+        group = counts.get(tag)
+        if not isinstance(group, dict):
+            continue
+        n, total = group.get(metric), group.get("cells")
+        if type(n) is not int or type(total) is not int or not 0 <= n <= total or not total:
+            continue
+        if tag == "doublet":
+            notes.append(_tr(f"HTO doublets retained: {n:,}/{total:,}.", f"HTO 双标签仍保留 {n:,}/{total:,} 个。"))
+        else:
+            notes.append(_tr(f"HTO singlets removed by doublet filtering: {n:,}/{total:,}.",
+                             f"双细胞过滤排除的 HTO 单标签：{n:,}/{total:,} 个。"))
+    if counts:
+        notes.append(_tr("Tags are a cross-check, not ground truth. Review by library and CLR margin.",
+                         "样本标签仅供交叉核对，不是真值。请按文库和 CLR 归一化方向复核。"))
+    return notes
+
+
 def review_project(context, *, design_notes=None):
     """Read only current-step evidence; prior successes can survive failed retries."""
     from .result_insights import result_available
@@ -179,6 +217,8 @@ def review_project(context, *, design_notes=None):
             if qc.get("qc_retention_gap_pp") is None:
                 notes.append(_tr("Type-specific loss cannot be inferred from surviving cells. Check independent labels before QC.",
                                  "不能从留存细胞反推各类型损失，请用质控前的独立标签核对。"))
+    notes.extend(selection_notes(qc))
+    notes.extend(selection_notes(filt))
     if "n_after" in filt:
         left = int(filt["n_after"])
         notes.append(_tr(f"Filter retained {left:,} cells. Check the exclusion log.", f"过滤实际保留 {left:,} 个细胞，可核对逐细胞排除记录。"))

@@ -80,6 +80,8 @@ class ProgressPanel(GlassSurface):
         )
 
     def reset(self):
+        self._stopping = False
+        self._progress_bar.setRange(0, 100)
         self._run_btn.setEnabled(True)
         self._stop_btn.setEnabled(False)
         self._stop_btn.hide()
@@ -88,11 +90,23 @@ class ProgressPanel(GlassSurface):
         self._status_label.setText(t("Ready"))
 
     def set_progress(self, percent: int, message: str = ""):
+        if getattr(self, "_stopping", False):
+            return
+        downloading = message == t("Downloading reference models. The first run may take several minutes.")
+        self._progress_bar.setRange(0, 0 if downloading else 100)
         self._progress_bar.setValue(percent)
         if message:
             self._status_label.setText(message)
 
+    def set_stopping(self, message: str):
+        self._stopping = True
+        self._stop_btn.setEnabled(False)
+        self._messages.setCurrentWidget(self._status_label)
+        self._status_label.setText(message)
+
     def set_running(self, running: bool, message: str = ""):
+        self._stopping = False
+        self._progress_bar.setRange(0, 100)
         self._run_btn.setEnabled(not running)
         self._stop_btn.setEnabled(running)
         self._stop_btn.setVisible(running)
@@ -103,6 +117,7 @@ class ProgressPanel(GlassSurface):
             self._status_label.setText(message)
 
     def set_complete(self, message: str = "Complete"):
+        self._progress_bar.setRange(0, 100)
         self._run_btn.setEnabled(True)
         self._stop_btn.setEnabled(False)
         self._stop_btn.setVisible(False)
@@ -111,6 +126,7 @@ class ProgressPanel(GlassSurface):
         self._status_label.setText(message)
 
     def set_warning(self, message: str = "Complete with warnings"):
+        self._progress_bar.setRange(0, 100)
         self._run_btn.setEnabled(True)
         self._stop_btn.setEnabled(False)
         self._stop_btn.setVisible(False)
@@ -119,6 +135,7 @@ class ProgressPanel(GlassSurface):
         self._status_label.setText(message)
 
     def set_failed(self, message: str = "Failed"):
+        self._progress_bar.setRange(0, 100)
         self._run_btn.setEnabled(True)
         self._stop_btn.setEnabled(False)
         self._stop_btn.setVisible(False)
@@ -127,6 +144,7 @@ class ProgressPanel(GlassSurface):
         self._status_label.setText(message)
 
     def set_cancelled(self, message: str = "Cancelled"):
+        self._progress_bar.setRange(0, 100)
         self._run_btn.setEnabled(True)
         self._stop_btn.setEnabled(False)
         self._stop_btn.setVisible(False)

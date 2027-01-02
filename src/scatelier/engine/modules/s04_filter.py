@@ -55,17 +55,19 @@ class S04FilterCells(BaseModule):
         if mode not in {"qc_recommendations", "manual"}:
             return StepResult.fail([f"Unknown filtering method: {mode}"])
         warnings = []
+        metrics = ("n_genes_by_counts", "total_counts", "pct_counts_mt")
+        if any(k not in adata.obs or not pd.api.types.is_numeric_dtype(adata.obs[k]) for k in metrics):
+            return StepResult.fail([t("QC metrics are incomplete. Run Quality Control before filtering cells.")])
         mt_available = adata.uns.get("scatelier_qc", {}).get("mt_available", True)
         manual_limits = {}
         if progress:
             progress.step_start(100, "Applying reviewed cell filters...")
         if mode == "qc_recommendations" and "qc_pass" in adata.obs:
+            if ("qc_reason" not in adata.obs or not adata.obs.qc_pass.isin([True, False]).all()):
+                return StepResult.fail([t("QC decisions are incomplete. Run Quality Control again before filtering.")])
             keep = adata.obs["qc_pass"].fillna(False).to_numpy(dtype=bool, copy=True)
             reasons = adata.obs["qc_reason"].astype("string").fillna("").astype(str).to_numpy(dtype=object, copy=True)
         else:
-            required = {"n_genes_by_counts", "total_counts", "pct_counts_mt"}
-            if not required.issubset(adata.obs):
-                return StepResult.fail(["Calculate QC metrics before filtering cells."])
             if mode != "manual":
                 warnings.append("No saved QC recommendations were found; manual thresholds were used.")
                 mode = "manual"
@@ -88,6 +90,7 @@ class S04FilterCells(BaseModule):
                 warnings.append(t("No mitochondrial genes matched. MT% is unavailable and was not used for filtering."))
             reasons = np.where(keep, "", "manual_qc").astype(object)
 
+        qc_keep = keep.copy()
         excluded_qc = int((~keep).sum())
         untested_qc = (int((~keep & adata.obs["doublet_status"].eq("qc_excluded").to_numpy()).sum())
                        if "doublet_status" in adata.obs else 0)
@@ -176,6 +179,8 @@ class S04FilterCells(BaseModule):
                     or not remove_joint or remove_candidates or remove_mix
                     or not isinstance(params.get("filter_mixture", False), bool)):
                 return StepResult.fail([t("Boundary retesting requires default QC and doublet filtering.")])
+            if record.get("boundary_ready") is not None and not record["boundary_ready"]:
+                return StepResult.fail([t("No eligible boundary pair for these data and settings. Turn off boundary retesting to apply the standard filter.")])
             try:
                 boundary = boundary_filter(adata, keep)
             except (ValueError, KeyError, TypeError, AttributeError, RuntimeError, ArithmeticError,
@@ -243,6 +248,11 @@ class S04FilterCells(BaseModule):
                 warnings.append(t("MT projection unavailable; original analysis retained."))
         directory = ensure_dir(f"{output_dir}/01-qc")
         tables = ["cell_filter_decisions.csv", "QC-Quantiles.txt"]
+        from scatelier.engine.shared.tag_audit import tag_audit
+        tags, tag_counts = tag_audit(adata, qc_keep, keep, label_col)
+        if not tags.empty:
+            tags.to_csv(f"{directory}/doublet_tag_audit.csv", index=False)
+            tables.append("doublet_tag_audit.csv")
         if guard is not None:
             (Path(directory) / "graph_guard.json").write_text(json.dumps(guard, indent=2), encoding="utf-8")
             tables.append("graph_guard.json")
@@ -273,7 +283,7 @@ class S04FilterCells(BaseModule):
         if "qc_floor_reason" in adata.obs:
             audit["qc_floor_reason"] = adata.obs["qc_floor_reason"].to_numpy()
         audit.to_csv(f"{directory}/cell_filter_decisions.csv")
-        frequency = filtered.obs[["n_genes_by_counts", "total_counts", "pct_counts_mt"]].quantile(np.arange(0, 1.05, 0.05))
+        frequency = filtered.obs[list(metrics)].quantile(np.arange(0, 1.05, 0.05))
         frequency.to_csv(f"{directory}/QC-Quantiles.txt", sep="\t")
         pct = filtered.n_obs / adata.n_obs * 100
         if progress:
@@ -286,6 +296,7 @@ class S04FilterCells(BaseModule):
                 **changes,
                 "n_before": adata.n_obs, "n_after": filtered.n_obs,
                 "filter_mode": mode, "filter_doublets": bool(params.get("filter_doublets", True)),
+                "doublet_tag_counts": tag_counts,
                 "min_cells_per_gene": min_cells,
                 "manual_limits": manual_limits,
                 "remove_mt_genes": bool(config.get("remove_mt_genes", False) and "mt" in filtered.var),

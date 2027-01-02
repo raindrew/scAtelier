@@ -102,6 +102,10 @@ enabled. Old projects cannot recover missing versions retroactively.
 <details>
 <summary>Projects and reference labels</summary>
 
+On Home, choose a parent folder and enter a new project name. Leave it
+blank only to use an already empty folder. Open existing projects instead
+of recreating them. Saving a copy of a result does not change its original.
+
 You can also drop one project folder or its `project.scatelier` file onto
 the window. In folder pickers, press Return after typing a path before
 choosing it. For in-memory projects, each branch normally keeps the latest

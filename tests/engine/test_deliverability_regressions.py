@@ -33,7 +33,16 @@ def test_missing_regression_inputs_do_not_replace_previous_results(tmp_path):
         np.testing.assert_array_equal(data.layers["regressed"], 1)
 
 
-def test_cell_cycle_defaults_do_not_regress_large_matrices(tmp_path):
+def test_cell_cycle_defaults_do_not_regress_large_matrices(tmp_path, monkeypatch):
+    import scanpy as sc
+
+    score = sc.tl.score_genes_cell_cycle
+
+    def check_scoring(matrix, **kwargs):
+        assert matrix.X.dtype == np.float64 and matrix.raw is None
+        return score(matrix, **kwargs)
+
+    monkeypatch.setattr(sc.tl, "score_genes_cell_cycle", check_scoring)
     genes = S_GENES[:6] + G2M_GENES[:6] + ["MT-CO1", "COL1A1"]
     rng = np.random.default_rng(7)
     adata = AnnData(
@@ -47,6 +56,7 @@ def test_cell_cycle_defaults_do_not_regress_large_matrices(tmp_path):
 
     assert result.success
     assert result.artifacts["regressed"] == []
+    assert result.adata.X.dtype == np.float32 and result.artifacts["scoring_dtype"] == "float64"
     assert {"phase", "S_score", "G2M_score"}.issubset(result.adata.obs.columns)
 
 

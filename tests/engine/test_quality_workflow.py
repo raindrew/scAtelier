@@ -80,6 +80,64 @@ def test_filter_applies_saved_qc_only_once_and_records_removed_cells(tmp_path):
     assert audit.loc["c29", "reason"] == "pct_counts_mt"
 
 
+def test_incomplete_10x_or_redacted_path_is_actionable(tmp_path):
+    from scatelier.engine.modules.s01_load import S01LoadData
+    run = S01LoadData().run
+    (tmp_path / "matrix.mtx").touch()
+    result = run(None, {"samples": [{"path": str(tmp_path)}]})
+    assert not result.success and "features.tsv" in result.errors[0] and "barcodes.tsv" in result.errors[0]
+    result = run(None, {"samples": [{"path": "[local path omitted]"}]})
+    assert not result.success and "original data" in result.errors[0]
+
+
+def test_partial_qc_fails_before_creating_filter_outputs(tmp_path):
+    data = counts_data()
+    data.obs["qc_pass"] = True
+    run = S04FilterCells().run
+    assert not run(data, {"filter_doublets": False}, str(tmp_path)).success
+    qc = preview(data, tmp_path).adata
+    qc.obs.drop(columns="qc_reason", inplace=True)
+    assert not run(qc, {"filter_doublets": False}, str(tmp_path)).success
+    qc.obs["qc_reason"] = ""
+    qc.obs["qc_pass"] = "False"
+    assert not run(qc, {"filter_doublets": False}, str(tmp_path)).success
+    assert not S03DoubletDetection().run(qc, {}, str(tmp_path)).success
+    assert not (tmp_path / "01-qc" / "cell_filter_decisions.csv").exists()
+
+
+def test_tags_audit_actual_exclusions_without_driving_selection(tmp_path):
+    from scatelier.engine.shared.decision_review import selection_notes
+    qc = preview(counts_data(7), tmp_path).adata
+    qc.obs["sample"] = ["A"] * 4 + ["B"] * 3
+    qc.obs["doublet_status"] = ["tested"] * 6 + ["qc_excluded"]
+    qc.obs["predicted_doublet"] = pd.array([True, False, True, False, False, False, None], dtype="boolean")
+    qc.obs["doublet_priority"] = pd.array([True, True, False, None, False, False, True], dtype="boolean")
+    qc.uns["scatelier_doublets"] = {"batch_key": "sample", "boundary_ready": False}
+    run = S04FilterCells().run
+    rejected = run(qc, {"boundary_review": True}, str(tmp_path))
+    assert not rejected.success and "No eligible boundary pair" in rejected.errors[0]
+    base = run(qc, {}, str(tmp_path / "no_tags"))
+    assert not base.artifacts["doublet_tag_counts"]
+    qc.obs["HTO_classification.global"] = pd.Categorical(
+        ["Doublet", "Doublet", "Singlet", None, "negative", " Singlet ", "Doublet"])
+    result = run(qc, {}, str(tmp_path))
+    assert result.success and result.adata.obs_names.equals(base.adata.obs_names)
+    counts = result.artifacts["doublet_tag_counts"]
+    assert counts["doublet"]["tested"] == 2 and counts["doublet"]["not_called"] == 1
+    assert counts["doublet"]["excluded_qc"] == counts["doublet"]["excluded_doublets"] == 1
+    assert counts["singlet"]["excluded_doublets"] == counts["unassigned"]["retained"] == 1
+    assert counts["negative"]["cells"] == 1 and len(selection_notes(result.artifacts)) == 3
+    table = pd.read_csv(tmp_path / "01-qc" / "doublet_tag_audit.csv")
+    assert table.groupby("sample").cells.sum().to_dict() == {"A": 4, "B": 3}
+    assert (table.retained + table.excluded_qc + table.excluded_doublets == table.cells).all()
+    assert (table.tested + table.untested == table.cells).all()
+    assert table.retained_priority.sum() == 1
+    assert (table.retained_priority <= table.retained_not_called).all()
+    kept = run(qc, {"filter_doublets": False}, str(tmp_path / "keep"))
+    assert kept.artifacts["doublet_tag_counts"]["doublet"]["retained_predicted"] == 1
+    assert kept.artifacts["doublet_tag_counts"]["singlet"]["excluded_doublets"] == 0
+
+
 def test_sample_specific_mad_does_not_confuse_different_sequencing_depths():
     data = counts_data(60)
     data.obs["sample"] = ["low"] * 30 + ["high"] * 30

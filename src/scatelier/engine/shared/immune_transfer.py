@@ -51,6 +51,38 @@ def describe(missing):
                 missing=" ".join(sorted(missing.intersection(GENES))), model=MODEL)
 
 
+def granulocyte_evidence(x, before, missing, lymphoid):
+    """Shared panel, competing-lineage and low-RNA checks; no label changes."""
+    detected = x.gt(0)
+    coverage, program, granulocyte = lineage_scope.screen(x, missing)
+    signal = program.mask(granulocyte, "granulocyte")
+    score, supplemental = granulocyte_reference.screen(x, missing)
+    adaptive = lineage_scope.PANELS["adaptive"]
+    supplemental &= ~granulocyte & program.eq("") & ~detected[adaptive].any(axis=1)
+    supplemental &= not missing.intersection(adaptive)
+    disputed = program.eq("granulocyte_review")
+    if disputed.any() and coverage == "supported":
+        supplemental.loc[disputed] = granulocyte_reference.dominant(x.loc[disputed], score[disputed], missing)
+    supplemental &= ~(before.eq("Unknown") & lymphoid)
+    if coverage in ("granulocyte_gap", "both_gaps"):
+        # An incomplete receptor panel requires independent leukocyte evidence
+        # and no competing tissue program, even at sub-refusal levels.
+        tissue = [g for key in lineage_scope.STRUCTURAL for g in lineage_scope.PANELS[key]]
+        immune = lineage_scope.PANELS["immune"] + lineage_scope.PANELS["myeloid"]
+        supplemental &= (detected[immune].sum(axis=1) >= 2) & ~detected[tissue].any(axis=1)
+        supplemental &= coverage != "both_gaps"
+    # A single direct marker plus inflammatory context should not overturn
+    # a named phagocyte when the same cell carries counterevidence.
+    direct = granulocyte_reference.RECEPTORS + granulocyte_reference.EFFECTORS
+    disputed = (supplemental & before.isin(["Monocytes", "Macrophages", "Mono-mac", "MNP"])
+                & detected[direct].sum(axis=1).lt(2) & detected[granulocyte_reference.VETO].any(axis=1))
+    signal.loc[disputed] = "granulocyte_review"
+    supplemental &= ~disputed
+    signal.loc[supplemental] = "granulocyte_reference"
+    granulocyte |= supplemental
+    return program, granulocyte, coverage, signal, score
+
+
 def review(x, result, broad, fine, atlas, missing):
     detected = x.gt(0)
     disabled = _disabled(missing)
@@ -90,35 +122,11 @@ def review(x, result, broad, fine, atlas, missing):
     structural_hit = structural & (max_immune <= 1) & ~protected & (structural_atlas | fine.label.eq("Unknown"))
     assign(outside | structural_hit,
            "Unknown", "outside_scope", "epithelial", "stromal", "vascular")
-    coverage, program, granulocyte = lineage_scope.screen(x, missing)
-    result["panel_status"] = coverage
-    result["lineage_signal"] = program.mask(granulocyte, "granulocyte")
-    score, supplemental = granulocyte_reference.screen(x, missing)
-    result["granulocyte_support"] = score
-    adaptive = lineage_scope.PANELS["adaptive"]
-    supplemental &= ~granulocyte & program.eq("") & ~detected[adaptive].any(axis=1)
-    supplemental &= not missing.intersection(adaptive)
-    disputed = program.eq("granulocyte_review")
-    if disputed.any() and coverage == "supported":
-        supplemental.loc[disputed] = granulocyte_reference.dominant(x.loc[disputed], score[disputed], missing)
     lymphoid = atlas.prediction.str.contains("T cells|NK cells|B cells")
-    supplemental &= ~(before.eq("Unknown") & lymphoid)
-    if coverage in ("granulocyte_gap", "both_gaps"):
-        # An incomplete receptor panel requires independent leukocyte evidence
-        # and no competing tissue program, even at sub-refusal levels.
-        tissue = [g for key in lineage_scope.STRUCTURAL for g in lineage_scope.PANELS[key]]
-        immune = lineage_scope.PANELS["immune"] + lineage_scope.PANELS["myeloid"]
-        supplemental &= (detected[immune].sum(axis=1) >= 2) & ~detected[tissue].any(axis=1)
-        supplemental &= coverage != "both_gaps"
-    # A single direct marker plus inflammatory context should not overturn
-    # a named phagocyte when the same cell carries counterevidence.
-    direct = granulocyte_reference.RECEPTORS + granulocyte_reference.EFFECTORS
-    disputed = (supplemental & before.isin(["Monocytes", "Macrophages", "Mono-mac", "MNP"])
-                & detected[direct].sum(axis=1).lt(2) & detected[granulocyte_reference.VETO].any(axis=1))
-    result.loc[disputed, "lineage_signal"] = "granulocyte_review"
-    supplemental &= ~disputed
-    result.loc[supplemental, "lineage_signal"] = "granulocyte_reference"
-    granulocyte |= supplemental
+    program, granulocyte, coverage, signal, score = granulocyte_evidence(x, before, missing, lymphoid)
+    result["panel_status"] = coverage
+    result["lineage_signal"] = signal
+    result["granulocyte_support"] = score
     lineage = ((before.isin(["B cells", "B-cell lineage", "Plasma cells"]) & hits["b"].gt(0))
                | (before.eq("T cells") & (hits["cd3"].gt(0) | hits["tcr"].gt(0)))
                | (before.isin(["NK cells", "ILC"]) & hits["nk"].gt(0)))

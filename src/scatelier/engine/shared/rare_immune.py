@@ -6,9 +6,10 @@ from scipy.sparse import issparse
 
 from scatelier.engine.shared import (
     annotation_reliability, dc2_atlas, dc2_audit, embedding_atlas, immune_transfer, myeloid, myeloid_consensus,
-    myeloid_state, state_mapping,
+    assay_panels, granulocyte_reference, lineage_scope, myeloid_state, state_mapping,
 )
 from scatelier.engine.shared.i18n import t
+from scatelier.engine.shared.input_profile import infer_species
 
 RULESET = "immune-review-v1"
 PANELS = {
@@ -82,11 +83,45 @@ def _decide(x, broad, fine, absent, disabled):
     return result
 
 
+def _granulocyte_scope(data, symbols):
+    if infer_species(data) != "human":
+        return "unconfirmed_species"
+    if lineage_scope.status(set(lineage_scope.GENES).difference(symbols)) != "supported":
+        return "limited_panel"
+    if any(not keep.all() for _, keep in assay_panels.panels(data)):
+        return "limited_panel"
+    return "supported"
+
+
+def _review_granulocytes(frame, result, fine, missing):
+    # Without the independent atlas veto, never recover Unknown or override
+    # another rare call. Preserve the classifier outputs and marker evidence.
+    named = result.cell_type.isin(["Monocytes", "Macrophages", "Mono-mac", "MNP"])
+    eligible = named & result.rare_rule.eq("") & ~fine.label.isin([*_DC_FINE, "pDC"])
+    if not eligible.any():
+        return
+    subset = frame.loc[eligible]
+    _, supported, _, signal, _ = immune_transfer.granulocyte_evidence(
+        subset, result.cell_type[eligible], missing, pd.Series(False, index=subset.index))
+    for key in ("granulocyte", "granulocyte_reference"):
+        ids = subset.index[supported & signal.eq(key)]
+        if ids.empty:
+            continue
+        genes = pd.Index(granulocyte_reference.GENES if key == "granulocyte_reference" else
+                         [g for k in ("receptors", "activation", "granules") for g in lineage_scope.PANELS[k]])
+        result.loc[ids, "cell_type"] = "Granulocytes"
+        result.loc[ids, "rare_rule"] = key
+        result.loc[ids, "rare_markers"] = [";".join(genes[row]) for row in subset.loc[ids, genes].to_numpy() > 0]
+
+
 def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="general", mapped=None, transfer=None,
            deep_reference=False):
     if not (data.obs_names.is_unique and broad.index.equals(data.obs_names) and fine.index.equals(data.obs_names)):
         raise ValueError(t("Model output does not match the cell IDs. No labels applied."))
     genes = GENES if tissue == "general" else tuple(dict.fromkeys(GENES + myeloid.GENES + dc2_audit.GENES))
+    scope = _granulocyte_scope(data, symbols) if transfer is None and tissue == "general" else None
+    if scope == "supported":
+        genes = tuple(dict.fromkeys(genes + lineage_scope.GENES + granulocyte_reference.GENES))
     if transfer is not None:
         if not transfer.index.equals(data.obs_names) or tissue != "general" or mapped is not None:
             raise ValueError(t("Model output does not match the cell IDs. No labels applied."))
@@ -95,6 +130,12 @@ def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="gener
     absent_genes = {name for name, i in zip(genes, indices) if i < 0}
     missing = [name for name in GENES if name in absent_genes]
     info = {"ruleset": RULESET, "panels": dict(PANELS), "missing_markers": " ".join(missing)}
+    if scope:
+        info["granulocyte_scope"] = scope
+        if scope == "supported":
+            info.update(granulocyte_version=granulocyte_reference.VERSION,
+                        granulocyte_sha256=granulocyte_reference.SHA256,
+                        granulocyte_missing=" ".join(sorted(absent_genes.intersection(granulocyte_reference.GENES))))
     if transfer is not None:
         info["transfer"] = immune_transfer.describe(absent_genes)
         info["axis"] = myeloid_state.describe(absent_genes)
@@ -130,6 +171,8 @@ def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="gener
             x = np.log1p(x * (1e4 / np.maximum(totals, 1))[:, None])
         frame = pd.DataFrame(x, index=broad.index[sl], columns=genes)
         result = _decide(frame, broad.iloc[sl], fine.iloc[sl], absent, disabled)
+        if scope == "supported":
+            _review_granulocytes(frame, result, fine.iloc[sl], absent_genes)
         if transfer is not None:
             immune_transfer.review(frame, result, broad.iloc[sl], fine.iloc[sl], transfer.iloc[sl], absent_genes)
             myeloid_state.review(frame, result, info["axis"])

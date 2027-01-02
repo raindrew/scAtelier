@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import QUrl, Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QTextBrowser
+from PySide6.QtWidgets import QApplication, QTextBrowser, QFileDialog, QMessageBox
 
 from scatelier.engine.base import StepResult
 from scatelier.engine.modules.s19_export import S19Export
@@ -29,6 +29,15 @@ def test_export_options_are_advanced_and_the_result_link_clears_on_project_chang
     assert "打开导出文件夹" in text.toPlainText()
     assert QUrl.fromLocalFile(str(archive.parent)).toString() in text.toHtml()
     assert str(archive.resolve()) in text.toPlainText()
+    target = tmp_path / "another.zip"
+    warnings = []
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **kw: (str(target), ""))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
+    text.anchorClicked.emit(QUrl("scatelier:save-copy"))
+    assert target.read_bytes() == archive.read_bytes() and not warnings
+    target.write_bytes(b"keep")
+    text.anchorClicked.emit(QUrl("scatelier:save-copy"))
+    assert target.read_bytes() == b"keep" and warnings
     assert page._param_editor._widgets["include_source"].parentWidget().isHidden()
     page._param_editor._advanced_toggle.setChecked(True)
     assert not page._param_editor._widgets["include_source"].parentWidget().isHidden()
