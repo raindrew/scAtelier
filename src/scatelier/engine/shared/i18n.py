@@ -260,8 +260,30 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Sorted contrast": {"zh": "分选对照分歧"},
     "Weak reference support": {"zh": "参考支持度低"},
     "Check immune subset": {"zh": "核对免疫细胞范围"},
-    "Weak immune evidence: {n:,} not scored. Check the input subset.": {
-        "zh": "免疫证据弱：{n:,} 个暂不评分，请核对输入的细胞范围。"},
+    "Check the immune subset: {n:,} not scored.": {"zh": "请核对免疫细胞范围，{n:,} 个暂不评分。"},
+    "Sample review": {"zh": "分样本复核"},
+    "Sample review: {mixed} possible mixtures, {gaps} support gaps.": {
+        "zh": "分样本复核：疑似混合 {mixed} 份，支持度偏差较大 {gaps} 份。"},
+    "Mixed tissue?": {"zh": "疑似混合"},
+    "Structural RNA": {"zh": "结构细胞信号"},
+    "Structural (%)": {"zh": "结构信号 (%)"},
+    "Other labels": {"zh": "其他参考名"},
+    "Ref. monocytes": {"zh": "参考单核细胞"},
+    "Ref. macrophages": {"zh": "参考巨噬细胞"},
+    "Reference names outside Monocytes and Macrophages. Check synonyms before interpreting mismatches.": {
+        "zh": "参考名称不是 Monocytes 或 Macrophages。请先核对同义词，再解释不一致。"},
+    "Support gap": {"zh": "支持度偏差"},
+    "Comparable": {"zh": "可比细胞"},
+    "Assessed": {"zh": "已评分"},
+    "Support (%)": {"zh": "支持度 (%)"},
+    "Agreement (%)": {"zh": "一致率 (%)"},
+    "Held out": {"zh": "留出细胞"},
+    "Original Brier": {"zh": "原 Brier 误差"},
+    "Candidate Brier": {"zh": "候选 Brier 误差"},
+    "Held-out donor comparisons only. Lower Brier error is better. Predictions unchanged.": {
+        "zh": "仅比较留出供体的可比细胞。Brier 误差越低越好，不改写预测。"},
+    "Dominant epithelial, stromal or vascular RNA. Does not prove cell identity.": {
+        "zh": "上皮、间质或血管标记信号较强，不足以证明细胞身份。"},
     "Pooled support": {"zh": "综合支持度"},
     "Tissue sensitivity": {"zh": "组织敏感度"},
     "Sorted RNA contrast": {"zh": "分选 RNA 对照"},

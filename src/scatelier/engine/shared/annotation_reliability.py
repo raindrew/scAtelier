@@ -16,7 +16,7 @@ COHORTS = ("esca", "kidney", "ucec", "ov", "thca", "paad")
 ENDPOINTS = ("Monocytes", "Macrophages")
 GENES = tuple(("CD1C CLEC10A CD1E FCER1A FCGR2B CD1A FLT3 CD1B FCN1 VCAN CD14 C5AR1 S100A8 S100A9 "
                "FCGR3A FPR1 LILRB2 CSF3R C1QA C1QB C1QC MRC1 MERTK APOE CD163 TREM2 FOLR2 GPNMB MSR1 MARCO").split())
-COLUMNS = ("label_support", "pooled_support", "cohort_spread", "gate_contrast", "label_check")
+COLUMNS = ("label_support", "pooled_support", "cohort_spread", "gate_contrast", "structural_signal", "label_check")
 LOW = .70
 SHIFT = .10
 GATE = .05
@@ -53,17 +53,38 @@ def reference():
 
 def describe(missing):
     reference()
+    scope = {g for key in ("leukocyte", "myeloid", "epithelial", "stromal", "vascular")
+             for g in immune_transfer.PANELS[key]}
     return dict(version=VERSION, sha256=SHA256, low=LOW, spread=SHIFT, pool="matched-mean-logit",
-                min_lineage_hits=2,
+                min_lineage_hits=2, structural_min_hits=2, scope_missing=" ".join(sorted(scope & missing)),
                 sorted_source="GSE246421", gate_margin=GATE, min_hits=3,
                 missing=" ".join(sorted(set(GENES) & missing)))
+
+
+def structural_signal(x, info):
+    """Only compare complete panels; missing immune genes are not negative evidence."""
+    panels = immune_transfer.PANELS
+    missing = set(info.get("scope_missing", "").split())
+    immune = panels["leukocyte"] + panels["myeloid"]
+    outside = np.zeros(len(x), dtype=bool)
+    if missing.intersection(immune) or not set(immune).issubset(x):
+        return outside
+    strength = x[immune].sum(axis=1)
+    for name in ("epithelial", "stromal", "vascular"):
+        genes = panels[name]
+        if not missing.intersection(genes) and set(genes).issubset(x):
+            panel = x[genes]
+            outside |= ((panel.gt(0).sum(axis=1) >= info["structural_min_hits"])
+                        & (panel.sum(axis=1) > strength)).to_numpy()
+    return outside
 
 
 def assess(x, rows, broad, fine, info):
     if (not x.index.is_unique or not all(x.index.equals(frame.index) for frame in (rows, broad, fine))):
         raise ValueError("Misaligned annotation evidence.")
-    for name in COLUMNS[:-1]:
+    for name in COLUMNS[:-2]:
         rows[name] = np.nan
+    rows["structural_signal"] = structural_signal(x, info)
     rows["label_check"] = ""
     # Do not score mixed calls refined by the axis, or condition on evaluation metadata.
     use = rows.axis_before.isin(ENDPOINTS) & rows.axis_position.notna()
@@ -71,7 +92,7 @@ def assess(x, rows, broad, fine, info):
     # Withhold support, not the cell or label, if neither lineage panel is supported.
     lineage = [x.loc[:, immune_transfer.PANELS[k]].gt(0).sum(axis=1)
                for k in ("leukocyte", "myeloid")]
-    covered = np.maximum(*lineage) >= info["min_lineage_hits"]
+    covered = (np.maximum(*lineage) >= info["min_lineage_hits"]) & ~rows.structural_signal
     rows.loc[use & ~covered, "label_check"] = "scope"
     use &= covered
     if not use.any():
@@ -115,6 +136,8 @@ def assess(x, rows, broad, fine, info):
 
 def summarize(obs):
     return dict(version=VERSION, sha256=SHA256, assessed=int(obs.label_support.notna().sum()),
+                structural=int(obs.structural_signal.sum()),
+                structural_withheld=int((obs.structural_signal & obs.label_check.eq("scope")).sum()),
                 paired=int(obs.gate_contrast.notna().sum()),
                 **{key: int(obs.label_check.eq(key).sum()) for key in ("gate", "low", "shift", "scope")})
 

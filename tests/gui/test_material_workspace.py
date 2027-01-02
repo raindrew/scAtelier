@@ -647,6 +647,16 @@ def test_transfer_shows_evidence_without_extra_options(material_window, tmp_path
     assert "实测准确率" in model.index(0, 2).data(Qt.ToolTipRole)
     assert "置信区间" in model.index(0, 3).data(Qt.ToolTipRole)
     assert "蛋白测量" in model.index(0, 4).data(Qt.ToolTipRole)
+    samples = review.with_name("sample_review.csv")
+    samples.write_text("sample,mixed,gap,cells,structural_pct,monocytes,macrophages,original_error,candidate_error\n"
+                       "A,True,True,72,38,8,17,0.13,0.12\n")
+    ws.set_results(StepResult.ok(artifacts={"tables": [str(samples)]}))
+    model = ws.table.model()
+    assert ws.table.choice.currentText() == "分样本复核"
+    assert model.index(0, 1).data() == "疑似混合 / 支持度偏差"
+    assert model.headerData(4, Qt.Horizontal, Qt.DisplayRole) == "参考单核细胞"
+    assert model.headerData(5, Qt.Horizontal, Qt.DisplayRole) == "参考巨噬细胞"
+    assert "不改写预测" in model.index(0, 7).data(Qt.ToolTipRole)
 
 
 def test_rare_review_keeps_evidence_and_hides_irrelevant_fields(material_window, tmp_path, monkeypatch):

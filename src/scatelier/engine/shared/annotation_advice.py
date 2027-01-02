@@ -9,6 +9,46 @@ def valid(n):
     return isinstance(n, Integral) and not isinstance(n, bool) and 0 <= n < 10**12
 
 
+def _valid_samples(info, total):
+    from .sample_reliability import MIN_CELLS, MIN_DONORS, VERSION
+
+    structural, withheld = info.get("structural"), info.get("structural_withheld")
+    if (not valid(structural) or not valid(withheld) or structural + info["assessed"] > total
+            or withheld > min(structural, info["scope"])):
+        return False
+    samples = info["sample_review"]
+    if not isinstance(samples, dict) or samples.get("version") != VERSION:
+        return False
+    counts = [samples.get(k) for k in ("samples", "mixed", "compared", "gaps", "ungrouped")]
+    if not all(map(valid, counts)):
+        return False
+    n, mixed, compared, gaps, ungrouped = counts
+    comparable = info.get("comparison", {}).get("n", 0)
+    outside = samples.get("outside")
+    mono, macro = samples.get("monocytes"), samples.get("macrophages")
+    if (not all(map(valid, (outside, mono, macro))) or mono + macro + outside != comparable
+            or outside > comparable - info.get("comparison", {}).get("matches", 0)
+            or not gaps <= compared <= n <= total - ungrouped or bool(n) != bool(total - ungrouped) or mixed > n
+            or mixed * MIN_CELLS > min(structural, total - ungrouped)
+            or compared * MIN_CELLS > min(comparable, total - ungrouped)):
+        return False
+    if "holdout" not in samples:
+        return True
+    test = samples["holdout"]
+    if not isinstance(test, dict):
+        return False
+    fields = ("donors", "cells", "trained", "switched", "adjusted", "improved", "worse")
+    if not all(valid(test.get(k)) for k in fields):
+        return False
+    return (min(mono, macro) >= MIN_CELLS
+            and MIN_DONORS <= test["donors"] and test["donors"] * MIN_CELLS <= test["cells"] <= comparable - outside
+            and 1 <= test["trained"] <= test["donors"]
+            and max(test["switched"], test["adjusted"]) <= test["trained"]
+            and test["improved"] + test["worse"] <= min(test["switched"] + test["adjusted"], test["trained"])
+            and all(isinstance(v, Real) and not isinstance(v, bool) and 0 <= v <= 1
+                    for v in (test.get("original"), test.get("candidate"))))
+
+
 def merge_annotation(record):
     """Never silently replace the saved audit with a second version from metrics."""
     items = record.get("artifacts") or {}
@@ -68,12 +108,64 @@ def verify(record):
     endpoints = sum(comp.get(k, 0) for k in review.ENDPOINTS)
     unresolved = sum(comp.get(k, 0) for k in axis.AMBIGUOUS)
     return (unknown == comp.get("Unknown", 0) and sum(comp.values()) > 0
+            and ("sample_review" not in info or _valid_samples(info, sum(comp.values())))
             and gate <= min(paired, disagreed, comp.get("Monocytes", 0))
             and paired <= n and low + shift + gate <= n
             and n + scope + revised <= min(endpoints, scored)
             and scored - n - scope - revised <= unresolved
             and uncertain + disagreed + revised <= scored
             and scored + conflict + insufficient <= endpoints + unresolved)
+
+
+def sample_note(info, tr):
+    """Use only verified summaries. Never quote donor or sample IDs."""
+    samples = info.get("sample_review")
+    if not samples:
+        return ""
+    lines = []
+    mixed, n = samples["mixed"], samples["samples"]
+    if mixed:
+        lines.append(tr(f"Possible mixed tissue in {mixed:,}/{n:,} samples. Check immune selection first.",
+                        f"{mixed:,}/{n:,} 个样本可能混有非免疫细胞，请先核对免疫细胞范围。"))
+    elif not n and info["structural"] >= 20:
+        count = info["structural"]
+        lines.append(tr(f"Structural RNA dominates in {count:,} cells. Check sample metadata and tissue composition.",
+                        f"{count:,} 个细胞的结构细胞信号较强。请核查样本信息和组织组成。"))
+    if n and samples["ungrouped"]:
+        missing = samples["ungrouped"]
+        lines.append(tr(f"{missing:,} cells lack a sample ID and are outside the sample table.",
+                        f"{missing:,} 个细胞缺少样本编号，未计入分样本表。"))
+    if samples["outside"]:
+        outside = samples["outside"]
+        lines.append(tr(f"{outside:,} reference labels are outside the two expected names. Check the vocabulary "
+                        "and immune subset. These remain in exact agreement but not donor calibration.",
+                        f"{outside:,} 个参考标签不属于预期的两个类别名，请核对命名和免疫细胞范围。"
+                        "这些细胞计入同名一致率，不用于供体校准。"))
+    mono, macro = samples["monocytes"], samples["macrophages"]
+    if bool(mono) != bool(macro):
+        lines.append(tr(f"Comparable references: {mono:,} monocytes, {macro:,} macrophages. "
+                        "One class is missing; agreement cannot establish two-class accuracy.",
+                        f"可比参考中单核细胞 {mono:,} 个，巨噬细胞 {macro:,} 个。"
+                        "仅覆盖一类，不能据此判断两类细胞的区分准确率。"))
+    if samples["gaps"]:
+        gaps, compared = samples["gaps"], samples["compared"]
+        lines.append(tr(f"Support differs from agreement by at least 10 points in {gaps:,}/{compared:,} "
+                        "samples with at least 20 comparisons.",
+                        f"在至少有 20 个可比细胞的样本中，{gaps:,}/{compared:,} 个样本的支持度"
+                        "与一致率相差至少 10 个百分点。"))
+    if test := samples.get("holdout"):
+        donors, cells, better, worse = (test[k] for k in ("donors", "cells", "improved", "worse"))
+        old, new = test["original"], test["candidate"]
+        lines.append(tr(
+            f"Donor holdout ({donors:,} donors, {cells:,} cells): mean Brier loss {old:.4f} vs {new:.4f} "
+            f"for the candidate (lower is better); {better:,} improved, {worse:,} worsened. "
+            "Audit only; no scores replaced.",
+            f"逐供体留出（{donors:,} 名供体、{cells:,} 个细胞）：原综合分与候选分的供体等权 Brier 误差"
+            f"分别为 {old:.4f}、{new:.4f}（越低越好），{better:,} 名改善、{worse:,} 名变差。仅供核对，未替换分数。"))
+    elif info.get("comparison", {}).get("n"):
+        lines.append(tr("No donor holdout. Check donor IDs and coverage of both reference classes.",
+                        "未进行供体留出验证，请核对供体编号及两类参考的覆盖情况。"))
+    return " ".join(lines)
 
 
 def advice(record, tr):
@@ -93,9 +185,12 @@ def advice(record, tr):
     small = 0 < n < 20
     scope = info["scope"]
     sub = info.get("comparison")
-    if not (flagged or missing or conflict or disagreements or small or scope or sub):
+    note = sample_note(info, tr)
+    if not (flagged or missing or conflict or disagreements or small or scope or sub or note):
         return None
-    findings, actions = [], []
+    findings, actions = [note] if note else [], []
+    if note and info["sample_review"]["samples"]:
+        actions.append(tr("Compare coverage and RNA depth in Sample review.", "在分样本复核表对照覆盖情况，并检查测序深度。"))
     if sub:
         size, matches, expected = (sub[k] for k in ("n", "matches", "expected"))
         if size:
@@ -112,8 +207,8 @@ def advice(record, tr):
         actions.append(tr("Verify names, independence and coverage by tissue and donor before trusting scores.",
                           "请按组织和供体核查标签命名、独立性和覆盖率，再判断能否采信分数。"))
     if scope:
-        findings.append(tr(f"Weak immune evidence: support withheld for {scope:,} additional cells.",
-                           f"免疫证据弱，另有 {scope:,} 个细胞暂不评分。"))
+        findings.append(tr(f"Weak or conflicting immune evidence: support withheld for {scope:,} cells.",
+                           f"免疫证据弱或有冲突，{scope:,} 个细胞暂不评分。"))
         actions.append(tr("Verify the human immune subset first (PTPRC, LST1, TYROBP or matched CD45). "
                           "Low RNA depth can also weaken these signals.",
                           "请先核对人免疫细胞范围（PTPRC、LST1、TYROBP 或配对 CD45），低测序深度也会削弱信号。"))
