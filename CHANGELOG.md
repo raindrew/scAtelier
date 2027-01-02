@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## v0.3.0-beta
+
+Source only (`0.3.0b1`), for Apple Silicon and Python 3.13.
+[Install or upgrade](docs/INSTALL.md) · [Release notes / 版本说明](docs/RELEASE_NOTES.md).
+
+- Restore cancelled analyses and check assistant claims against available
+  project evidence. Online model interpretation remains experimental.
+- Review QC sensitivity by lineage, doublet decisions and graph changes.
+  Separate exploratory retests from the primary analysis.
+- Add per-cell evidence, sample review, graph consensus and optional immune
+  transfer with abstention. Compare disputed monocyte and macrophage calls
+  across tissues. Review [model fit](docs/EMBEDDING_ATLAS.md) before relying on optional mappings.
+- Add a [low-RNA granulocyte reference](docs/LOW_RNA.md) and distinguish
+  held-out comparisons from post-adjustment replays.
 
 - Require Pillow 13.1.0 or newer, update the Mac pin, and remove the
   temporary dependency exception. [Older tags](SECURITY.md) are unchanged.

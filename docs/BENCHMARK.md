@@ -1,5 +1,30 @@
 # scAtelier benchmarks · 真实数据基准
 
+## Reading the results · 如何解读
+
+| Question / 问题 | Evidence / 证据 | What not to infer / 不能推断 |
+| --- | --- | --- |
+| Does the desktop reproduce saved results? 桌面结果可复现吗？ | Two public PBMC inputs × two QC policies; ID-aligned checks below. 两个数据集、两套质控，按细胞核对。 | Agreement is not label accuracy. 一致不代表正确。 |
+| Does filtering spare every lineage? 过滤是否无偏？ | [Paired exclusions and multi-tag review](CROSS_PLATFORM_REVIEW.md) · [QC and graph sensitivity](REFILTER_GUARD.md) | Multi-tag calls are proxies; some doublets remain. 标签不是完整真值，仍有漏检。 |
+| Do immune labels transfer to new tissue? 注释能否迁移？ | [Myeloid endpoints](ENDPOINT_CONSENSUS.md) · [Panel coverage](LINEAGE_SCOPE.md) · [Granulocyte sorts](LOW_RNA.md) | These annotation-only checks do not test upstream cell loss. 单独注释不能反映上游损失。 |
+| Can I trust the assistant? 助手能否直接采信？ | [Local records vs external reasoning](RESEARCH_EVIDENCE.md) · [Claim review](LABEL_AND_CLAIM_REVIEW.md) | A verified count does not validate a model's interpretation. 核实计数不能证明解释正确。 |
+
+**An example of a trade-off.** In six held-out RNA datasets (112,135 profiles),
+matches to author-labeled mature neutrophils went from 323 to 749 of 1,963.
+Muscle contributed 406 of the 426 additional matches. The milk panel lacked
+critical genes (0/835 both). There were 15 additional monocyte/macrophage
+conflicts, 14 on replay after a safeguard. In a separate protein-sort check
+the first blind comparison was unchanged at 51/103. The later 79/103 is a
+development replay. [Study-level results, definitions and limitations](LOW_RNA.md).
+
+**如何权衡：** 六组留出 RNA 数据共 112,135 个细胞，作者标注的成熟中性粒细胞匹配数从
+323/1,963 增至 749/1,963，新增的 426 个匹配中有 406 个来自骨骼肌。乳汁面板缺少关键基因，
+两次均为 0/835。新增单核或巨噬细胞冲突 15 个，追加保护后回放为 14 个。
+另一次独立蛋白分选盲测仍为 51/103，后续 79/103 属于开发回放。不能合并报告为通用准确率。
+
+<details>
+<summary>Additional studies and methods · 其他研究与方法</summary>
+
 [Cross-platform follow-up · 跨平台复核](CROSS_PLATFORM_REVIEW.md) covers
 19 captures, paired predictions and actual exclusions. See the earlier
 [protein and sample-tag checks · 蛋白和样本标签验证](PROTEIN_REVIEW.md)
@@ -22,11 +47,13 @@ protein proxies, sorted populations and development controls.
 
 [Quick start](../README.md) · [中文入门](README.zh-CN.md) · [Methods](ANNOTATION_RELIABILITY.md) · [Scale](MILLION_CELL_VALIDATION.md)
 
+</details>
+
 ## 1. Desktop regression · 桌面流程复现
 
-Run these commands from `main`, not the older `v0.1.0-beta` ZIP. Recorded on
+Use the [v0.3.0-beta source](https://github.com/raindrew/scAtelier/archive/refs/tags/v0.3.0-beta.zip). Original baselines recorded on
 Apple Silicon macOS 27.2.1, Python 3.13.13, [pinned dependencies](../packaging/macos/requirements.txt).
-The analysis code is based on `91a8966`. The old `b0d47f8` default was called
+The original baseline used `91a8966`; comparisons use the same stored targets. The old `b0d47f8` default was called
 `adaptive` then; the modern replay is `strict_adaptive`. Current `adaptive` scales
 MAD for exclusion bounds and flags high RNA for review instead of removing
 cells on that evidence alone. No QC override is sent for the default run.
@@ -63,7 +90,7 @@ Compare the two QC profiles by input ID. Label changes and adjusted Rand index
 (ARI) use their intersection, not all input cells. No shared cell changed MS4A1
 positivity. Different inputs to downstream steps can change calls in either direction.
 
-请使用 `main` 源码，旧版发布包不含双基准。默认流程不覆盖界面选择；历史回放用
+请使用 `v0.3.0-beta` 源码和随附基准。默认流程不覆盖界面选择；历史回放用
 `strict_adaptive` 模拟旧版 `adaptive`。当前规则调整了 MAD 阈值，并把单纯高 RNA
 改为提示复核。每种策略用中英文界面各跑一次，按细胞编号核对后，质控、双细胞判定、
 留存、分群、周期、注释和 MS4A1 阳性均一致。跨策略比较时，前表列出各自总数；
@@ -72,14 +99,14 @@ positivity. Different inputs to downstream steps can change calls in either dire
 
 ### Reproduce · 复现
 
-Use the [manual Mac environment](../README.md#try-it-on-your-mac) with
+Use the [manual Mac environment](INSTALL.md#english) with
 `.venv` active, from the repository root. Obtain the files from 10x under
 their terms. Check the original downloads with `shasum -a 256` before extracting
 PBMC 3k. Keep data, output and screenshots outside the repository.
 Only the second test needs [both trusted reference models](PBMC_REFERENCE.md).
 Use new output paths and the sample names below. Replace the two input paths.
 
-请先按[手动安装步骤](README.zh-CN.md)激活环境，核实下载校验值并解压第一份数据。
+请先按[手动安装步骤](INSTALL.md#中文)激活环境，核实下载校验值并解压第一份数据。
 第二组要预先准备两套可信参考模型。替换输入路径，保留样本名，使用尚不存在的输出目录。
 前两组命令检查当前默认流程，后两组检查历史回放。可追加 `--language en` 再用新目录复测。
 报告可能含本地信息和项目数据，请勿上传。

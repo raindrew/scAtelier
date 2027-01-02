@@ -159,6 +159,18 @@ def test_release_versions_and_constraints_match_inventory():
     citation = yaml.safe_load((ROOT / "CITATION.cff").read_text())
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     assert project["version"] == __version__ == citation["version"]
+    tag = "v" + __version__.removesuffix("b1") + "-beta"
+    assert citation["url"] == f"https://github.com/raindrew/scAtelier/releases/tag/{tag}"
+    archive = f"https://github.com/raindrew/scAtelier/archive/refs/tags/{tag}.zip"
+    for path in ("README.md", "docs/README.zh-CN.md", "docs/INSTALL.md", "docs/RELEASE_NOTES.md"):
+        document = (ROOT / path).read_text(encoding="utf-8")
+        assert archive in document, path
+        if "README" in path:
+            assert document.count("<details>") == document.count("</details>")
+            screenshot = "workspace-demo.zh-CN.png" if "zh-CN" in path else "workspace-demo.png"
+            assert screenshot in document and (ROOT / "docs" / screenshot).is_file()
+        else:
+            assert __version__ in document, path
     constraints = (ROOT / "packaging/macos/requirements.txt").read_text().splitlines()
     expected = json.loads((ROOT / "docs/THIRD_PARTY_INVENTORY.json").read_text())
     assert sorted(line for line in constraints if line and not line.startswith("#")) == sorted(

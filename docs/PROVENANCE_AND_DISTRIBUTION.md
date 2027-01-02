@@ -1,6 +1,6 @@
 # Source And Distribution Evidence
 
-Reviewed: 2026-11-05. This record separates source permission, scientific
+Initial review: 2026-11-05. See [v0.3.0-beta source scope](RELEASE_NOTES.md) and [reference attribution](../THIRD_PARTY_NOTICES.md). This record separates source permission, scientific
 attribution and redistribution obligations. It is not a legal opinion, an
 automated plagiarism certificate or proof that every external repository was
 compared line by line.
@@ -16,8 +16,7 @@ names only scAtelier. Actual third-party copyrights remain preserved separately.
 
 The unused preprocessing helper is removed, including its packaging import.
 The obsolete local wheel was quarantined outside the project, without rewriting
-its embedded copyright or erasing the evidence. No remote repository or signed
-application is published by this work.
+its embedded copyright or erasing the evidence. The current GitHub prerelease distributes source, not a signed application.
 
 `SOURCE_BASELINE.json` records deliverable file hashes from this review onward.
 It is a present-day content baseline, not a reconstruction of missing Git
