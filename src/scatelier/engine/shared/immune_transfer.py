@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from . import lineage_scope
+from . import granulocyte_reference, lineage_scope
 from .i18n import t
 from .lineage_review import CHECKS, CONTEXT, RULES
 
@@ -27,9 +27,9 @@ PANELS = {
     "b": ["CD79A", "CD79B", "MS4A1", "CD19", "MZB1"],
 }
 CORE = tuple(dict.fromkeys(g for genes in PANELS.values() for g in genes))
-GENES = tuple(dict.fromkeys(CORE + lineage_scope.GENES))
+GENES = tuple(dict.fromkeys(CORE + lineage_scope.GENES + granulocyte_reference.GENES))
 COLUMNS = ("transfer_before", "transfer_prediction", "transfer_score", "transfer_gap",
-           "transfer_reason", "transfer_markers", *lineage_scope.COLUMNS)
+           "transfer_reason", "transfer_markers", *lineage_scope.COLUMNS, "granulocyte_support")
 NK = ("NK cells", "CD16+ NK cells", "CD16- NK cells", "Cycling NK cells")
 MONO = ("Monocytes", "Classical monocytes", "Non-classical monocytes", "Cycling monocytes")
 REJECT = ("outside_scope", "weak_support", "structural_evidence")
@@ -44,6 +44,7 @@ def describe(missing):
     if "leukocyte" in disabled or len(set(CORE) - missing) < .4 * len(CORE):
         raise ValueError(t("Insufficient human marker coverage. Check gene symbols or use the unmodified reference."))
     return dict(version=VERSION, panels={k: " ".join(v) for k, v in PANELS.items()},
+                granulocyte_version=granulocyte_reference.VERSION, granulocyte_sha256=granulocyte_reference.SHA256,
                 lineage_version=lineage_scope.VERSION, panel_status=lineage_scope.status(missing),
                 lineage_panels={k: " ".join(v) for k, v in lineage_scope.PANELS.items()},
                 disabled=" ".join(sorted(disabled)),
@@ -92,11 +93,31 @@ def review(x, result, broad, fine, atlas, missing):
     coverage, program, granulocyte = lineage_scope.screen(x, missing)
     result["panel_status"] = coverage
     result["lineage_signal"] = program.mask(granulocyte, "granulocyte")
+    score, supplemental = granulocyte_reference.screen(x, missing)
+    result["granulocyte_support"] = score
+    adaptive = lineage_scope.PANELS["adaptive"]
+    supplemental &= ~granulocyte & program.eq("") & ~detected[adaptive].any(axis=1)
+    supplemental &= not missing.intersection(adaptive)
+    disputed = program.eq("granulocyte_review")
+    if disputed.any() and coverage == "supported":
+        supplemental.loc[disputed] = granulocyte_reference.dominant(x.loc[disputed], score[disputed], missing)
+    lymphoid = atlas.prediction.str.contains("T cells|NK cells|B cells")
+    supplemental &= ~(before.eq("Unknown") & lymphoid)
+    if coverage in ("granulocyte_gap", "both_gaps"):
+        # An incomplete receptor panel requires independent leukocyte evidence
+        # and no competing tissue program, even at sub-refusal levels.
+        tissue = [g for key in lineage_scope.STRUCTURAL for g in lineage_scope.PANELS[key]]
+        immune = lineage_scope.PANELS["immune"] + lineage_scope.PANELS["myeloid"]
+        supplemental &= (detected[immune].sum(axis=1) >= 2) & ~detected[tissue].any(axis=1)
+        supplemental &= coverage != "both_gaps"
+    result.loc[supplemental, "lineage_signal"] = "granulocyte_reference"
+    granulocyte |= supplemental
     lineage = ((before.isin(["B cells", "B-cell lineage", "Plasma cells"]) & hits["b"].gt(0))
                | (before.eq("T cells") & (hits["cd3"].gt(0) | hits["tcr"].gt(0)))
                | (before.isin(["NK cells", "ILC"]) & hits["nk"].gt(0)))
     scoped = (program.isin(lineage_scope.STRUCTURAL) & ~lineage & result.rare_rule.eq("")
               & result.transfer_reason.eq("retained"))
+    scoped &= ~(program.eq("erythroid") & before.str.startswith("Erythro"))
     # Protect even unassigned structural cells from downstream myeloid recovery.
     result.loc[scoped, "transfer_reason"] = "structural_evidence"
     result.loc[scoped & before.eq("Unknown"), "transfer_reason"] = "scope_hold"
@@ -110,7 +131,10 @@ def review(x, result, broad, fine, atlas, missing):
     for key in result.lineage_signal[revise | scoped].unique():
         mask = (revise | scoped) & result.lineage_signal.eq(key)
         panels = ("receptors", "activation", "granules") if key == "granulocyte" else (key,)
-        genes = pd.Index(g for k in panels for g in lineage_scope.PANELS[k])
+        if key == "granulocyte_reference":
+            genes = pd.Index(granulocyte_reference.GENES)
+        else:
+            genes = pd.Index(g for k in panels for g in lineage_scope.PANELS[k])
         result.loc[mask, "transfer_markers"] = [
             ";".join(genes[row]) for row in detected.loc[mask, genes].to_numpy()
         ]

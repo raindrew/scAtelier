@@ -31,7 +31,7 @@ from scatelier.engine.shared.markers import (
     schwannoma_primary_labels,
 )
 from scatelier.engine.shared import (
-    annotation_reliability, assay_panels, dc2_audit, embedding_atlas, immune_transfer, lineage_scope,
+    annotation_reliability, assay_panels, dc2_audit, embedding_atlas, granulocyte_reference, immune_transfer, lineage_scope,
     myeloid, myeloid_consensus, myeloid_state,
     state_mapping,
 )
@@ -485,6 +485,7 @@ class S10Annotation(BaseModule):
                     changed = states.eq("consensus")
                     reliability = annotation_reliability.summarize(adata.obs)
                     reliability["lineage"] = lineage_scope.summary(adata.obs)
+                    reliability["granulocyte_reference"] = granulocyte_reference.summary(adata.obs)
                     if deep:
                         fit = embedding_atlas.summary(adata.obs, rules["embedding"])
                         reliability["embedding"] = fit

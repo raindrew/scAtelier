@@ -472,6 +472,20 @@ def render_methods(snapshot, installed, *, lang):
                                 f"{screen['withheld']} 个（已计入拒识总数），{limited} 个细胞的检查面板覆盖有限。"
                                 f"另有 {screen['review']} 个粒细胞信号和 {screen['sparse']} 个髓系证据稀少的标签仅提示复核。"
                                 "有分文库基因清单时分别评估覆盖，不代表蛋白实测。"))
+                        if extra := audit.get("granulocyte_reference"):
+                            fingerprint(extra["version"], extra["sha256"])
+                            scored, added, withheld = nums(extra, "scored", "revised", "withheld")
+                            lines.append(tr(
+                                f"The depth-augmented RNA detection model scored {scored} eligible cells "
+                                "(lower bound for missing features). "
+                                f"With marker checks and support >=0.90 it accounted for {added} granulocyte "
+                                f"updates ({extra['limited']} with limited receptor coverage); extended non-immune "
+                                f"programs withheld {withheld} labels. Both are "
+                                "subsets of the preceding totals. Support is not a calibrated probability.",
+                                f"经模拟测序深度变化训练的 RNA 检出模型为 {scored} 个细胞评分，缺测时取下界。"
+                                f"经标记核对且支持度 ≥0.90，改判粒细胞 {added} 个（受体面板受限 {extra['limited']} 个）；"
+                                "扩展的非免疫信号使 "
+                                f"{withheld} 个标签暂缓采用。两项均已计入前述总数，支持度不是校准概率。"))
                         if fit := audit.get("embedding"):
                             fingerprint(fit["version"], fit["sha256"])
                             matched, switched, added = nums(fit, "matched", "switch", "provisional")

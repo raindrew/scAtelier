@@ -266,6 +266,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "Lineage: {g:,} granulocyte updates, {w:,} labels withheld, {r:,} to review, {n:,} with limited panels.": {
         "zh": "谱系复核：改判粒细胞 {g:,} 个，暂缓标注 {w:,} 个，待核对 {r:,} 个，面板不足 {n:,} 个。"},
     "Lineage signal": {"zh": "谱系信号"},
+    "Granulocyte support": {"zh": "粒细胞支持度"},
+    "RNA support, not accuracy. Lower bound for missing features. Blank if coverage is too low.": {
+        "zh": "RNA 支持度，不是准确率。缺测时取下界，覆盖不足时留空。"},
+    "Low-RNA reference": {"zh": "低 RNA 参考"},
+    "Neuronal RNA": {"zh": "神经元信号"},
+    "Glial RNA": {"zh": "胶质细胞信号"},
+    "Contractile RNA": {"zh": "肌肉收缩信号"},
+    "Erythroid RNA": {"zh": "红系信号"},
     "Check granulocytes": {"zh": "待核对粒细胞"},
     "Sparse myeloid evidence": {"zh": "髓系证据稀少"},
     "Competing signals or incomplete evidence. Not a granulocyte assignment.": {

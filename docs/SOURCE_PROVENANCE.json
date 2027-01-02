@@ -71,6 +71,13 @@
       "references": ["https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE234918", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE154763", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE131907", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE303868"]
     },
     {
+      "id": "granulocyte_reference_v1",
+      "status": "documented_reference",
+      "paths": ["src/scatelier/engine/shared/granulocyte_reference.py", "src/scatelier/engine/shared/granulocyte_reference_v1.json", "scripts/fit_granulocyte_reference.py", "docs/LOW_RNA.md"],
+      "origin": "Project-fitted aggregate coefficients from three author-labelled RNA cohorts and one enriched development library. No cells or identifiers. Separate sort lists used for evaluation only. See LOW_RNA.md.",
+      "references": ["https://doi.org/10.1186/s12943-025-02430-7", "https://doi.org/10.1038/s41591-020-0944-y", "https://doi.org/10.1038/s41467-026-71537-2", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE188288", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE149938"]
+    },
+    {
       "id": "lineage_scope_v1",
       "status": "documented_reference",
       "paths": ["src/scatelier/engine/shared/lineage_scope.py", "src/scatelier/engine/shared/assay_panels.py", "docs/LINEAGE_SCOPE.md"],

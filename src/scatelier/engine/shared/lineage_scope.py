@@ -24,8 +24,14 @@ PANELS = {
     "hepatic": "ALB APOA1 APOA2 TTR FGA FGB FGG ASGR1 FABP1".split(),
     "intestinal": "FABP2 KRT20 VIL1 CA1 GUCA2A MUC2 ALDOB".split(),
     "alveolar": "SFTPA1 SFTPA2 SFTPB SFTPC SCGB1A1".split(),
+    "contractile": "TNNT2 ACTC1 MYH6 MYH7 TNNI3 MYBPC3 TTN RYR2 PLN MYL2 MYL7 TCAP".split(),
+    "neuronal": "SNAP25 SYT1 STMN2 RBFOX3 MAP2 TUBB3 NEFL NEFM NEFH ELAVL3 SYP SLC17A7 GAD1 GAD2 GRIA2".split(),
+    "glial": "MBP PLP1 MOG MAG MOBP OLIG1 OLIG2 SOX10 CLDN11 SLC1A2 SLC1A3 GFAP AQP4".split(),
+    "erythroid": "AHSP ALAS2 CA1 SLC4A1 GYPA KLF1 HBD EPB42".split(),
+    "inflammation": ["S100A8", "S100A9"],
 }
-STRUCTURAL = ("epithelium", "basal", "vascular", "matrix", "mural", "hepatic", "intestinal", "alveolar")
+EXTENDED = ("contractile", "neuronal", "glial", "erythroid")
+STRUCTURAL = ("epithelium", "basal", "vascular", "matrix", "mural", "hepatic", "intestinal", "alveolar", *EXTENDED)
 GENES = tuple(dict.fromkeys(g for panel in PANELS.values() for g in panel))
 COLUMNS = ("lineage_signal", "panel_status")
 STATES = ("supported", "granulocyte_gap", "structural_gap", "both_gaps")
@@ -59,6 +65,16 @@ def screen(x, missing):
     if coverage not in ("structural_gap", "both_gaps"):
         for key in STRUCTURAL:
             strong = (hits[key] >= 3) & (strength[key] >= 4) & (strength[key] > 2 * immune)
+            if key in EXTENDED:
+                unavailable = len(missing.intersection(PANELS["mononuclear"]))
+                protectors = ("immune", "myeloid", "adaptive", "inflammation", "activation")
+                if unavailable > 1 or any(missing.intersection(PANELS[k]) for k in protectors):
+                    continue
+                strong &= (hits["myeloid"] <= 1) & hits["adaptive"].eq(0) & hits["receptors"].eq(0)
+                strong &= (hits["mononuclear"] + unavailable < 2) & (hits["activation"] == 0)
+                strong &= hits["inflammation"].eq(0)
+                if unavailable:
+                    strong &= hits["immune"].eq(0) & (hits[key] >= 4)
             if key in ("basal", "matrix"):
                 strong &= (hits[key] >= 4) & hits["immune"].eq(0) & hits["adaptive"].eq(0)
             if key == "basal":
@@ -92,14 +108,16 @@ def summary(obs):
                 protected=int(obs.transfer_reason.eq("scope_hold").sum()))
 
 
-def valid(info, comp, rejected):
+def valid(info, comp, rejected, limited=0):
     if not isinstance(info, dict) or info.get("version") != VERSION:
         return False
     values = [info.get(k) for k in (*STATES, "granulocytes", "withheld", "protected", "review", "sparse")]
     return (all(isinstance(n, (int, np.integer)) and not isinstance(n, (bool, np.bool_))
                 and 0 <= n <= sum(comp.values()) for n in [*values, rejected])
             and sum(info[k] for k in STATES) == sum(comp.values())
-            and info["granulocytes"] <= min(comp.get("Granulocytes", 0), info["supported"] + info["structural_gap"])
+            and 0 <= limited <= min(info["granulocytes"], info["granulocyte_gap"] + info["both_gaps"])
+            and info["granulocytes"] <= min(comp.get("Granulocytes", 0),
+                                            info["supported"] + info["structural_gap"] + limited)
             and info["withheld"] <= rejected
             and sum(values[len(STATES):]) <= sum(comp.values())
             and info["sparse"] <= comp.get("Monocytes", 0) + comp.get("Macrophages", 0)

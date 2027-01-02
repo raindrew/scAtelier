@@ -140,6 +140,15 @@ def test_pinned_reference_is_opt_in_and_reversible(example, monkeypatch, tmp_pat
     assert restored.obs.deep_fit.eq("panel").all()
     snapshot["step_results"][step.module_id]["artifacts"] = fit.artifacts
     assert "未执行 SCimilarity" in render_methods(snapshot, {}, lang="zh")
+    assert "模拟测序深度变化" in render_methods(snapshot, {}, lang="zh")
+    assert "depth-augmented" in render_methods(snapshot, {}, lang="en")
+    model = fit.artifacts["reliability"]["granulocyte_reference"]
+    for key, value in {"scored": True, "revised": 1, "withheld": 1, "limited": 1, "sha256": "different"}.items():
+        old = model[key]
+        model[key] = value
+        assert not annotation_advice.verify(fit.artifacts)
+        model[key] = old
+    assert annotation_advice.verify(fit.artifacts)
     assert not step.run(restored, dict(params, cluster_key="deep_label"), str(tmp_path)).success
     summary["matched"] = 1
     assert not annotation_advice.verify(fit.artifacts)
@@ -189,6 +198,8 @@ def test_panel_local_atlas_after_import(example, monkeypatch, tmp_path):
     assert annotation_advice.verify(result.artifacts)
     audit = result.artifacts["reliability"]
     assert audit["embedding"]["panel"] == 6
+    assert audit["granulocyte_reference"]["scored"] == 6
+    assert data.obs.granulocyte_support.notna().tolist() == [False] * 6 + [True] * 6
     assert len(data.uns["scatelier_annotation"]["rare_review"]["assays"]) == 2
     data.write_h5ad(tmp_path / "joint.h5ad")
     audit["embedding"]["panels"]["panel_0"]["cells"] = 7

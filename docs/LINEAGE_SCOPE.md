@@ -14,12 +14,15 @@ The standard cluster method is unchanged.
 ## Reading the evidence
 
 - `lineage-scope-v1` compares per-cell RNA programs before myeloid transfer.
-  To change a mononuclear or unresolved call to Granulocytes requires at
+  The original rule to change a mononuclear or unresolved call to Granulocytes requires at
   least two of FCGR3B, CXCR1, CXCR2 and CEACAM8 plus corroboration, limited
   competing evidence and a supported panel. FCN1 plus VCAN, strong antigen
   presentation or a competing rare call can block the change. S100A8/A9
   alone cannot trigger it. The checks are neutrophil-oriented, not a
   classifier for every granulocyte subtype.
+- The [supplemental reference](LOW_RNA.md) provides a second, constrained
+  route and additional non-immune checks. The historical benchmark below
+  predates it. 低 RNA 补充模型和扩展拒识规则的验证单列，以下为旧版基线。
 - `granulocyte_review` reports a signal without making that change.
   `sparse_myeloid` flags a final monocyte/macrophage call with no detected
   RNA in the receptor, mononuclear, CD14 and recruitment sets. Neither flag

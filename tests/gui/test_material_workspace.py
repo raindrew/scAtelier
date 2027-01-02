@@ -643,6 +643,14 @@ def test_transfer_shows_evidence_without_extra_options(material_window, tmp_path
     assert "没有据此改判" in model.index(0, 1).data(Qt.ToolTipRole)
     assert model.index(1, 1).data() == "髓系证据稀少"
     assert "不代表" in model.index(1, 2).data(Qt.ToolTipRole)
+    review.write_text("cell_type,lineage_signal,granulocyte_support\n"
+                      "Granulocytes,granulocyte_reference,0.9999999\nUnknown,glial,\n")
+    ws.set_results(StepResult.ok(artifacts={"tables": [str(review)]}))
+    model = ws.table.model()
+    assert model.index(0, 1).data() == "低 RNA 参考"
+    assert model.index(0, 2).data() == ">0.9999"
+    assert "不是准确率" in model.index(0, 2).data(Qt.ToolTipRole)
+    assert model.index(1, 1).data() == "胶质细胞信号"
     review.write_text("cell_type,axis_review,axis_before,axis_prediction,axis_position,axis_support\n"
                       "Monocytes,disagreed,Monocytes,Macrophages,0.72654,0.62188\n")
     ws.set_results(StepResult.ok(artifacts={"tables": [str(review)], "transfer_version": "immune-transfer-v1",
