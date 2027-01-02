@@ -1892,13 +1892,13 @@
     {
       "name": "pillow",
       "status": "installed",
-      "version": "13.0.0",
+      "version": "13.1.0",
       "license_expression": "MIT-CMU",
       "license": "MIT-CMU",
       "license_classifiers": [],
       "license_files": [
         {
-          "path": "pillow-13.0.0.dist-info/licenses/LICENSE",
+          "path": "pillow-13.1.0.dist-info/licenses/LICENSE",
           "sha256": "dda12a98c1979cf3d94df1cff45d27a4cb3f04a60c76f76902ac54cac03ec0ce",
           "bytes": 70307
         }
@@ -1907,7 +1907,7 @@
         "Release notes, https://pillow.readthedocs.io/en/stable/releasenotes/index.html",
         "Changelog, https://github.com/python-pillow/Pillow/releases",
         "Documentation, https://pillow.readthedocs.io",
-        "Funding, https://tidelift.com/lifter/search/pypi/pillow",
+        "Funding, https://github.com/sponsors/python-pillow",
         "Homepage, https://python-pillow.org",
         "Mastodon, https://fosstodon.org/@pillow",
         "Security, https://pillow.readthedocs.io/en/stable/handbook/security.html",

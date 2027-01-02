@@ -63,7 +63,7 @@ openpyxl==3.1.5
 packaging==26.0
 pandas==2.3.3
 patsy==1.0.2
-pillow==13.0.0
+pillow==13.1.0
 platformdirs==4.9.4
 plotly==6.9.0
 plotnine==0.15.7

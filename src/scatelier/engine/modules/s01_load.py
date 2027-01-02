@@ -177,7 +177,13 @@ class S01LoadData(BaseModule):
                 join="outer",
                 merge="first",
                 uns_merge="first",
+                fill_value=0,
             )
+            from scatelier.engine.shared.assay_panels import preserve
+            try:
+                preserve(merged, adatas)
+            except ValueError as exc:
+                return StepResult.fail([str(exc)])
 
         # Loading should preserve the source matrix. Optional coarse filtering is
         # available for CLI/batch imports but disabled by default in the GUI.

@@ -627,6 +627,22 @@ def test_transfer_shows_evidence_without_extra_options(material_window, tmp_path
     model = ws.table.model()
     assert model.index(0, 3).data() == "NK 证据"
     assert model.index(0, 3).data(Qt.ToolTipRole) == "GNLY, KLRD1"
+    review.write_text("cell_type,transfer_reason,transfer_markers,panel_status\n"
+                      "Granulocytes,granulocyte,FCGR3B;CXCR1;CSF3R,structural_gap\n")
+    ws.set_results(StepResult.ok(artifacts={"tables": [str(review)]}))
+    model = ws.table.model()
+    assert model.index(0, 1).data() == "粒细胞证据"
+    assert model.index(0, 1).data(Qt.ToolTipRole) == "FCGR3B, CXCR1, CSF3R"
+    assert model.index(0, 2).data() == "组织面板不足"
+    review.write_text("cell_type,lineage_signal,panel_status\n"
+                      "Monocytes,granulocyte_review,granulocyte_gap\n"
+                      "Macrophages,sparse_myeloid,supported\n")
+    ws.set_results(StepResult.ok(artifacts={"tables": [str(review)]}))
+    model = ws.table.model()
+    assert model.index(0, 1).data() == "待核对粒细胞"
+    assert "没有据此改判" in model.index(0, 1).data(Qt.ToolTipRole)
+    assert model.index(1, 1).data() == "髓系证据稀少"
+    assert "不代表" in model.index(1, 2).data(Qt.ToolTipRole)
     review.write_text("cell_type,axis_review,axis_before,axis_prediction,axis_position,axis_support\n"
                       "Monocytes,disagreed,Monocytes,Macrophages,0.72654,0.62188\n")
     ws.set_results(StepResult.ok(artifacts={"tables": [str(review)], "transfer_version": "immune-transfer-v1",

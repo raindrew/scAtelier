@@ -7,12 +7,15 @@ revised labels. Unknown is an abstention, not a reason to delete a cell.
 Use another annotation method for a mixed tissue census.
 The [retained-label audit](LABEL_RELIABILITY.md) flags possible scope and
 confidence issues without revising calls. Review scores are not accuracy.
+See [lineage and probe coverage](LINEAGE_SCOPE.md) for additional reasons to
+withhold immune labels, granulocyte changes and limits on transfer in mixed libraries.
 
 **细胞类型 > 人免疫细胞 · 跨组织图谱复核**：仅用于已确认物种的人免疫细胞。
 不会删除细胞，也不需要另选组织。逐细胞表保留原判、图谱预测及复核理由。
 未知不等于低质量或发现新细胞。[髓系状态复核](MYELOID_STATE.md)新增连续评分，
 只细化混合类。其后的[跨组织联合复核](ENDPOINT_CONSENSUS.md)可能改判单核与巨噬细胞或暂定补注。
 还可选用 [SCimilarity](EMBEDDING_ATLAS.md) 在本机独立核对图谱适用性。默认关闭。
+详见[谱系与探针覆盖](LINEAGE_SCOPE.md)：哪些标签暂缓采用、哪些只提示复核，以及混合文库的限制。
 请按样本核对分歧和蛋白证据，不要只用分数决定最终标签。
 在[标签可靠性复核](LABEL_RELIABILITY.md)中查看原因及范围限制，或问助手“哪些注释需要复核？”。
 

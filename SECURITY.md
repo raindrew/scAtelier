@@ -82,40 +82,24 @@ The Apple Silicon constraints now pin PyArrow 26.0.1 for
 Existing environments are not patched by a source checkout alone. After
 updating, rerun the macOS installer or update PyArrow in the environment you use.
 
-## Known dependency advisory (2026-12-29)
+## Pillow dependency update (2027-01-02)
 
-The Apple Silicon constraints include Pillow 13.0.0. GitHub lists
-[GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
-for ImageMath integer operations without listing a patch. The
-[Pillow maintainer advisory](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9)
-names 13.1.0 as fixed, but the [PyPI release index](https://pypi.org/project/pillow/#history)
-did not offer that version at review time. The pinned version remains affected.
-The application source has no direct use of ImageMath. This does not rule out
-indirect exposure, including through extensions. Avoid untrusted images and
-plugins. Recheck the upstream advisory before release and retest a fixed build
-when available. This finding has not been suppressed in the audit.
+Current source requires Pillow >=13.1.0. The Apple Silicon installer pins
+[13.1.0](https://pypi.org/project/pillow/13.1.0/), identified by the
+[Pillow maintainers](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9)
+as the fix for [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9).
+The temporary source-beta exception has been removed. All current checks use
+the strict dependency audit, with no separate GitHub credential.
 
-### Source beta decision
+The published v0.1.0-beta and v0.2.0-beta sources and existing installations
+do not change retroactively. Their 13.0.0 pin is affected: certain integer
+operations in ImageMath can crash the process. No direct use was identified
+in the application. Use trusted inputs and plugins only. To pick up the fix,
+install the updated source in a fresh directory and check the environment with
+`python -c "import PIL; print(PIL.__version__)"` using the application Python.
+Rerunning an old installer can restore its vulnerable pin.
 
-**CVE-2026-137940 remains open.** This is risk acceptance, not a fix.
-Only the two explicitly reviewed research source betas may proceed with this exact
-pin, finding and visible warning. The standard command `python scripts/check_dependencies.py`
-still fails. The Checks workflow opts into `--source-beta` on branches and
-the exact `v0.1.0-beta` (0.1.0) and `v0.2.0-beta` (0.2.0b1) tags;
-other version tags use the strict check. Mismatched package and tag versions
-cannot use this exception. The original expiry is unchanged.
-This is not approval for a stable release, binaries or a visibility change.
-
-Keep the repository alert open and monitor GitHub and PyPI daily. Reassess
-**before 2027-01-31 UTC**. The exception fails closed on expiry, missing
-coverage, additional findings, severity above medium, changed version range,
-published patch information, a newer non-yanked stable release, unavailable
-upstream checks or direct ImageMath references in application Python sources.
-When a fix appears, review it, update the constraints and inventory together,
-remove the exception and rerun the strict audit, clean installation,
-image/export checks and real-data workflows. Never dismiss the alert to pass CI.
-
-**中文：** 当前固定版本仍受影响，暂未发现应用直接调用相关接口，但不排除间接风险。
-仅对 v0.1.0-beta 和 v0.2.0-beta 科研源码测试版限时接受此风险，原到期日不延长。
-保留告警，持续跟进修复。只使用可信的图片、
-插件、模型和项目。请勿在公开反馈中附上密钥、原始数据、项目目录或未脱敏的日志。
+**中文：** 当前源码将 Pillow 升至 13.1.0，移除限时豁免。已发布的两个测试版及旧环境
+不会自动修复，旧安装脚本仍可能装回受影响的 13.0.0。请在新目录安装更新后的源码，
+并用应用环境中的 Python 核对版本。只使用可信的图片、插件、模型和项目。
+请勿在公开反馈中附上密钥、原始数据、项目目录或未脱敏的日志。

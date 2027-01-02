@@ -85,6 +85,9 @@ def assess(x, rows, broad, fine, info):
     for name in COLUMNS[:-2]:
         rows[name] = np.nan
     rows["structural_signal"] = structural_signal(x, info)
+    if "lineage_signal" in rows:
+        from .lineage_scope import STRUCTURAL
+        rows["structural_signal"] |= rows.lineage_signal.isin(STRUCTURAL)
     rows["label_check"] = ""
     # Do not score mixed calls refined by the axis, or condition on evaluation metadata.
     use = rows.axis_before.isin(ENDPOINTS) & rows.axis_position.notna()

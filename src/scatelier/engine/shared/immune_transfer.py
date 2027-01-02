@@ -2,6 +2,7 @@
 
 import pandas as pd
 
+from . import lineage_scope
 from .i18n import t
 from .lineage_review import CHECKS, CONTEXT, RULES
 
@@ -25,12 +26,13 @@ PANELS = {
     "patrolling": ["FCGR3A", "MS4A7", "LST1", "LILRB2", "CD14"],
     "b": ["CD79A", "CD79B", "MS4A1", "CD19", "MZB1"],
 }
-GENES = tuple(dict.fromkeys(g for genes in PANELS.values() for g in genes))
+CORE = tuple(dict.fromkeys(g for genes in PANELS.values() for g in genes))
+GENES = tuple(dict.fromkeys(CORE + lineage_scope.GENES))
 COLUMNS = ("transfer_before", "transfer_prediction", "transfer_score", "transfer_gap",
-           "transfer_reason", "transfer_markers")
+           "transfer_reason", "transfer_markers", *lineage_scope.COLUMNS)
 NK = ("NK cells", "CD16+ NK cells", "CD16- NK cells", "Cycling NK cells")
 MONO = ("Monocytes", "Classical monocytes", "Non-classical monocytes", "Cycling monocytes")
-REJECT = ("outside_scope", "weak_support")
+REJECT = ("outside_scope", "weak_support", "structural_evidence")
 
 
 def _disabled(missing):
@@ -39,9 +41,11 @@ def _disabled(missing):
 
 def describe(missing):
     disabled = _disabled(missing)
-    if "leukocyte" in disabled or len(set(GENES) - missing) < .4 * len(GENES):
+    if "leukocyte" in disabled or len(set(CORE) - missing) < .4 * len(CORE):
         raise ValueError(t("Insufficient human marker coverage. Check gene symbols or use the unmodified reference."))
     return dict(version=VERSION, panels={k: " ".join(v) for k, v in PANELS.items()},
+                lineage_version=lineage_scope.VERSION, panel_status=lineage_scope.status(missing),
+                lineage_panels={k: " ".join(v) for k, v in lineage_scope.PANELS.items()},
                 disabled=" ".join(sorted(disabled)),
                 missing=" ".join(sorted(missing.intersection(GENES))), model=MODEL)
 
@@ -85,6 +89,31 @@ def review(x, result, broad, fine, atlas, missing):
     structural_hit = structural & (max_immune <= 1) & ~protected & (structural_atlas | fine.label.eq("Unknown"))
     assign(outside | structural_hit,
            "Unknown", "outside_scope", "epithelial", "stromal", "vascular")
+    coverage, program, granulocyte = lineage_scope.screen(x, missing)
+    result["panel_status"] = coverage
+    result["lineage_signal"] = program.mask(granulocyte, "granulocyte")
+    lineage = ((before.isin(["B cells", "B-cell lineage", "Plasma cells"]) & hits["b"].gt(0))
+               | (before.eq("T cells") & (hits["cd3"].gt(0) | hits["tcr"].gt(0)))
+               | (before.isin(["NK cells", "ILC"]) & hits["nk"].gt(0)))
+    scoped = (program.isin(lineage_scope.STRUCTURAL) & ~lineage & result.rare_rule.eq("")
+              & result.transfer_reason.eq("retained"))
+    # Protect even unassigned structural cells from downstream myeloid recovery.
+    result.loc[scoped, "transfer_reason"] = "structural_evidence"
+    result.loc[scoped & before.eq("Unknown"), "transfer_reason"] = "scope_hold"
+    result.loc[scoped, "cell_type"] = "Unknown"
+    revise = (granulocyte & result.rare_rule.eq("") & result.transfer_reason.eq("retained")
+              & before.isin(["Monocytes", "Macrophages", "Mono-mac", "MNP", "Unknown"]))
+    revise &= ~fine.label.isin(["DC1", "DC2", "Migratory DCs", "pDC"])
+    result.loc[granulocyte & ~revise, "lineage_signal"] = "granulocyte_review"
+    result.loc[revise, "transfer_reason"] = "granulocyte"
+    result.loc[revise, "cell_type"] = "Granulocytes"
+    for key in result.lineage_signal[revise | scoped].unique():
+        mask = (revise | scoped) & result.lineage_signal.eq(key)
+        panels = ("receptors", "activation", "granules") if key == "granulocyte" else (key,)
+        genes = pd.Index(g for k in panels for g in lineage_scope.PANELS[k])
+        result.loc[mask, "transfer_markers"] = [
+            ";".join(genes[row]) for row in detected.loc[mask, genes].to_numpy()
+        ]
     supported = atlas.confidence.ge(.75) & atlas.score_gap.ge(.2)
     mapped = atlas.label.where(supported, "Unknown")
     unknown = before.eq("Unknown")
@@ -147,3 +176,11 @@ def review(x, result, broad, fine, atlas, missing):
     weak = (broad.confidence.lt(.65) & broad.score_gap.lt(.1) & fine.label.eq("Unknown")
             & mapped.eq("Unknown") & result.rare_rule.eq(""))
     assign(weak, "Unknown", "weak_support")
+
+
+def flag_sparse(x, rows):
+    """Flag a lack of distinguishing RNA after all label changes, never revise a call on absence."""
+    anchors = [g for key in ("monocyte", "mononuclear", "recruitment", "receptors")
+               for g in lineage_scope.PANELS[key]]
+    myeloid = rows.cell_type.isin(["Monocytes", "Macrophages"]) & rows.lineage_signal.eq("")
+    rows.loc[myeloid & ~x[anchors].gt(0).any(axis=1), "lineage_signal"] = "sparse_myeloid"

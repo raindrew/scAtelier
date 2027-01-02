@@ -9,7 +9,7 @@ without losing your original analysis.
 
 **Apple Silicon · English and 简体中文 · research beta from source.**
 Built with PySide6, Scanpy and AnnData. No account needed for local analysis.
-Not for clinical use. See the [open Pillow advisory and privacy notes](SECURITY.md).
+Not for clinical use. See [Pillow guidance for earlier tags and privacy notes](SECURITY.md).
 
 ![The scAtelier desktop showing MS4A1 expression in a synthetic UMAP](docs/workspace-demo.png)
 
@@ -156,6 +156,9 @@ Check both against independent evidence. Support is not final label accuracy.
 Optional [SCimilarity review](docs/EMBEDDING_ATLAS.md) maps to a frozen donor
 atlas locally. It is off by default. Inspect coverage, conflicts and provisional
 calls, especially for diseased or fixed tissue. Similarity is not a probability.
+[Lineage checks](docs/LINEAGE_SCOPE.md) compare granulocyte, mononuclear and
+structural RNA. Import libraries separately to preserve different probe lists.
+Check flagged calls: coverage does not establish identity.
 [Label review](docs/LABEL_RELIABILITY.md) prioritizes retained calls for inspection
 using cohort sensitivity and sorted synovial RNA. The local assistant explains
 what to check. It does not measure protein or change these labels.
