@@ -5,7 +5,8 @@ import pandas as pd
 from scipy.sparse import issparse
 
 from scatelier.engine.shared import (
-    annotation_reliability, dc2_atlas, dc2_audit, immune_transfer, myeloid, myeloid_consensus, myeloid_state, state_mapping,
+    annotation_reliability, dc2_atlas, dc2_audit, embedding_atlas, immune_transfer, myeloid, myeloid_consensus,
+    myeloid_state, state_mapping,
 )
 from scatelier.engine.shared.i18n import t
 
@@ -81,7 +82,8 @@ def _decide(x, broad, fine, absent, disabled):
     return result
 
 
-def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="general", mapped=None, transfer=None):
+def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="general", mapped=None, transfer=None,
+           deep_reference=False):
     if not (data.obs_names.is_unique and broad.index.equals(data.obs_names) and fine.index.equals(data.obs_names)):
         raise ValueError(t("Model output does not match the cell IDs. No labels applied."))
     genes = GENES if tissue == "general" else tuple(dict.fromkeys(GENES + myeloid.GENES + dc2_audit.GENES))
@@ -98,6 +100,8 @@ def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="gener
         info["axis"] = myeloid_state.describe(absent_genes)
         info["reliability"] = annotation_reliability.describe(absent_genes)
         info["consensus"] = myeloid_consensus.describe()
+        if deep_reference:
+            deep, info["embedding"] = embedding_atlas.map_cells(data, symbols, source)
     if tissue != "general":
         info["myeloid"] = myeloid.describe(tissue, [g for g in myeloid.GENES if g in absent_genes])
         info["dc2_audit"] = dc2_audit.describe(absent_genes)
@@ -132,6 +136,8 @@ def refine(data, symbols, source, broad, fine, block_size=4096, *, tissue="gener
             annotation_reliability.assess(frame, result, broad.iloc[sl], fine.iloc[sl], info["reliability"])
             coverage = 0. if info["reliability"]["scope_missing"] else info["axis"]["coverage"]
             myeloid_consensus.review(frame, result, fine.iloc[sl], broad.iloc[sl], coverage)
+            if deep_reference:
+                embedding_atlas.review(frame, result, broad.iloc[sl], deep.iloc[sl], absent_genes)
         if tissue != "general":
             myeloid.apply_review(frame, result, fine.iloc[sl], tissue, missing=absent_genes,
                                   allow_cross="cDC2" not in disabled)

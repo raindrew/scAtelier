@@ -71,6 +71,13 @@
       "references": ["https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE234918", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE154763", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE131907", "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE303868"]
     },
     {
+      "id": "embedding_atlas_v1",
+      "status": "documented_reference",
+      "paths": ["src/scatelier/engine/shared/embedding_atlas.py", "src/scatelier/engine/shared/embedding_atlas_v1.json", "src/scatelier/engine/shared/scimilarity.py", "scripts/build_embedding_atlas.py", "docs/EMBEDDING_ATLAS.md"],
+      "origin": "Local NumPy implementation of inference for a separately downloaded SAIL encoder and project-computed aggregate centroids. No third-party weights, individual embeddings or donor identifiers are bundled.",
+      "references": ["https://doi.org/10.1038/s41586-024-08411-y", "https://github.com/Genentech/scimilarity", "https://huggingface.co/sail-mskcc/scimilarity_expanded_model/tree/3c98677160b297eedc017e9ba2762352690aaf24", "https://doi.org/10.1126/science.aat5031", "https://doi.org/10.1016/j.immuni.2023.01.032", "https://doi.org/10.1016/j.ccell.2022.11.001", "https://doi.org/10.1101/2024.11.01.621259"]
+    },
+    {
       "id": "sorted_v1",
       "status": "documented_reference",
       "paths": ["src/scatelier/engine/shared/sorted_v1.json", "scripts/fit_sorted_reference.py", "docs/CROSS_CHECKS.md"],

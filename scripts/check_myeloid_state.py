@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
+from scatelier.engine.shared import embedding_atlas
 from scatelier.engine.shared.myeloid_consensus import MIN_MEAN, MIN_SINGLE
 from scatelier.engine.shared.myeloid_state import AMBIGUOUS
 
@@ -28,7 +29,38 @@ def compare(evidence, reference):
     y = truth.target.reindex(rows.index)
     if not y.isin([*ENDPOINTS, "other", "unlabeled"]).all() or not y.isin(ENDPOINTS).any():
         raise ValueError("Expected reference endpoints, other or unlabeled.")
-    before, after = rows.axis_before, rows.cell_type
+    before, final = rows.axis_before, rows.cell_type
+    after = final
+    embedding = {}
+    if set(pd.read_csv(evidence, nrows=0).columns).intersection(embedding_atlas.COLUMNS):
+        atlas = load(evidence, embedding_atlas.COLUMNS)
+        after = atlas.deep_before
+        switch = atlas.deep_review.eq("switch")
+        extra = atlas.deep_review.eq("provisional")
+        update = switch | extra
+        match = atlas.deep_fit.eq("matched")
+        if (not atlas.deep_fit.isin(embedding_atlas.STATES).all()
+                or not match.equals(atlas.deep_review.isin(["agree", "conflict", "switch", "provisional"]))
+                or not atlas.deep_review[~match].eq("").all()
+                or not atlas.deep_review.eq("agree").equals(match & after.eq(atlas.deep_label))
+                or not before[update].equals(after[update]) or not rows.axis_review[extra].eq("").all()
+                or atlas.deep_label[match].str.strip().eq("").any()
+                or not update.equals(after.ne(final)) or not after[switch].isin(ENDPOINTS).all()
+                or not after[extra].eq("Unknown").all() or not final[update].isin(ENDPOINTS).all()
+                or not atlas.deep_label[update].equals(final[update])):
+            raise ValueError("Invalid embedding transition.")
+        sim, gap, other, hits, fraction = (pd.to_numeric(atlas[k][match]) for k in
+                                            ("deep_similarity", "deep_gap", "deep_other", "deep_genes", "deep_fraction"))
+        if (not sim.between(embedding_atlas.MIN_SIMILARITY, 1).all()
+                or not gap.between(embedding_atlas.MIN_GAP, 2).all()
+                or not other.between(embedding_atlas.MIN_OTHER, sim).all()
+                or not (other > sim - gap).all()
+                or not hits.between(embedding_atlas.MIN_DETECTED, embedding_atlas.scimilarity.WIDTH).all()
+                or not (hits % 1 == 0).all()
+                or not fraction.between(embedding_atlas.MIN_FRACTION, 1.000001).all()):
+            raise ValueError("Invalid embedding evidence.")
+        embedding = dict(atlas_switches=int(switch.sum()), atlas_provisional=int(extra.sum()),
+                         atlas_gained=int((update & final.eq(y)).sum()), atlas_lost=int((update & after.eq(y)).sum()))
     changed = before.ne(after)
     consensus = rows.axis_review.eq("consensus")
     recovered = rows.axis_review.eq("recovered")
@@ -55,7 +87,7 @@ def compare(evidence, reference):
     auc = None
     if y[eligible].nunique() == 2:
         auc = float(roc_auc_score(y[eligible].eq("Macrophages"), pos[eligible]))
-    report = {"cells": len(y), "revised": int(changed.sum()), "scored": int(scored.sum()),
+    report = {**embedding, "cells": len(y), "revised": int(changed.sum()), "scored": int(scored.sum()),
               "consensus": int(consensus.sum()),
               "recovered": int(recovered.sum()),
               "recovered_matches": int((recovered & after.eq(y)).sum()),
@@ -70,9 +102,9 @@ def compare(evidence, reference):
         report["classes"][label] = {
             "reference": int(positive.sum()), "scored": int((positive & scored).sum()),
             "before": int((positive & before.eq(label)).sum()),
-            "after": int((positive & after.eq(label)).sum()),
+            "after": int((positive & final.eq(label)).sum()),
             "other_before": int((other & before.eq(label)).sum()),
-            "other_after": int((other & after.eq(label)).sum()),
+            "other_after": int((other & final.eq(label)).sum()),
         }
     return report
 

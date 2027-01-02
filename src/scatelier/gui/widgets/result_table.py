@@ -185,6 +185,14 @@ class ResultModel(QAbstractTableModel):
             return t("Range across six fits, each omitting one cancer cohort. Not a confidence interval.")
         if key == "gate_contrast" and role == Qt.ToolTipRole:
             return t("Positive: closer to CD163+ CD206+ sorted synovial RNA. Not a protein measurement.")
+        if key == "deep_fit":
+            return t({"panel": "Limited panel", "shallow": "Low RNA coverage", "distant": "Outside atlas",
+                      "ambiguous": "Unclear match", "matched": "Atlas match"}.get(value, value))
+        if key == "deep_review":
+            return t({"agree": "Agreement", "conflict": "Disagreement: kept", "switch": "Cross-tissue revision",
+                      "provisional": "Provisional assignment"}.get(value, value))
+        if key in {"deep_similarity", "deep_gap", "deep_other"} and role == Qt.ToolTipRole:
+            return t("Cosine similarity or gap between classes, not accuracy.")
         if key == "axis_review":
             return t({"disagreed": "Disagreement: kept", "revised": "Revised", "consensus": "Cross-tissue revision",
                       "recovered": "Provisional assignment",
@@ -229,7 +237,8 @@ class ResultModel(QAbstractTableModel):
         if role == Qt.DisplayRole and key in {"logfoldchanges", "pvals_adj", "scores", "best_score", "margin", "pass_pct",
                                                "celltypist_confidence", "celltypist_subtype_score", "myeloid_score",
                                                "transfer_score", "transfer_gap", "axis_position", "axis_support",
-                                               "endpoint_mean", "endpoint_min",
+                                               "endpoint_mean", "endpoint_min", "deep_similarity", "deep_gap",
+                                               "deep_other", "deep_fraction",
                                                "pooled_support", "cohort_spread", "gate_contrast",
                                                "sorted_margin", "atlas_margin", "state_margin", "doublet_coex_pct",
                                                "doublet_refit_min", "doublet_mix_pct", "mt_loss_pct",
@@ -469,7 +478,12 @@ class ResultTable(QTableView):
             title = "Reference subtypes" if filename == "subtype_summary.csv" else "Cell Types"
             fields = [("cell_type", title), ("n_cells", "Cells"), ("pct", "Share (%)")]
         if detail:
-            fields[4:4] = [("label_check", "Review priority"), ("pooled_support", "Pooled support"),
+            fields[4:4] = [("deep_fit", "Atlas fit"), ("deep_review", "SCimilarity review"),
+                           ("deep_before", "Before SCimilarity"), ("deep_label", "Nearest class"),
+                           ("deep_similarity", "Similarity"), ("deep_gap", "Class gap"),
+                           ("deep_other", "Second donor"), ("deep_genes", "Detected in panel"),
+                           ("deep_fraction", "RNA in panel"),
+                           ("label_check", "Review priority"), ("pooled_support", "Pooled support"),
                            ("cohort_spread", "Tissue sensitivity"), ("gate_contrast", "Sorted RNA contrast"),
                            ("axis_review", "Axis review"), ("axis_before", "Before axis"),
                            ("axis_prediction", "Axis proposal"), ("axis_position", "Mono to macro"),

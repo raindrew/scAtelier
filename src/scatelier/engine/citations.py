@@ -63,6 +63,10 @@ def candidate_references(installed, state=None):
             "celltypist", "pbmc_reference", "rare_immune", "immune_transfer"
         }:
             methods = ["celltypist"]
+            from .shared.annotation_advice import verify
+            if verify(artifacts) and (fit := artifacts["reliability"].get("embedding")):
+                if fit["matched"] + fit["distant"] + fit["ambiguous"]:
+                    methods.append("scimilarity")
         elif step == "s11_modules" and params.get("score_method", "scanpy") == "aucell":
             methods = ["decoupler", "aucell"]
         elif step == "s16_trajectory":

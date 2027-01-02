@@ -1046,8 +1046,17 @@ class MainWindow(QMainWindow):
         self.run_module(module_id, params)
 
     def _confirm_reference_models(self, settings):
+        from scatelier.engine.shared import scimilarity
         from scatelier.engine.shared.reference_labels import missing_models
+        settings = list(settings)
         needed = sorted({model for params in settings for model in missing_models(params)})
+        if any(p.get("method") == "immune_transfer" and p.get("deep_reference") is True
+               for p in settings) and scimilarity.missing():
+            return QMessageBox.question(
+                self, t("Download reference models?"),
+                t("Download SCimilarity from SAIL on Hugging Face (up to 125 MB) and any listed CellTypist models? Your data stays on this Mac.")
+                + ("\n\n" + "\n".join(needed) if needed else ""), QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            ) == QMessageBox.Yes
         if not needed:
             return True
         return QMessageBox.question(

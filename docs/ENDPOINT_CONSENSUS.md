@@ -70,7 +70,9 @@ Match one unique `cell_id` per row in both files; `target` is Monocytes,
 Macrophages, other or unlabeled. Use unlabeled for unassessed cells.
 The evaluator's before column is pre-axis. For the comparison below use
 two S10 exports keyed by cell ID, baseline commit `2840458` vs candidate.
-Only `consensus` and `recovered` should differ in final label.
+Only `consensus` and `recovered` should differ across the axis step. With
+[SCimilarity](EMBEDDING_ATLAS.md) enabled, its input `deep_before` is the
+output of that step. Audit the separate atlas step against `cell_type`.
 
 ## Paired Mac results
 

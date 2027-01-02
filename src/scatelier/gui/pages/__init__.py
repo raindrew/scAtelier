@@ -1167,13 +1167,14 @@ class AnnotationPage(AnalysisPage):
     def get_params(self):
         # Exclude irrelevant model choices or hidden marker JSON from the run record.
         return {name: value for name, value in super().get_params().items()
-                if name not in self._param_editor._hidden_keys and (name != "graph_reference" or value)}
+                if name not in self._param_editor._hidden_keys and (name not in {"graph_reference", "deep_reference"} or value)}
 
     def refresh_method(self, *_args):
         params = super().get_params()
         method = params.get("method", "score_cluster")
         self._param_editor.set_field_visible("celltypist_model", method == "celltypist")
         self._param_editor.set_field_visible("immune_tissue", method == "rare_immune")
+        self._param_editor.set_field_visible("deep_reference", method == "immune_transfer")
         self._param_editor.set_field_visible("state_mapping", method == "rare_immune"
                                              and params.get("immune_tissue", "general") != "general")
         self._param_editor.set_field_visible("min_confidence", method in {"celltypist", "pbmc_reference"})

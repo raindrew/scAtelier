@@ -2601,6 +2601,88 @@
     "metadata_source": "https://api.crossref.org/works/10.1093%2Fbioinformatics%2Fbtz625",
     "checked_on": "2026-11-05"
   },
+  "scimilarity": {
+    "DOI": "10.1038/s41586-024-08411-y",
+    "title": [
+      "A cell atlas foundation model for scalable search of similar human cells"
+    ],
+    "author": [
+      {
+        "family": "Heimberg",
+        "given": "Graham"
+      },
+      {
+        "family": "Kuo",
+        "given": "Tony"
+      },
+      {
+        "family": "DePianto",
+        "given": "Daryle J."
+      },
+      {
+        "family": "Salem",
+        "given": "Omar"
+      },
+      {
+        "family": "Heigl",
+        "given": "Tobias"
+      },
+      {
+        "family": "Diamant",
+        "given": "Nathaniel"
+      },
+      {
+        "family": "Scalia",
+        "given": "Gabriele"
+      },
+      {
+        "family": "Biancalani",
+        "given": "Tommaso"
+      },
+      {
+        "family": "Turley",
+        "given": "Shannon J."
+      },
+      {
+        "family": "Rock",
+        "given": "Jason R."
+      },
+      {
+        "family": "Corrada Bravo",
+        "given": "H\u00e9ctor"
+      },
+      {
+        "family": "Kaminker",
+        "given": "Josh"
+      },
+      {
+        "family": "Vander Heiden",
+        "given": "Jason A."
+      },
+      {
+        "family": "Regev",
+        "given": "Aviv"
+      }
+    ],
+    "container-title": [
+      "Nature"
+    ],
+    "volume": "638",
+    "issue": "8052",
+    "page": "1085-1094",
+    "published-print": {
+      "date-parts": [
+        [
+          2025,
+          2,
+          27
+        ]
+      ]
+    },
+    "type": "journal-article",
+    "metadata_source": "https://api.crossref.org/works/10.1038%2Fs41586-024-08411-y",
+    "checked_on": "2027-01-02"
+  },
   "celltypist": {
     "DOI": "10.1126/science.abl5197",
     "title": [

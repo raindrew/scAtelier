@@ -31,7 +31,8 @@ from scatelier.engine.shared.markers import (
     schwannoma_primary_labels,
 )
 from scatelier.engine.shared import (
-    annotation_reliability, dc2_audit, immune_transfer, myeloid, myeloid_consensus, myeloid_state, state_mapping,
+    annotation_reliability, dc2_audit, embedding_atlas, immune_transfer, myeloid, myeloid_consensus, myeloid_state,
+    state_mapping,
 )
 from scatelier.engine.shared.rare_immune import REVIEW_COLUMNS, refine
 from scatelier.engine.shared.reference_labels import (
@@ -94,6 +95,7 @@ def run_celltypist_annotation(
     tissue: str = "general",
     map_states: bool = False,
     transfer: bool = False,
+    deep_reference: bool = False,
 ) -> dict[str, str]:
     """Use the installed reference, preserving individual labels and optional subtypes."""
     if cluster_key not in adata.obs:
@@ -104,6 +106,8 @@ def run_celltypist_annotation(
         raise ValueError(t("Rare immune review requires both immune models, no voting and the 0.5 reference cutoff."))
     if map_states and tissue == "general":
         raise ValueError(t("Select a tissue reference for state mapping."))
+    if not isinstance(deep_reference, bool) or (deep_reference and not transfer):
+        raise ValueError(t("SCimilarity requires human immune atlas review."))
     if transfer:
         from scatelier.engine.shared.input_profile import reference_error
         error = reference_error(adata, "immune_transfer")
@@ -138,12 +142,15 @@ def run_celltypist_annotation(
                 if map_states:
                     mapped, info["state_model"] = predict(adata, state_mapping.MODEL, .75)
                 reviewed, info["rare_review"] = refine(adata, _symbols(adata.var), info["input"], calls, fine,
-                                                       tissue=tissue, mapped=mapped, transfer=atlas)
+                                                       tissue=tissue, mapped=mapped, transfer=atlas,
+                                                       deep_reference=deep_reference)
                 final = reviewed["cell_type"]
                 # Keep original scores for audit, but not the superseded subtype.
                 changed = final.ne(calls.label)
                 if transfer:
                     changed |= reviewed.axis_review.isin(myeloid_consensus.REVISIONS)
+                    if deep_reference:
+                        changed |= reviewed.deep_before.ne(final)
                 if tissue != "general":
                     changed |= reviewed.myeloid_applied
                 calls.loc[changed, "subtype"] = "Unknown"
@@ -153,7 +160,7 @@ def run_celltypist_annotation(
     calls["cluster_agreement"] = agreement
     adata.obs.drop(columns=[*REVIEW_COLUMNS, *myeloid.COLUMNS, *state_mapping.COLUMNS,
                             *immune_transfer.COLUMNS, *myeloid_state.COLUMNS, *annotation_reliability.COLUMNS,
-                            *myeloid_consensus.COLUMNS],
+                            *myeloid_consensus.COLUMNS, *embedding_atlas.COLUMNS],
                    errors="ignore", inplace=True)
     if rare_immune:
         adata.obs[reviewed.columns] = reviewed
@@ -209,6 +216,8 @@ class S10Annotation(BaseModule):
             "immune_tissue": ParamDefinition("immune_tissue", "Tissue reference", "choice", "general",
                                             choices=list(myeloid.REVIEW_MODES)),
             "state_mapping": ParamDefinition("state_mapping", "Blood state mapping", "bool", False, advanced=True),
+            "deep_reference": ParamDefinition("deep_reference", "SCimilarity atlas", "bool", False,
+                                              help="Check model fit and review myeloid calls. First use: 125 MB."),
             "graph_reference": ParamDefinition("graph_reference", "Human immune reference check", "bool",
                                                False, advanced=True),
             "cluster_key": ParamDefinition("cluster_key", "Cluster Key", "str", "leiden"),
@@ -253,6 +262,9 @@ class S10Annotation(BaseModule):
         params = params or {}
         method = params.get("method", "score_cluster")
         transfer = method == "immune_transfer"
+        deep = params.get("deep_reference", False)
+        if not isinstance(deep, bool) or (deep and not transfer):
+            return StepResult.fail([t("SCimilarity requires human immune atlas review.")])
         rare = method == "rare_immune" or transfer
         dual = method == "pbmc_reference" or rare
         reference = dual or method == "celltypist"
@@ -361,6 +373,7 @@ class S10Annotation(BaseModule):
                     include_subtypes=dual,
                     rare_immune=rare,
                     transfer=transfer,
+                    deep_reference=deep,
                     tissue=params.get("immune_tissue", "general") if method == "rare_immune" else "general",
                     map_states=method == "rare_immune" and params.get("immune_tissue", "general") != "general"
                     and params.get("state_mapping", False),
@@ -417,6 +430,11 @@ class S10Annotation(BaseModule):
                     states = adata.obs.axis_review
                     changed = states.eq("consensus")
                     reliability = annotation_reliability.summarize(adata.obs)
+                    if deep:
+                        fit = embedding_atlas.summary(adata.obs, rules["embedding"])
+                        reliability["embedding"] = fit
+                        if fit["panel"] or fit["matched"] * 2 < adata.n_obs:
+                            warnings.append(t("Limited atlas fit. Check tissue, assay and gene coverage before using labels."))
                     reliability["consensus"] = {
                         "version": rules["consensus"]["version"], "sha256": rules["consensus"]["sha256"],
                         "evaluated": int(adata.obs.endpoint_mean.notna().sum()),
@@ -715,6 +733,8 @@ class S10Annotation(BaseModule):
                 flagged = evidence.rare_rule.ne("")
                 if transfer:
                     flagged |= evidence.label_check.ne("")
+                    if deep:
+                        flagged |= evidence.deep_review.isin(["conflict", "switch", "provisional"])
                     flagged |= evidence.transfer_reason.ne("retained") | evidence.axis_review.isin(
                         [*myeloid_consensus.REVISIONS, "dc_conflict", "disagreed"])
                 if "sorted_review" in evidence:
