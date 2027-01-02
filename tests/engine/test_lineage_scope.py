@@ -102,7 +102,11 @@ def test_original_feature_sets_survive_outer_join_subset_and_reload(tmp_path, sp
         assert assay.KEY not in part.obs
         original = a if part.obs_names[0].startswith("a") else b
         assert set(part.var_names) == ({"X", "Y"} if original is a else {"X", "Y", "W"})
-        pd.testing.assert_frame_equal(part.to_df(), original[part.obs_names, part.var_names].to_df())
+        # Dense outer joins can promote float32 in AnnData. Extraction must
+        # preserve the joined dtype and recover the exact original values.
+        expected = original[part.obs_names, part.var_names].to_df()
+        assert part.X.dtype == data.X.dtype and np.can_cast(expected.values.dtype, data.X.dtype, casting="safe")
+        pd.testing.assert_frame_equal(part.to_df(), expected.astype(data.X.dtype), check_exact=True)
     bad = data.copy()
     bad.obs[assay.KEY] = -1
     with pytest.raises(ValueError):
