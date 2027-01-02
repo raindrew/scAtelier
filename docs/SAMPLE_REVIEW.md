@@ -84,11 +84,16 @@ annotation and reporting, not the entire preprocessing pipeline.
   to 0.1593 in four-donor cross-validation. Selecting and adjusting only on
   the previous four development donors (GSM7476470, GSM7476473, GSM7476474,
   GSM7476478) gave 0.1629 on these new donors, lower for each donor.
+  Across **all** proxies, including unscored and unassigned cells, only
+  68/290 monocyte-like cells had the same label (187 were called macrophages
+  and 35 were unassigned), versus 188/198 macrophage-like cells.
   **Same study, not independent replication across studies.** Antibody gates
   are proxies, not sorted truth. One of four development donors worsened in
   the earlier cross-validation. Do not infer an accuracy gain.
 - [GSE192935](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE192935):
-  human breast tumor RNA, grouped by orig.ident. No paired target used.
+  human breast cancer cohort, grouped by orig.ident. The Tissue column
+  distinguishes blood (1,461 cells, one group), lymph node (13,142, five)
+  and tumor (3,405, four). No paired target used.
 - [Tabula Sapiens](https://doi.org/10.1126/science.abl4896),
   [files v5](https://doi.org/10.6084/m9.figshare.14267219.v5): full raw_counts
   layers of TS_Liver, TS_Skin and TS_Kidney. Group by donor and platform
@@ -96,6 +101,9 @@ annotation and reporting, not the entire preprocessing pipeline.
   macrophage ontology labels only for the table. Author labels are not
   independent protein measurements. Including all remaining labels as
   outside-family references adds 292, 50 and 5 comparisons, respectively.
+  Counting all author macrophage labels, not just those with pooled support,
+  exact matches were 1,258/1,381 in liver, 644/846 in skin and only 55/321
+  in kidney (188 called monocytes). Liver monocytes matched in 459/612 cells.
   **Skin and kidney cover one reference class only.** Despite the mixture
   warnings, 260 author nonimmune liver cells, 5 skin and 5 kidney still
   received reference support. Never use this screen to purify a tissue.

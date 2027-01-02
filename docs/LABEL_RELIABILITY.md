@@ -13,6 +13,9 @@ Previously saved projects without this audit are not rescored automatically.
 如有独立参考，请在相同细胞上按供体和组织核对。肾癌的两个文库中，综合
 分数与蛋白代理标签的一致性偏差反而增大；不要将此分数视为通用概率。
 
+The historical numbers below describe the original guard. See the
+[sample audit](SAMPLE_REVIEW.md) for checks with the additional structural guard.
+
 ## What is scored
 
 - After the [RNA state axis](MYELOID_STATE.md), only previously explicit,
