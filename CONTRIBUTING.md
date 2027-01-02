@@ -76,17 +76,10 @@ python -m pip install pip-audit==2.10.1
 python scripts/check_dependencies.py
 ```
 
-The command above is strict. To reproduce the reviewed research source beta gate
-for 0.1.0 or 0.2.0b1,
-run `python scripts/check_dependencies.py --source-beta`. This also queries
-the public GitHub advisory and PyPI release metadata when applying the exception.
-Actions uses its read-only job token for the GitHub lookup only. Local runs
-need no token. A GitHub rate limit permits one retry after the indicated wait
-(up to 90 seconds); an unavailable advisory still blocks the check. For a
-longer wait, rerun the dependency job after the reported delay.
-Investigate every finding and any skipped packages. The current open advisory
-is documented in [SECURITY.md](SECURITY.md). A clean source archive check is
-not a clean dependency scan. This command does not cover system libraries, R,
+Local and hosted audits use the same strict policy. Investigate every finding,
+skipped dependency or incomplete report. No GitHub token is required.
+See [SECURITY.md](SECURITY.md) for prior release pins. A clean source archive
+check is not a clean dependency scan. This audit does not cover system libraries, R,
 or components embedded in binary wheels.
 
 - Reproduce bugs with small fixtures and add a focused regression test.

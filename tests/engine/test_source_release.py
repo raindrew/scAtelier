@@ -6,7 +6,6 @@ from pathlib import Path
 import runpy
 import tarfile
 import tomllib
-from urllib.error import HTTPError
 from unittest.mock import Mock
 
 from click.testing import CliRunner
@@ -21,148 +20,44 @@ from scatelier.engine.context import AnalysisContext
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_dependency_gate_is_strict_outside_reviewed_source_beta():
-    checker = runpy.run_path(str(ROOT / "scripts/check_dependencies.py"))
-    assess = checker["assess"]
-    pins = {"pillow==13.0.0"}
-    issue = {"id": "CVE-2026-137940", "aliases": [checker["ADVISORY"]], "fix_versions": []}
-    item = {"name": "pillow", "version": "13.0.0", "vulns": [issue]}
-    report = {"dependencies": [item]}
-    assert assess(report, pins)
-    assert not assess(report, pins, source_beta=True)
+@pytest.mark.parametrize("version", ["13.0.0", "13.1.0rc1", "12.2.0"])
+def test_reject_vulnerable_pillow_even_if_feed_is_empty(version):
+    assess = runpy.run_path(str(ROOT / "scripts/check_dependencies.py"))["assess"]
+    item = {"name": "pillow", "version": version, "vulns": []}
+    assert assess({"dependencies": [item]}, {f"pillow=={version}"})
+
+
+def test_audit_requires_exact_coverage_and_no_findings():
+    assess = runpy.run_path(str(ROOT / "scripts/check_dependencies.py"))["assess"]
+    item = {"name": "pillow", "version": "13.1.0", "vulns": []}
+    pins = {"pillow==13.1.0"}
+    assert not assess({"dependencies": [item]}, pins)
     for record in ([], [item, item], [{"name": "pillow", "skip_reason": "not found"}],
-                   [dict(item, vulns=[dict(issue, fix_versions=["13.1.0"])])],
-                   [dict(item, vulns=[issue, dict(issue, aliases=[], id="OTHER")])]):
-        assert assess({"dependencies": record}, pins, source_beta=True)
-    assert assess({"dependencies": [dict(item, vulns=[])]}, pins, source_beta=True)
-    assert not assess({"dependencies": [dict(item, version="13.1.0", vulns=[])]}, {"pillow==13.1.0"})
-    other = dict(item, name="another")
-    assert assess({"dependencies": [other]}, {"another==13.0.0"}, source_beta=True)
+                   [dict(item, version="13.1.1")], [dict(item, name="other")]):
+        assert assess({"dependencies": record}, pins)
+    for fixes in ([], ["13.1.1"]):
+        finding = {"id": "CVE-2026-137940", "fix_versions": fixes}
+        assert assess({"dependencies": [dict(item, vulns=[finding])]}, pins)
 
 
-def test_beta_decision_expires_and_rechecks_upstream():
-    from datetime import date
-
-    checker = runpy.run_path(str(ROOT / "scripts/check_dependencies.py"))
-    check = checker["beta_checks"]
-    affected = {"package": {"ecosystem": "pip", "name": "pillow"},
-                "first_patched_version": None, "vulnerable_version_range": "<= 13.0.0"}
-    advisory = {"ghsa_id": checker["ADVISORY"], "cve_id": checker["CVE"], "severity": "medium",
-                "withdrawn_at": None, "vulnerabilities": [affected]}
-    releases = {"13.0.0": [{"yanked": False}], "13.1.0rc1": [{"yanked": False}],
-                "13.1.0": [{"yanked": True}]}
-    today = date(2026, 12, 28)
-    assert not check(advisory, releases, "0.1.0", today)
-    beta = "refs/tags/v0.2.0-beta"
-    assert not check(advisory, releases, "0.2.0b1", today, ref=beta)
-    assert not check(advisory, releases, "0.2.0b1", today, ref="refs/heads/main")
-    assert check(advisory, releases, "0.2.0b1", checker["REVIEW_BY"], ref=beta)
-    assert check(advisory, releases, "0.1.0", today, ref=beta)
-    for tag in ("v0.2.0", "v0.2.0-beta2", "v0.1.0-beta", "v0.2.0-BETA"):
-        assert check(advisory, releases, "0.2.0b1", today, ref="refs/tags/" + tag)
-    for version in ("0.2.0", "0.2.0b2", "0.2.1", "0.3.0b1"):
-        assert check(advisory, releases, version, today, ref=beta)
-    assert check(advisory, releases, "0.1.1", today)
-    assert check(advisory, releases, "0.1.0", checker["REVIEW_BY"])
-    assert check(dict(advisory, severity="high"), releases, "0.1.0", today)
-    assert check(dict(advisory, vulnerabilities=[]), releases, "0.1.0", today)
-    assert check(advisory, {}, "0.1.0", today)
-    assert check(advisory, {**releases, "13.1.1": [{"yanked": False}]}, "0.1.0", today)
-    affected["first_patched_version"] = "13.1.0"
-    assert check(advisory, releases, "0.1.0", today)
-
-
-@pytest.mark.parametrize(("status", "headers", "body", "wait"), [
-    (403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1012"}, b"", 13),
-    (403, {"Retry-After": "3"}, b"", 3),
-    (403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1002", "Retry-After": "7"}, b"", 7),
-    (403, {}, b"secondary rate limit", 60),
-    (429, {}, b"", 60),
-    (429, {"Retry-After": "90"}, b"", 90),
-    (429, {"Retry-After": "invalid"}, b"", None),
-    (403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "4000"}, b"", None),
-    (403, {"X-RateLimit-Remaining": "0"}, b"", None),
-    (403, {}, b"Forbidden", None),
-    (401, {"Retry-After": "2"}, b"", None),
-])
-def test_advisory_retry_respects_server_limits(monkeypatch, status, headers, body, wait):
-    url = "https://api.github.com/advisories/GHSA-rr9w-vmjp-9cg9"
-    response = io.BytesIO(b'{"ok":true}')
-    response.geturl = lambda: url
-    error = HTTPError(url, status, "denied", headers, io.BytesIO(body))
-    request = Mock(side_effect=[error, response])
-    sleep = Mock()
-    monkeypatch.setattr("urllib.request.urlopen", request)
-    monkeypatch.setattr("time.time", lambda: 1000)
-    monkeypatch.setattr("time.sleep", sleep)
-    fetch = runpy.run_path(str(ROOT / "scripts/check_dependencies.py"))["fetch_advisory"]
-    if wait is None:
-        with pytest.raises(SystemExit, match="audit incomplete"):
-            fetch(None)
-        sleep.assert_not_called()
-        assert request.call_count == 1
-    else:
-        assert fetch(None) == {"ok": True}
-        sleep.assert_called_once_with(wait)
-        assert request.call_count == 2
-    assert not request.call_args.args[0].has_header("Authorization")
-
-
-def test_advisory_retry_stops_after_second_failure(monkeypatch, capsys):
-    errors = [HTTPError("unused", 429, "limit", {"Retry-After": "1"}, io.BytesIO()) for _ in range(2)]
-    request = Mock(side_effect=errors)
-    sleep = Mock()
-    monkeypatch.setattr("urllib.request.urlopen", request)
-    monkeypatch.setattr("time.sleep", sleep)
-    fetch = runpy.run_path(str(ROOT / "scripts/check_dependencies.py"))["fetch_advisory"]
-    with pytest.raises(SystemExit, match="audit incomplete") as exc:
-        fetch("dummy-value")
-    sleep.assert_called_once_with(1)
-    assert request.call_count == 2
-    assert "dummy-value" not in str(exc.value) + capsys.readouterr().out
-
-
-def test_advisory_credential_is_scoped_to_github(monkeypatch):
-    import os
-    import subprocess
-
-    key = "SCATELIER_ADVISORY_TOKEN"
-    monkeypatch.setenv(key, "dummy-value")
-    monkeypatch.setattr("sys.argv", ["check_dependencies.py", "--source-beta"])
-
-    def audit(cmd, **kwargs):
-        assert key not in os.environ and "dummy-value" not in cmd
-        return subprocess.CompletedProcess(cmd, 1, b'{"dependencies":[{"vulns":[{}]}]}')
-
-    def lookup(request, timeout):
-        assert key not in os.environ
-        if isinstance(request, str):
-            assert request == "https://pypi.org/pypi/pillow/json"
-            return io.BytesIO(b'{"releases":{}}')
-        assert request.full_url == "https://api.github.com/advisories/GHSA-rr9w-vmjp-9cg9"
-        assert request.unredirected_hdrs["Authorization"] == "Bearer dummy-value"
-        assert "Authorization" not in request.headers
-        response = io.BytesIO(b"{}")
-        response.geturl = lambda: request.full_url
-        return response
-
-    monkeypatch.setattr(subprocess, "run", audit)
-    opener = Mock(side_effect=lookup)
-    monkeypatch.setattr("urllib.request.urlopen", opener)
+def test_dependency_gate_rejects_failure_or_old_override(tmp_path, monkeypatch):
     main = runpy.run_path(str(ROOT / "scripts/check_dependencies.py"))["main"]
-    monkeypatch.setitem(main.__globals__, "assess", lambda *args, **kwargs: [])
-    monkeypatch.setitem(main.__globals__, "beta_checks", lambda *args, **kwargs: [])
+    pins = tmp_path / "requirements.txt"
+    pins.write_text("pillow==13.1.0\n")
+    monkeypatch.setitem(main.__globals__, "PINS", pins)
+    item = {"name": "pillow", "version": "13.1.0", "vulns": []}
+    audit = Mock(return_value=Mock(stdout=json.dumps({"dependencies": [item]}), returncode=2))
+    monkeypatch.setattr("subprocess.run", audit)
+    monkeypatch.setattr("sys.argv", ["check_dependencies.py", "--source-beta"])
+    with pytest.raises(SystemExit) as rejected:
+        main()
+    assert rejected.value.code == 2
+    audit.assert_not_called()
+    monkeypatch.setattr("sys.argv", ["check_dependencies.py"])
+    with pytest.raises(SystemExit, match="status 2"):
+        main()
+    audit.return_value.returncode = 0
     main()
-    assert opener.call_count == 2
-
-
-def test_advisory_redirect_cannot_supply_release_evidence(monkeypatch):
-    response = io.BytesIO(b"{}")
-    response.geturl = lambda: "https://example.org/"
-    monkeypatch.setattr("urllib.request.urlopen", Mock(return_value=response))
-    fetch = runpy.run_path(str(ROOT / "scripts/check_dependencies.py"))["fetch_advisory"]
-    with pytest.raises(SystemExit, match="redirect"):
-        fetch("dummy-value")
 
 
 @pytest.mark.parametrize("case", ["pbmc3k", "nextgem"])

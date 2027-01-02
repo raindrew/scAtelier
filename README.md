@@ -9,7 +9,7 @@ without losing your original analysis.
 
 **Apple Silicon · English and 简体中文 · research beta from source.**
 Built with PySide6, Scanpy and AnnData. No account needed for local analysis.
-Not for clinical use. See the [open Pillow advisory and privacy notes](SECURITY.md).
+Not for clinical use. See [Pillow guidance for earlier tags and privacy notes](SECURITY.md).
 
 ![The scAtelier desktop showing MS4A1 expression in a synthetic UMAP](docs/workspace-demo.png)
 

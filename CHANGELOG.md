@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Require Pillow 13.1.0 or newer, update the Mac pin, and remove the
+  temporary dependency exception. [Older tags](SECURITY.md) are unchanged.
+- Add [RNA lineage and probe checks](docs/LINEAGE_SCOPE.md) to the
+  experimental human immune atlas review.
+
 ## v0.2.0-beta
 
 Source only (`0.2.0b1`). The optional AI Assistant is experimental. Software
