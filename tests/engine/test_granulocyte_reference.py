@@ -49,6 +49,16 @@ def test_scope_needs_a_coherent_competing_program_and_preserves_immune_cells():
     assert review(["AHSP ALAS2 GYPA"], label="Erythroid")[1].cell_type.iloc[0] == "Erythroid"
 
 
+def test_inflammatory_context_does_not_overturn_conflicting_phagocytes():
+    sparse = "FCGR3B CYP4F3 S100A8 S100A9 NAMPT CST3"
+    for label in ("Monocytes", "Macrophages"):
+        _, rows = review([sparse, sparse + " CSF3R"], label=label)
+        assert rows.granulocyte_support.ge(.9).all()
+        assert rows.lineage_signal.tolist() == ["granulocyte_review", "granulocyte_reference"]
+        assert rows.cell_type.tolist() == [label, "Granulocytes"]
+        assert ref.summary(rows)["revised"] == 1
+
+
 def test_missing_binary_inputs_use_the_lower_bound_and_require_independent_evidence():
     base = "FCGR3B CSF3R S100A8 S100A9"
     x, _ = review([base, base + " C1QC"])

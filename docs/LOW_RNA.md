@@ -31,6 +31,9 @@ is an Unknown label, not a cell deletion or a diagnosis of tissue identity.
   dominance over mononuclear signal and bounded adaptive and DC evidence.
   See [order and exclusions](../src/scatelier/engine/shared/immune_transfer.py).
   `granulocyte_reference` identifies an applied supplemental change.
+  With competing evidence and fewer than two receptor/effector detections,
+  an existing named phagocyte call is flagged for review instead of being
+  changed by this reference. Other annotation stages still apply.
 - Coherent neuronal, glial, contractile or erythroid RNA can withhold a
   conflicting immune label, or preserve Unknown against later recovery.
   A matching erythroid call is not withheld on erythroid evidence. Weak RNA
@@ -123,11 +126,11 @@ libraries do not guarantee purity.
 
 - [Glioblastoma](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE271618),
   10x, CD45+ CD66b+ CD16-high sorts, GSM8380727/8: granulocyte calls
-  in blood 3,314 to 6,854/10,000; tumor 254 to 3,122/15,000. Below 200
-  detected genes: 40 to 602/2,067 and 12 to 237/1,165. Most tumor cells
+  in blood 3,314 to 6,845/10,000; tumor 254 to 2,909/15,000. Below 200
+  detected genes: 40 to 599/2,067 and 12 to 213/1,165. Most tumor cells
   were still not called granulocytes.
 - [CD66b enrichment](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE293018),
-  BD Rhapsody WTA, RSEC, GSM8873811/2. Healthy donors: 758 to 1,392/1,654
+  BD Rhapsody WTA, RSEC, GSM8873811/2. Healthy donors: 758 to 1,391/1,654
   and 1,183 to 1,629/1,756. Lung cancer: 1,199 to 1,653/2,815 and
   590 to 744/1,942.
 - [CD14+ controls](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE103544),
@@ -158,8 +161,9 @@ Author labels are secondary references. Baseline to final counts:
 
 ### Final held-out studies / 最后独立盲测
 
-Six additional RNA datasets, 112,135 profiles. No rule or model changes
-after unblinding. Target = author neutrophil or mature neutrophil, excluding
+Six additional RNA datasets, 112,135 profiles. The table reports the frozen
+predictions **before** a subsequent conflict safeguard. Target = author
+neutrophil or mature neutrophil, excluding
 immature cells and precursors. Count Granulocytes or Neutrophils as a match.
 Conflicts below are additional calls among author monocytes or macrophages.
 These are not independent protein measurements.
@@ -188,6 +192,28 @@ atlas subsets. Do not pool their rows with other releases of those studies.
 主要来自骨骼肌。新增 15 个单核/巨噬细胞冲突，胸腺的代价高于找回数。
 乳汁面板缺失关键反证，未评分；两项肿瘤研究没有目标阳性，无法证明召回提升。
 极低 RNA 的改善目前只来自富集样本回放。仍需独立的患病组织逐细胞分选和跨平台验证。
+
+### Follow-up replay / 追加保护后的回放
+
+The previous [protein proxy checks](LINEAGE_SCOPE.md#protein-and-enrichment-checks)
+found one new disagreement with a sepsis monocyte gate. We therefore added
+the single-marker safeguard above. Replaying the six datasets retained all
+426 additional mature matches and reduced the 15 additional monocyte or
+macrophage conflicts to 14 (one muscle monocyte restored). These are not
+fresh blind results. The mature sort contrast was unchanged by this safeguard.
+The tradeoff included 213 fewer granulocyte calls in the GBM tumor sort.
+On the six previously used paired RNA/protein libraries, the final change
+restored that monocyte call. No final label changed among the protein-gated
+subsets vs baseline. Granulocyte matches remained **0/137** in sepsis and
+**0/53** in melanoma. These uncertain protein gates are not sorted truth.
+Two exploratory thinnings of the plate matrix to 1% of counts (seeds 19
+and 71, before the safeguard) also showed no gain: 12/103 and 11/103
+mature matches respectively, at median 91 and 93 detected genes.
+
+原有配对蛋白数据回放发现一例新增冲突。增加单标记保护后，六组盲测数据回放仍保留
+426 个新增匹配，新增单核或巨噬冲突从 15 减至 14。肿瘤分选样本相应减少 213 个改判。
+已恢复脓毒症单核细胞原判，但蛋白门控粒细胞候选仍为脓毒症 0/137、黑色素瘤 0/53，
+不能认为极低 RNA 识别已解决。这些数据已经用于回放，不再是新盲测。
 
 ### CELLxGENE version IDs
 

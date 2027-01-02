@@ -110,6 +110,13 @@ def review(x, result, broad, fine, atlas, missing):
         immune = lineage_scope.PANELS["immune"] + lineage_scope.PANELS["myeloid"]
         supplemental &= (detected[immune].sum(axis=1) >= 2) & ~detected[tissue].any(axis=1)
         supplemental &= coverage != "both_gaps"
+    # A single direct marker plus inflammatory context should not overturn
+    # a named phagocyte when the same cell carries counterevidence.
+    direct = granulocyte_reference.RECEPTORS + granulocyte_reference.EFFECTORS
+    disputed = (supplemental & before.isin(["Monocytes", "Macrophages", "Mono-mac", "MNP"])
+                & detected[direct].sum(axis=1).lt(2) & detected[granulocyte_reference.VETO].any(axis=1))
+    result.loc[disputed, "lineage_signal"] = "granulocyte_review"
+    supplemental &= ~disputed
     result.loc[supplemental, "lineage_signal"] = "granulocyte_reference"
     granulocyte |= supplemental
     lineage = ((before.isin(["B cells", "B-cell lineage", "Plasma cells"]) & hits["b"].gt(0))
